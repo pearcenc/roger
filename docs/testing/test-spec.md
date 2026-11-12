@@ -140,7 +140,7 @@ Rules:
 | GOT-031 | `mint` refuses an over-permissive configuration or identity file; trusted CAs come only from local configuration | MNT-002 |
 | GOT-032 | Each request gets a new leaf key in a new `0700` directory; the creation body contains only the public key | MNT-003 |
 | GOT-033 | Certificate verification in `mint` rejects an unpinned CA, a bad signature, a foreign leaf key, a host certificate, a wrong key ID, extra or wrong principals, unknown options, an out-of-window time, and, for an item request, a missing forced command or one that names another item or name | MNT-005, PRO-044 |
-| GOT-034 | The `ssh` argument vector contains the identity, certificate, `IdentitiesOnly=yes`, `IdentityAgent=none`, `ControlMaster=no`, and `ControlPath=none`; user arguments are passed as separate elements; the certificate is written atomically | MNT-006, SSH-015 |
+| GOT-034 | The `ssh` argument vector contains the identity, certificate, `IdentitiesOnly=yes`, `IdentityAgent=none`, `ControlMaster=no`, and `ControlPath=none`, and no option that changes host-key checking; user arguments are passed as separate elements; the certificate is written atomically | MNT-006, SSH-015 |
 | GOT-035 | Key directories are removed on exit and on each handled signal; directories older than one hour are swept at startup | MNT-007 |
 | GOT-036 | Each outcome produces its specified exit code | MNT-011 |
 | GOT-037 | `mint secrets list` never prints values; `get` takes the name from the item list, writes values only to standard output, refuses a terminal without `--show`, requires `--host` when two vault hosts are listed, and prints nothing for an unknown item | MNT-009 |
@@ -167,6 +167,7 @@ Rules:
 | IOP-011 | On the disposable vault host, a release certificate for item A prints item A with no command, with an arbitrary command, and with a command naming item B; it never prints item B; a PTY and every forwarding mode are refused; password and plain-key logins to the release account are refused; a certificate from a CA not listed for the account is refused; a second login within the validity succeeds and is recorded as a known limit | PRO-044, SEC-010, SEC-011, SEC-012, SEC-013 |
 | IOP-012 | A release certificate whose name does not equal the item's name prints nothing and reports `name-mismatch`; renaming the item after issuance has the same result | PRO-046, SEC-009, SEC-014 |
 | IOP-013 | On the disposable vault host, the release account cannot read the token file or the gate configuration and cannot run `op` with the gate's credentials; an account outside the socket group cannot open the release socket | SEC-002, SEC-015 |
+| IOP-014 | With the target's host key absent from `known_hosts` and no terminal, and again with a different key recorded for it, `mint ssh` and `mint secrets get` fail before authentication, print no session output, and exit with the status of `ssh`; the target's log shows no accepted login | MNT-006 |
 
 ## 7. Broker integration tests (INT)
 
@@ -233,7 +234,7 @@ Rules:
 | STA-001 | `Package.swift` declares Swift 6 language mode and iOS 18; the repository contains no Xcode project | IOS-001, IOS-003 |
 | STA-002 | `build.sh` contains no team ID, bundle ID, or identity literal, and exits non-zero with a clear message when inputs are missing | IOS-002 |
 | STA-003 | Operator and product documentation contain the required statements on certificate limits, multiplexing, key deletion in `mint`, the vault gate trust boundary, the unauthenticated metadata endpoint, repeat use and secret expiry, the recovery CA and the release account, audit retention, the audit files not being an immutable ledger, and evidence limits | SSH-006, SSH-015, MNT-007, SEC-002, SEC-007, SEC-011, SEC-013, AUD-011, AUD-012, AUD-017 |
-| STA-004 | The operator guide covers fingerprint comparison, rollout order, rotation, the recovery CA, and the separation of host certificates | SSH-009, SSH-010, SSH-011, SSH-013, SSH-014 |
+| STA-004 | The operator guide covers fingerprint comparison, rollout order, rotation, the recovery CA, the separation of host certificates, and host-key provisioning on requester machines | SSH-009, SSH-010, SSH-011, SSH-013, SSH-014, MNT-006 |
 | STA-005 | App sources export key material only from public keys, and no logger call interpolates a reason, label, signature, body, or token type | IOS-006, IOS-034 |
 
 ## 10. Device tests (E2E)
@@ -243,7 +244,7 @@ The cases are specified in the [device E2E scenario](e2e-device.md). They cover 
 | Stage | Cases | Subject |
 | --- | --- | --- |
 | 1 | E2E-101 to E2E-114 | Build and install, enclave keys, biometrics, offline issuance, host enrollment |
-| 2 | E2E-201 to E2E-213, E2E-250 | Pairing, online issuance, lifecycle faults, audit correlation, policy import |
+| 2 | E2E-201 to E2E-214, E2E-250 | Pairing, online issuance, lifecycle faults, audit correlation, policy import |
 | 3 | E2E-301 to E2E-306 | Push notifications |
 | 4 | E2E-401 to E2E-405 | Secret release through the vault gate |
 | 5 | E2E-501 to E2E-505 | Rotation, revocation, recovery |

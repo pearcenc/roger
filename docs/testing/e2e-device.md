@@ -79,6 +79,12 @@ AuthorizedPrincipalsFile /etc/ssh/rogers/principals/%u
 RevokedKeys /etc/ssh/rogers/revoked.krl
 ```
 
+Record the container's host key, so that every later login verifies it (MNT-006). The key is read from inside the container, not learned from the network:
+
+```sh
+printf '[127.0.0.1]:2222 %s\n' "$(docker exec rogers-sshd cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" >> ~/.ssh/known_hosts
+```
+
 The CA file does not exist yet; E2E-103 creates it. Until then only the recovery login works:
 
 ```sh
@@ -150,6 +156,7 @@ Set `advertisedOrigin` in `e2e/broker.json` and `brokerUrl` in `e2e/mint.json` t
 | E2E-211 | For the request in E2E-203, collect: the `request.created`, `ssh.certificate.stored`, and `ssh.certificate.retrieved` lines from `e2e/audit/`; the phone history entry; `docker logs rogers-sshd`. | The request ID, CA fingerprint, serial, and leaf fingerprint agree across all three. The `sshd` line shows `ID rogers:<request-id> (serial <n>) CA ECDSA SHA256:<fingerprint>`. No source records the command that ran. Audit lines contain no reason or label. | AUD-017, IOS-031, AUD-003, AUD-014 |
 | E2E-212 | Create two identical requests at once. Then create seven in a minute. | Both pending requests are flagged as possible duplicates and each needs its own approval. The seventh creation is rate-limited. | IOS-020, BRK-019 |
 | E2E-213 | Set the largest Dynamic Type size and walk every screen with VoiceOver. Watch the device log in Console while approving a request with a distinctive reason. | All content is reachable and readable; Approve and Deny are announced distinctly. The log contains the request ID and no reason, label, signature, or token. | IOS-035, IOS-034 |
+| E2E-214 | Remove the `[127.0.0.1]:2222` line from `~/.ssh/known_hosts` and run the request of E2E-203; approve it, and answer `no` when `ssh` asks whether to trust the unknown host. Then record a different key for that address (`ssh-keygen -t ed25519 -N '' -f e2e/wrong_host`) and run it again. Restore the correct line. | In the first run the prompt comes from `ssh` and `mint` does not answer it. Both runs fail with a host-key error after the certificate is issued and before authentication. `mint` exits with the status of `ssh` and prints no session output. `docker logs rogers-sshd` shows no accepted login for either request. After the line is restored, a new request logs in. | MNT-006 |
 | E2E-250 | Milestone M5. Copy `e2e/policy.json`, add a host, raise `policyVersion`, and run `rogers-broker policy digest`. Share the file to the phone and import it. Then try to import the original, lower-version file. | The phone shows the same digest and a summary naming the added host, and activates the policy only after Face ID. The lower-version import is refused. Settings shows the new version and digest. | IOS-032, PRO-040 |
 
 ## 6. Stage 3: push notifications (M4)
@@ -190,6 +197,12 @@ tailscale serve --bg --https=8444 http://127.0.0.1:8444
 
 The image provides the accounts `rogers-vault` (the gate) and `rogers-release` (the release login), the real `op` CLI, `rogers-vault` at `/usr/local/bin/rogers-vault`, and the `sshd` configuration of [05 section 8](../spec/05-secret-release.md). Its entry point copies the mounted token into a `0600` file owned by the gate account and starts `rogers-vault serve --allow-non-loopback`. The gate listens on all interfaces only inside the container; Docker publishes it on the Mac's loopback address.
 
+Record the vault host's key as in 3.3:
+
+```sh
+printf '[127.0.0.1]:2223 %s\n' "$(docker exec rogers-vault cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" >> ~/.ssh/known_hosts
+```
+
 Find the source address the vault host's `sshd` observes, as in 3.3, by reading the first authentication failure in `docker logs rogers-vault` after `ssh -p 2223 rogers-release@127.0.0.1`. Record it as `<vault-observed-source>`.
 
 ### 7.2 Configuration
@@ -227,6 +240,7 @@ Finish with E2E-114.
 ```sh
 tailscale serve reset
 docker rm -f rogers-sshd rogers-vault; docker network rm rogers-e2e
+ssh-keygen -R '[127.0.0.1]:2222'; ssh-keygen -R '[127.0.0.1]:2223'
 rm -rf e2e/ build/
 ```
 

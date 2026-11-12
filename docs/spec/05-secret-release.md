@@ -151,4 +151,6 @@ flowchart TD
 
 The release output is structured for the requester to consume. The requester decides deliberately whether a value enters its own output or a model's context. A later CLI that injects values into a child process could reduce accidental disclosure; v1 does not require it.
 
+The SSH session encrypts the item in transit. Whether the requester is talking to the real vault host is decided by its own `ssh` host-key checking (MNT-006). An impostor host cannot obtain the item, because it cannot replay the requester's login to the real vault host, but without that check it could hand the requester a value of its own choosing.
+
 An offline request (PRO-041) can name an item. The phone needs no network to review it. The requester still needs to reach the vault host to log in.

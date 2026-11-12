@@ -110,6 +110,8 @@ A signed certificate goes to `mint`, not into host files. Issuing a leaf needs n
 | SSH-013 | Before any host depends on the phone CA, the operator enrolls an independent recovery CA held on separate hardware and proves that it can log in. Loss of the phone, biometric re-enrollment, or app removal MUST NOT strand administration. The release account of a vault gate is the exception: it SHOULD trust only the phone CA (SEC-013). |
 | SSH-014 | Host certificates are a separate direction of trust with a separate host CA. The phone's user CA MUST NOT be installed as a host CA, and nothing in Rogers treats it as verifying host identity. |
 
+Rogers does not verify host identity itself. `mint` runs the requester machine's `ssh`, which checks the target's host key against `known_hosts` in the usual way (MNT-006). The address `mint` connects to comes from the broker's manifest, so this check is also what stops a compromised broker from redirecting a login to another machine.
+
 For stronger isolation an operator MAY use a distinct phone CA per trust domain, at the cost of more enrollment and recovery work.
 
 ## 7. Example commands
