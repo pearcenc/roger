@@ -45,7 +45,7 @@ Fault points are selected with `ROGERS_FAULT=<name>[:count]` in a binary built w
 
 ## 3. Fixtures and vectors
 
-`fixtures/generate.sh` regenerates all fixtures with the installed `ssh-keygen`. It creates throwaway CA and leaf keys in a git-ignored directory and commits only public material.
+`fixtures/generate.sh` regenerates all fixtures with the installed `ssh-keygen`. It creates throwaway CA and leaf keys in the git-ignored directory `fixtures/.keys/` and commits only public material.
 
 | Fixture set | Contents |
 | --- | --- |

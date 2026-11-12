@@ -1,0 +1,13 @@
+# Build inputs and outputs
+build.env
+build/
+.build/
+
+# Device E2E scenario files: keys, tokens, state, audit output
+e2e/
+
+# Throwaway CA and leaf keys created by fixtures/generate.sh
+fixtures/.keys/
+
+# macOS
+.DS_Store
