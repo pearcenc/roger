@@ -11,7 +11,7 @@ This document defines what a Rogers certificate contains, what each field really
 | Key ID | `rogers:<requestId>` | Correlates audit records; grants nothing |
 | Serial | Random nonzero `uint64`, tracked per CA | Identifies a certificate for revocation; does not make it single-use |
 | `source-address` | The exact CIDRs the target sees for the chosen route | Restricts source, not destination; NAT and jump hosts change the observed source |
-| `force-command` | A fixed dispatcher entry point | The dispatcher and account permissions decide the real scope |
+| `force-command` | A fixed dispatcher entry point; for an item release, the vault gate command with one item's ID and name | The dispatcher and account permissions decide the real scope |
 | `permit-pty` | Interactive profiles only | An interactive shell greatly widens practical authority |
 | `permit-port-forwarding` | Off unless a profile enables it | Destination limits need server-side policy |
 | `permit-agent-forwarding` | Off; use `ProxyJump` | |
@@ -32,13 +32,14 @@ A profile is a named permission set in phone policy. The phone, not the request 
 | `restart-known-service` | One exact named operation | `force-command` runs a dispatcher that selects a predefined action and rejects arbitrary shell strings |
 | `maintenance-shell` | Host, account, source, duration, and root equivalence | Interactive shell; the profile acknowledges any broad `sudo` and claims no command restriction |
 | `operator-session` | A longer human workflow | A separate profile with a visible duration; agents never inherit it |
+| `item-release` | One named 1Password item | `force-command` runs the vault gate's release command for that item and nothing else; see [05](05-secret-release.md) |
 | `diagnostics` | Nothing; issued automatically by a separate read-only CA | Deferred; see section 8 |
 
 | ID | Requirement |
 | --- | --- |
-| SSH-002 | Phone policy defines each profile's forced command, extensions, default and maximum validity, whether a source address is required, and whether it is root-equivalent. A profile that permits a PTY without a forced command MUST be marked `rootEquivalent` when its account has unrestricted `sudo`. Agent requesters MUST NOT be listed for `operator-session` access entries. |
+| SSH-002 | Phone policy defines each profile's forced command, extensions, default and maximum validity, whether a source address is required, whether it is root-equivalent, and whether it is an item-release profile. A profile that permits a PTY without a forced command MUST be marked `rootEquivalent` when its account has unrestricted `sudo`. Agent requesters MUST NOT be listed for `operator-session` access entries. |
 | SSH-003 | Source restrictions come from the route the requester names. Phone policy maps each (host, route) pair to the CIDRs that host's `sshd` observes for that route. Direct overlay, LAN, IPv6, and `ProxyJump` paths are separate routes. If a profile requires a source address and the route is missing or unknown, the phone rejects the request. It never widens to all sources. |
-| SSH-004 | A forced command names a dispatcher entry point and a fixed action ID. It MUST NOT interpolate the reason, the request, or any requester-supplied text. The dispatcher receives original arguments as data, validates structured arguments before acting, and never passes them to a shell. |
+| SSH-004 | A forced command names a dispatcher entry point and a fixed action ID. It MUST NOT interpolate the reason, the request, or any requester-supplied text, with one exception: an item-release profile appends the requested item ID and the encoded item name in the form of PRO-044. Both appended words are restricted to letters, digits, `_`, and `-`, and the phone validates them before use. The dispatcher receives original arguments as data, validates structured arguments before acting, and never passes them to a shell. |
 
 ## 3. Limits to state plainly
 
@@ -106,7 +107,7 @@ A signed certificate goes to `mint`, not into host files. Issuing a leaf needs n
 | --- | --- |
 | SSH-011 | CA rotation enrolls the new CA alongside the old, demonstrates issuance from the new phone and access through the backup path, then removes the old trust and distributes revocation. Deployment status is tracked per host. Deleting a CA key on the phone does not remove trust from any host, and an offline host keeps its old policy until it is updated. |
 | SSH-012 | Revocation is distributed as an OpenSSH KRL. A leaf is revoked by CA public key and serial; a CA is revoked by removing it from `TrustedUserCAKeys` and adding its key to the KRL. The phone's history and the broker's audit record supply the CA fingerprint and serial needed to revoke a certificate that escaped after a rejected upload. |
-| SSH-013 | Before any host depends on the phone CA, the operator enrolls an independent recovery CA held on separate hardware and proves that it can log in. Loss of the phone, biometric re-enrollment, or app removal MUST NOT strand administration. |
+| SSH-013 | Before any host depends on the phone CA, the operator enrolls an independent recovery CA held on separate hardware and proves that it can log in. Loss of the phone, biometric re-enrollment, or app removal MUST NOT strand administration. The release account of a vault gate is the exception: it SHOULD trust only the phone CA (SEC-013). |
 | SSH-014 | Host certificates are a separate direction of trust with a separate host CA. The phone's user CA MUST NOT be installed as a host CA, and nothing in Rogers treats it as verifying host identity. |
 
 For stronger isolation an operator MAY use a distinct phone CA per trust domain, at the cost of more enrollment and recovery work.

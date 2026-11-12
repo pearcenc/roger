@@ -27,12 +27,11 @@ fixtures/                  public test vectors; never a real CA private key
 
 ## 2. Keys
 
-The app holds three Secure Enclave P-256 keys. Each has one purpose and a stable application tag.
+The app holds two Secure Enclave P-256 keys. Each has one purpose and a stable application tag.
 
 | Key | Tag suffix | Accessibility | Access control |
 | --- | --- | --- | --- |
 | CA key | `.ssh-ca.v1` | `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` | `.privateKeyUsage`, `.biometryCurrentSet` |
-| Approval key | `.secret-approval.v1` | `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` | `.privateKeyUsage`, `.biometryCurrentSet` |
 | Transport key | `.transport.v1` | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` | `.privateKeyUsage` |
 
 Keys are created with `SecKeyCreateRandomKey`, `kSecAttrTokenIDSecureEnclave`, and `kSecAttrIsPermanent`. Signing uses `SecKeyCreateSignature` with `.ecdsaSignatureMessageX962SHA256`, fed the original message and not a digest. A digest-signing API or CryptoKit's P-256 signing are acceptable alternatives only if hashing still happens exactly once and the same interoperability tests pass. See Apple's [Secure Enclave key protection](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave) and [`biometryCurrentSet`](https://developer.apple.com/documentation/security/secaccesscontrolcreateflags/biometrycurrentset).
@@ -40,10 +39,10 @@ Keys are created with `SecKeyCreateRandomKey`, `kSecAttrTokenIDSecureEnclave`, a
 | ID | Requirement |
 | --- | --- |
 | IOS-004 | The CA key MUST be created in the Secure Enclave with the attributes above. The app creates it only on an explicit user action during setup and never replaces an existing key silently. |
-| IOS-005 | The approval key and transport key are separate Secure Enclave keys with the attributes above. The approval key is created only when the user enables secret release. No key is reused for another purpose. |
-| IOS-006 | Private keys never leave the enclave and the app offers no private-key export. The app exports public keys only, and shows the CA and approval-key fingerprints in Settings in the same `SHA256:` form the broker prints. |
-| IOS-007 | Each approval uses a new `LAContext` with `touchIDAuthenticationAllowableReuseDuration` set to zero, attached to that one signing operation and invalidated when it completes or fails. Biometric authorization is enforced by the key's access control. A UI-only biometric check followed by an unrestricted key MUST NOT be used for the CA or approval key. There is no passcode fallback for those keys. |
-| IOS-008 | A change to the enrolled biometrics invalidates access to the CA and approval keys. The app detects the resulting signing failure, enters a visible "key invalidated" state, refuses further approvals with that key, and directs the user to enroll a new key. Replacing the CA key is an explicit, confirmed action that also creates a new transport key and requires pairing and host enrollment again. The app describes the event as invalidation, not erasure. Biometric lockout is reported separately and clears when the user unlocks the device with the passcode. |
+| IOS-005 | The transport key is a separate Secure Enclave key with the attributes above. Neither key is reused for another purpose: the CA key signs certificates only, including those that release a vault item, and the transport key signs HTTP requests only. |
+| IOS-006 | Private keys never leave the enclave and the app offers no private-key export. The app exports public keys only, and shows the CA fingerprint in Settings in the same `SHA256:` form the broker prints. |
+| IOS-007 | Each approval uses a new `LAContext` with `touchIDAuthenticationAllowableReuseDuration` set to zero, attached to that one signing operation and invalidated when it completes or fails. Biometric authorization is enforced by the key's access control. A UI-only biometric check followed by an unrestricted key MUST NOT be used for the CA key. There is no passcode fallback for that key. |
+| IOS-008 | A change to the enrolled biometrics invalidates access to the CA key. The app detects the resulting signing failure, enters a visible "key invalidated" state, refuses further approvals with that key, and directs the user to enroll a new key. Replacing the CA key is an explicit, confirmed action that also creates a new transport key and requires pairing and host enrollment again. The app describes the event as invalidation, not erasure. Biometric lockout is reported separately and clears when the user unlocks the device with the passcode. |
 
 ## 3. Core signer abstraction
 
@@ -69,7 +68,7 @@ flowchart TD
     A["Fetch or import request"] --> B["Bound and decode typed request"]
     B --> C["Recompute request digest"]
     C --> D["Verify requester intent against policy key"]
-    D --> E["Resolve host, account, profile, route in local policy"]
+    D --> E["Resolve host, account, profile, route, and item rule in local policy"]
     E --> F["Check clock, deadline, pending age"]
     F --> G["Encode draft prefix with fresh nonce and serial"]
     G --> H["Decode draft bytes and render review"]
@@ -85,9 +84,9 @@ flowchart TD
 
 | ID | Requirement |
 | --- | --- |
-| IOS-009 | Intake decodes a bounded, typed request. It rejects oversized input, unknown members, unsupported `v` or `kind`, a leaf key that is not `ssh-ed25519`, anything resembling private-key material, and invalid identifiers. A rejected request can be denied but not approved. |
+| IOS-009 | Intake decodes a bounded, typed request. It rejects oversized input, unknown members, unsupported `v` or `kind`, a leaf key that is not `ssh-ed25519`, anything resembling private-key material, invalid identifiers, and an invalid item name. A rejected request can be denied but not approved. |
 | IOS-010 | The app recomputes the request digest and verifies the intent signature against the requester public key in its own policy. If the requester is absent from policy or the signature fails, the review shows the requester as unknown and offers only Deny. The app never trusts a requester label supplied by the broker. |
-| IOS-011 | Principals, critical options, extensions, and validity limits come only from phone policy. The request names a host, account, profile, and route; policy maps them to exactly one principal and one option set. An unmapped combination, or a requester not listed for that access entry, is rejected with `policy_rejected`. |
+| IOS-011 | Principals, critical options, extensions, and validity limits come only from phone policy. The request names a host, account, profile, and route; policy maps them to exactly one principal and one option set. An unmapped combination, or a requester not listed for that access entry, is rejected with `policy_rejected`. For an item-release profile the forced command is the profile's `forceCommand` followed by the request's item ID and encoded item name (PRO-044); these are the only request text that ever enters a certificate option. A request that names an item for an ordinary profile, or names none for an item-release profile, is rejected with `policy_rejected`. |
 | IOS-012 | The app uses its own clock. It refuses to approve when: its clock differs from `serverTime` by more than `maxClockSkewSeconds`; the current time is at or after `expiresAt`; the request is older than `maxPendingAgeSeconds`; or `expiresAt − createdAt` exceeds `maxRequestLifetimeSeconds`. On approval, `validAfter` is the approval time minus `backdateSeconds`, and `validBefore` is the approval time plus the lesser of the requested validity and the profile's `maxValiditySeconds`. A request that asks for zero validity gets the profile's `validitySeconds`. |
 | IOS-013 | The app draws the nonce and serial from the system random generator. It regenerates a serial that is zero or already present in local history for the same CA fingerprint. |
 | IOS-014 | Before review, the app encodes a draft certificate prefix, decodes those exact bytes with the strict decoder, and populates the review screen from the decoded values, not from the request. |
@@ -103,16 +102,18 @@ flowchart TD
 | ID | Requirement |
 | --- | --- |
 | IOS-019 | The SSH review shows, from the decoded draft and local policy: the host display name and ID; the account; the principal; the requester's policy label and key fingerprint, or "Unknown requester"; the profile title; each enabled permission by name; the forced command, if any; the permitted source addresses, or an explicit "any source" warning; the validity duration and the wall-clock expiry that approval now would produce; the time remaining on the request; and the reason under the heading "Requester-supplied reason". Broker-observed data is labeled as a broker claim. |
-| IOS-020 | A profile marked `rootEquivalent` requires the user to tick an acknowledgment before Approve is enabled. The app offers no bulk approval. When two or more pending requests share a requester, host, account, and profile, each is flagged as a possible duplicate. |
+| IOS-020 | A profile marked `rootEquivalent` requires the user to tick an acknowledgment before Approve is enabled. The app offers no bulk approval. When two or more pending requests share a requester, host, account, profile, and item, each is flagged as a possible duplicate. |
 | IOS-021 | After signing, the result screen shows the exact certificate expiry, serial, and delivery status. It states separately whether the certificate was signed and whether the broker accepted it. If the broker rejects the upload because the request expired or was cancelled, the screen says that the certificate is still cryptographically valid until its expiry and names revocation as the remedy. |
 | IOS-022 | All text that originates outside the app is rendered as plain text with a bounded line count. Control characters and bidirectional override characters are replaced with a visible placeholder. Truncated values are expandable to their full content, and stable IDs are inspectable beside display names. |
 
 ### 5.2 Secret-release review
 
+A request under an item-release profile is a certificate request like any other. It runs the pipeline of section 4 unchanged and is signed by the CA key. Only the review screen differs.
+
 | ID | Requirement |
 | --- | --- |
-| IOS-023 | The secret-release review is titled **Release 1Password secret**. It shows the broker origin, the requester label and fingerprint, the vault name, the item name and category, and the requester-supplied reason, with Approve and Deny. It does not display item fields, field labels, or values. The deadline is labeled **Expires**, and beside or beneath it, in a smaller font, appears exactly: “for cert only. 1P secrets probably remain valid”. The screen MUST NOT present the deadline as a secret expiry or a remaining secret lifetime. Vault ID, item ID, and revision are inspectable. |
-| IOS-024 | To approve, the app validates the request against the `secretRelease` section of policy (source, vault, requester, modes, and field count), verifies the intent and digest as for SSH, builds the grant message of [01 section 9.3](01-protocol.md) with a random grant ID and an expiry no later than `maxGrantLifetimeSeconds` after approval and no later than the request deadline, persists an attempt record, signs with the approval key under a fresh biometric authorization, verifies the signature, persists the grant, and uploads it. It rejects requests when secret release is disabled in policy. |
+| IOS-023 | The review of an item-release request is titled **Release 1Password secret**. It shows the vault host's display name and ID, the requester label and fingerprint, the item name, the item ID, and the requester-supplied reason, with Approve and Deny. The item name and ID are read from the forced command of the decoded draft (IOS-014). The screen does not display item fields or values. The certificate expiry that approval now would produce is labeled **Expires**, and beside or beneath it, in a smaller font, appears exactly: “for cert only. 1P secrets probably remain valid”. The screen MUST NOT present the expiry as a secret expiry or a remaining secret lifetime. The forced command, principal, and permitted source addresses are inspectable. |
+| IOS-024 | The item name comes from the request, where the requester's signed intent covers it. The app verifies that intent under IOS-010, displays the name under IOS-022, and makes no network request to check it: the app never contacts the vault gate. The name the operator approves is bound into the certificate's forced command ([01 section 9.2](01-protocol.md)), and the vault gate refuses the release if the item does not have that name. The review's help text says so. |
 
 ## 6. Pairing and enrollment
 
@@ -126,7 +127,7 @@ flowchart TD
 
 | ID | Requirement |
 | --- | --- |
-| IOS-028 | Networking uses an ephemeral `URLSession` with no cache, no cookies, and default TLS evaluation. The session delegate refuses every redirect. Every request is signed with the transport key under PRO-017. The app sets no App Transport Security exceptions. Response bodies are bounded before decoding. |
+| IOS-028 | Networking uses an ephemeral `URLSession` with no cache, no cookies, and default TLS evaluation. The session delegate refuses every redirect. Every request is signed with the transport key under PRO-017. The broker is the only origin the app contacts. The app sets no App Transport Security exceptions. Response bodies are bounded before decoding. |
 | IOS-029 | The app fetches pending approvals whenever it becomes active, on pull-to-refresh, and every 5 seconds while the queue screen is visible. It needs no push notification to discover work. |
 
 ## 8. Notifications
@@ -141,8 +142,8 @@ Receiving the device token requires a `UIApplicationDelegateAdaptor`. Sandbox an
 
 | ID | Requirement |
 | --- | --- |
-| IOS-031 | The app keeps its own history: for every request it acted on, the request ID, kind, request digest, decision, timestamps, the policy version in force, CA or approval-key fingerprint, serial or grant ID, the signed artifact, and delivery status. Records are written atomically with complete file protection, excluded from backup, and retained until the user deletes them. History distinguishes never signed, signed but not delivered, and delivered. The broker cannot erase it. History never contains secret values. |
-| IOS-032 | The app starts with the bundled policy. It can import a policy file through the share sheet or Files. Import validates the file under PRO-040, requires `policyVersion` to be strictly greater than the active version, shows the new digest and a summary of added and removed requesters, hosts, profiles, and secret sources, and requires a biometric confirmation before activation. The app never accepts a policy from the broker API. The active policy version and digest are shown in Settings and sent at registration. |
+| IOS-031 | The app keeps its own history: for every request it acted on, the request ID, kind, request digest, decision, timestamps, the policy version in force, CA fingerprint, serial, the signed artifact, delivery status, and, for an item release, the item ID and the name shown at approval. Records are written atomically with complete file protection, excluded from backup, and retained until the user deletes them. History distinguishes never signed, signed but not delivered, and delivered. The broker cannot erase it. History never contains secret values. |
+| IOS-032 | The app starts with the bundled policy. It can import a policy file through the share sheet or Files. Import validates the file under PRO-040, requires `policyVersion` to be strictly greater than the active version, shows the new digest and a summary of added and removed requesters, hosts, profiles, and vault hosts, and requires a biometric confirmation before activation. The app never accepts a policy from the broker API. The active policy version and digest are shown in Settings and sent at registration. |
 
 ## 10. Offline exchange
 
@@ -154,7 +155,7 @@ Receiving the device token requires a `UIApplicationDelegateAdaptor`. Sandbox an
 
 | ID | Requirement |
 | --- | --- |
-| IOS-034 | The app logs through `os.Logger`. Log messages MUST NOT contain reasons, vault or item names, signatures, request bodies, or device tokens. Request IDs and error categories are permitted. |
+| IOS-034 | The app logs through `os.Logger`. Log messages MUST NOT contain reasons, item names, signatures, request bodies, or device tokens. Request IDs and error categories are permitted. |
 | IOS-035 | Every screen supports Dynamic Type and VoiceOver. Approve and Deny have distinct labels and are never adjacent to a destructive default. The small-font note of IOS-023 scales with Dynamic Type and remains readable at the default size. |
 
 ## 12. Structure

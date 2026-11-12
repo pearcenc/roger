@@ -8,7 +8,7 @@ This document shows how the parts of Rogers fit together: the components, who tr
 flowchart LR
     subgraph phone ["iPhone"]
         APP["Rogers app"]
-        SE["Secure Enclave: CA key, approval key, transport key"]
+        SE["Secure Enclave: CA key, transport key"]
         APP --- SE
     end
     subgraph agenthost ["Requester machine"]
@@ -21,13 +21,18 @@ flowchart LR
         BROKER["rogers-broker"]
         DB[("State database and protected files")]
         AUDITF[["Audit JSONL files"]]
-        OP["op CLI (optional)"]
         COLLECTOR["Log collector (operator-managed)"]
         PROXY --> BROKER
         BROKER --- DB
         BROKER --> AUDITF
-        BROKER --> OP
         AUDITF --> COLLECTOR
+    end
+    subgraph vaulthost ["Vault host (optional)"]
+        VSSHD["sshd: release account"]
+        VGATE["rogers-vault"]
+        OP["op CLI"]
+        VSSHD -->|"forced command"| VGATE
+        VGATE --> OP
     end
     TARGET["Target host: sshd"]
     APNS["Apple Push Notification service"]
@@ -40,6 +45,8 @@ flowchart LR
     BROKER -->|"wake-up hint"| APNS
     APNS -.-> APP
     MINT -->|"ssh with leaf key and certificate"| TARGET
+    MINT -->|"item names over HTTPS"| VGATE
+    MINT -->|"ssh with a certificate naming one item"| VSSHD
     OP --> ONEP
     COLLECTOR --> SIEM
     OPERATOR -->|"reviews and approves"| APP
@@ -47,15 +54,16 @@ flowchart LR
     OPERATOR -->|"pair, grant, edit manifest"| BROKER
 ```
 
-The phone always initiates its connections. Nothing connects inbound to the phone.
+The phone always initiates its connections, and only to the broker. Nothing connects inbound to the phone, and the phone never contacts the vault host. The vault host may be the broker host, a requester machine, or a machine of its own.
 
 ## 2. Trust boundaries
 
 | Component | Holds | If compromised, an attacker can | Cannot |
 | --- | --- | --- | --- |
-| Phone app and enclave | CA key, approval key, transport key, policy, history | Misrepresent a request to the operator and obtain signatures the operator did not intend | Extract private keys |
-| Broker | Queue, public keys, artifacts, APNs key, optional 1Password token | Lie about origin, source, and inventory; drop or delay requests; read configured vaults when secret release is enabled | Sign an SSH certificate; forge a requester's intent; add fields to a certificate the phone builds |
-| Requester machine | Identity key, ephemeral leaf keys | Request access as that requester; reuse a valid certificate until expiry | Approve its own request |
+| Phone app and enclave | CA key, transport key, policy, history | Misrepresent a request to the operator and obtain signatures the operator did not intend | Extract private keys |
+| Broker | Queue, public keys, artifacts, APNs key | Lie about origin, source, and inventory; drop or delay requests | Sign an SSH certificate; forge a requester's intent; add fields to a certificate the phone builds; read the vault; change the item name the operator sees |
+| Requester machine | Identity key, ephemeral leaf keys | Request access as that requester; reuse a valid certificate until expiry; ask for an item under a false name | Approve its own request; obtain an item whose real name the operator did not approve |
+| Vault host | 1Password service-account token for one vault | Read every item in that vault without approval | Sign an SSH certificate; read vaults the token cannot reach |
 | Target host | CA public keys, principals, KRL | Whatever its own accounts allow | Affect other hosts, given host-qualified principals |
 | Configuration deployment path | Ability to change `sshd` trust | Bypass the CA entirely | Nothing here limits it; protect this path independently |
 | Collector | Read access to audit files | Read audit metadata | Read keys, database, or tokens |
@@ -65,7 +73,7 @@ Three consequences shape the design:
 
 - The phone constructs certificates from its own policy, so a compromised broker cannot hide a field or widen a permission.
 - Requests carry a requester-signed intent that the phone verifies against keys in its own policy, so a compromised broker cannot attribute a request to a known machine.
-- Secret release is weaker by nature. The broker can read the vault without the phone, so approval there is an application control, not a cryptographic one.
+- Secret release reuses the same certificate path, so the broker cannot release an item or relabel one. Its weak point is the vault host: the vault gate can read the vault without the phone, so approval is only as strong as that host's `sshd` configuration and the secrecy of its token.
 
 ## 3. Key inventory
 
@@ -75,11 +83,6 @@ classDiagram
         P-256 in Secure Enclave
         biometryCurrentSet
         signs OpenSSH user certificates only
-    }
-    class ApprovalKey {
-        P-256 in Secure Enclave
-        biometryCurrentSet
-        signs secret-release grants
     }
     class TransportKey {
         P-256 in Secure Enclave
@@ -103,7 +106,6 @@ classDiagram
         authenticates to APNs only
     }
     Phone *-- CAKey
-    Phone *-- ApprovalKey
     Phone *-- TransportKey
     Requester *-- RequesterIdentityKey
     Requester *-- LeafKey
@@ -112,13 +114,13 @@ classDiagram
     CAKey ..> LeafKey : certifies public half
     TargetHost ..> CAKey : trusts public half
     TargetHost ..> RecoveryCAKey : trusts public half
+    VaultHost ..> CAKey : release account trusts public half
     Broker ..> TransportKey : enrolls public half
-    Broker ..> ApprovalKey : operator trusts public half
     Broker ..> RequesterIdentityKey : enrolls public half
     Phone ..> RequesterIdentityKey : enrolls public half in policy
 ```
 
-The broker holds no key that can sign an SSH certificate.
+The broker holds no key that can sign an SSH certificate. One CA key signs both ordinary certificates and release certificates; there is no separate key for secrets.
 
 ## 4. Components
 
@@ -161,13 +163,14 @@ flowchart TB
     KEYS -. implements .-> SIGNER
 ```
 
-### 4.2 Broker and mint
+### 4.2 Broker, mint, and vault gate
 
 ```mermaid
 flowchart TB
     subgraph cmds ["cmd"]
         BMAIN["rogers-broker"]
         MMAIN["mint"]
+        VMAIN["rogers-vault"]
     end
     subgraph internal ["internal"]
         HTTP["httpserver"]
@@ -178,6 +181,7 @@ flowchart TB
         MAN["manifest"]
         PAIR["pairing"]
         APNSP["apns"]
+        VG["vaultgate"]
         ONEPW["onepassword"]
         CFG["config"]
         API["api"]
@@ -198,7 +202,6 @@ flowchart TB
     REQ --> SSHC
     REQ --> WIREG
     REQ --> APNSP
-    REQ --> ONEPW
     REQ --> AUDIT
     AUDIT --> STORE
     PAIR --> STORE
@@ -206,9 +209,12 @@ flowchart TB
     MCLI --> API
     MCLI --> WIREG
     MCLI --> SSHC
+    VMAIN --> VG
+    VG --> ONEPW
+    VG --> API
 ```
 
-Dependencies point one way. `wire`, `sshcert`, and `api` import nothing else in the module, so `mint` shares them without pulling in the server.
+Dependencies point one way. `wire`, `sshcert`, and `api` import nothing else in the module, so `mint` shares them without pulling in the server. Only `rogers-vault` reaches `onepassword`; the broker and `mint` never import it.
 
 ## 5. Deployment
 
@@ -232,15 +238,27 @@ flowchart LR
         subgraph th ["Target host"]
             SD["sshd with TrustedUserCAKeys, AuthorizedPrincipalsFile, RevokedKeys"]
         end
+        subgraph vh ["Vault host (optional): gate account and release account"]
+            VS["sshd: release account trusts the phone CA"]
+            VR["rogers-vault serve: HTTP 127.0.0.1:8444 and release socket"]
+            VP["HTTPS proxy for item names"]
+            VS --> VR
+            VP --> VR
+        end
         PH["iPhone with Rogers"]
     end
     PH --> TS
     MI --> TS
     MI --> SD
+    MI --> VP
+    MI --> VS
     RB --> EXT["api.push.apple.com"]
+    VR --> OPX["1Password"]
 ```
 
 The broker and the agent run under different OS accounts. On a shared development machine they do not, and the isolation the design assumes is absent.
+
+The vault host is drawn separately, but it need not be a separate machine. The baseline is the vault gate on the same host as the broker or a requester, under its own OS account, reached by SSH over loopback. A virtual machine or a container is the operator's choice and not a requirement. What the design relies on is account separation: the gate account holds the token, the release account can only ask the gate for the one item its certificate names, and agents are neither.
 
 ## 6. Domain model
 
@@ -264,13 +282,8 @@ classDiagram
         profileId
         requestedValiditySeconds
         routeId
-    }
-    class SecretRequest {
-        sourceId
-        vaultId
         itemId
-        fieldSelectors
-        displaySnapshot
+        itemName
     }
     class Certificate {
         serial
@@ -281,13 +294,6 @@ classDiagram
         criticalOptions
         extensions
         caFingerprint
-    }
-    class Grant {
-        grantId
-        approvedAt
-        expiresAt
-        approvalKeyFingerprint
-        signature
     }
     class Phone {
         transportFingerprint
@@ -329,12 +335,9 @@ classDiagram
         outcome
     }
     Request <|-- SSHRequest
-    Request <|-- SecretRequest
     Requester "1" --> "*" Request : creates
     SSHRequest "1" --> "0..1" Certificate : issued as
-    SecretRequest "1" --> "0..1" Grant : approved by
     Phone "1" --> "*" Certificate : signs
-    Phone "1" --> "*" Grant : signs
     SSHRequest --> HostEntry : targets
     HostEntry "1" *-- "*" Access
     Access --> Profile : uses
@@ -509,36 +512,39 @@ sequenceDiagram
     actor Op as Operator
     participant M as mint
     participant B as Broker
-    participant O as op CLI
     participant P as Phone app
     participant SE as Secure Enclave
-    M->>B: GET /v1/secrets
-    B->>O: op item list
-    B-->>M: Names and types only
-    M->>B: POST /v1/requests kind secret-release, signed intent
-    B->>O: op item get for display metadata
-    B->>B: Discard values, freeze names and revision, store request and audit
+    participant S as sshd on vault host
+    participant G as Vault gate
+    participant O as op CLI
+    M->>G: GET /v1/items
+    G->>O: op item list
+    G-->>M: Item IDs, names, categories only
+    M->>B: POST /v1/requests for the vault host with item ID and name, signed intent
+    B->>B: Verify intent and permissions, store request and audit
     B-->>M: 201 pending
     P->>B: GET /v1/approvals/ID
-    P->>P: Verify intent and digest, check secretRelease policy
-    P-->>Op: Vault and item names, Expires with cert-only note
+    P->>P: Verify intent and digest, resolve the item-release profile in policy
+    P->>P: Encode draft with forced command: release, item ID, encoded name
+    P-->>Op: Item name, item ID, requester, reason, Expires with cert-only note
     Op->>P: Approve
-    P->>SE: Sign grant with approval key, biometric authorization
-    P->>B: POST /v1/approvals/ID/result with grant
-    B->>B: Rebuild grant message, verify against trusted approval key
-    B->>B: State approved, audit
-    M->>B: POST /v1/requests/ID/redeem
-    B->>B: Compare-and-set to releasing, audit intent
-    B->>O: op item get, one snapshot
-    B->>B: Validate revision and metadata, extract approved fields
-    alt snapshot matches
-        B-->>M: Values, Cache-Control no-store
-        B->>B: State released, audit completion
-    else item changed or read failed
-        B-->>M: Error
-        B->>B: State failed, audit
+    P->>SE: Sign certificate with CA key, biometric authorization
+    P->>B: POST /v1/approvals/ID/result with certificate
+    B->>B: Verify certificate against request and manifest, state issued, audit
+    B-->>M: 200 issued with certificate
+    M->>S: ssh with certificate, no command
+    S->>S: Check CA, principal, validity, source, revocation
+    S->>G: Run forced command: rogers-vault release ITEM NAME
+    G->>O: op item get, one read
+    G->>G: Compare item name with approved name
+    alt name matches
+        G-->>M: Item JSON over the SSH channel
+    else name differs or read failed
+        G-->>M: Error category, no value
     end
 ```
+
+The phone talks only to the broker. The broker takes no part in the read and never sees a value. The certificate is an ordinary one from section 7.4; only its forced command is specific to the item.
 
 ### 7.8 Phone policy import
 
@@ -562,7 +568,7 @@ The broker is never a source of phone policy.
 
 ## 8. State machines
 
-### 8.1 SSH request on the broker
+### 8.1 Request on the broker
 
 ```mermaid
 stateDiagram-v2
@@ -580,43 +586,18 @@ stateDiagram-v2
 
 Queue state is not credential validity. A certificate signed just before `expired` or `cancelled` still works until its own expiry.
 
-### 8.2 Secret-release request on the broker
-
-```mermaid
-stateDiagram-v2
-    state "delivery-unknown" as delivery_unknown
-    [*] --> pending: request stored
-    pending --> approved: valid grant stored
-    pending --> denied: phone denial
-    pending --> expired: deadline reached
-    pending --> cancelled: requester cancel
-    approved --> releasing: redeem reserves grant
-    approved --> expired: grant or request deadline reached
-    approved --> cancelled: requester cancel
-    releasing --> released: response completed
-    releasing --> failed: provider read or validation failed
-    releasing --> delivery_unknown: broker restarted mid-release
-    denied --> [*]
-    expired --> [*]
-    cancelled --> [*]
-    released --> [*]
-    failed --> [*]
-    delivery_unknown --> [*]
-```
-
-### 8.3 Phone enrollment on the broker
+### 8.2 Phone enrollment on the broker
 
 ```mermaid
 stateDiagram-v2
     [*] --> registered: registration accepted in setup window
     registered --> active: operator grants a scope
-    active --> active: operator trusts approval key
     registered --> revoked: operator revokes
     active --> revoked: operator revokes
     revoked --> [*]
 ```
 
-### 8.4 Audit health
+### 8.3 Audit health
 
 ```mermaid
 stateDiagram-v2
@@ -627,7 +608,7 @@ stateDiagram-v2
     failing_closed --> degraded: storage recovered
 ```
 
-While `failing_closed`, the broker refuses request creation, result upload, certificate retrieval, and secret redemption.
+While `failing_closed`, the broker refuses request creation, result upload, and certificate retrieval.
 
 ## 9. Failure behavior
 
@@ -638,7 +619,8 @@ While `failing_closed`, the broker refuses request creation, result upload, cert
 | Broker down | No new online issuance; existing certificates keep working; the offline path remains |
 | Upload response lost | The phone retries with the same stored artifact; the broker accepts it idempotently |
 | Request expires during review | The phone refuses to sign; if it already signed, the broker rejects the upload and the phone reports a signed, undelivered certificate |
-| Broker restarts during a secret release | The request becomes `delivery-unknown`; a new approval is required |
+| Vault gate or `op` fails during a release | The requester gets an error category and no value; it may retry with the same certificate until it expires |
+| Item renamed between request and release | The vault gate refuses with `name-mismatch`; a new request with the new name is required |
 | Collector or SIEM down | Audit events accumulate locally until capacity limits |
 | Audit storage unavailable or full | The broker fails closed for privileged work |
 | Phone lost or biometrics re-enrolled | The phone CA is unusable; the recovery CA provides access while a new CA is enrolled |
@@ -651,12 +633,11 @@ While `failing_closed`, the broker refuses request creation, result upload, cert
 | Phone public keys and enrollment records | Authenticate phones; verify results | State database and `phone-ca/` files |
 | Requester public keys and permissions | Authenticate and authorize requesters | `requesters.json` |
 | Host manifest | Discovery and result checks | `hosts.json` |
-| Requests, certificates, grants, decision state | Queue and delivery | State database |
+| Requests, certificates, decision state | Queue and delivery | State database |
 | APNs provider key | Send wake-ups when push is enabled | Private file from the operator's Apple account |
-| 1Password service-account token | Optional secret release | Private file or service environment |
 | Audit outbox and exported files | Durable audit | State database and audit directory |
 
-It does not store the privileged CA private key, requester private keys, TLS keys, or secret values.
+It does not store the privileged CA private key, requester private keys, TLS keys, a 1Password credential, or secret values. The 1Password token lives only on the vault host, in a file that only the gate account can read.
 
 Backups of the state directory hold no signing key, but they still need protection against tampering and disclosure.
 
@@ -689,3 +670,14 @@ Whichever option is used, the phone never signs opaque bytes or an arbitrary dig
 | QR or file exchange (kept) | Offline or broken broker | Two manual transfers |
 
 Time-sensitive notifications are an optional later experiment, not a delivery guarantee. Critical alerts are unnecessary.
+
+### 11.3 How secrets are released
+
+| Option | What happens | Attraction | Why not chosen for v1 |
+| --- | --- | --- | --- |
+| SSH certificate with a forced command, to a separate vault gate (chosen) | The phone signs an ordinary certificate whose forced command prints one item | No second protocol, key, or state machine; the broker holds no 1Password credential | The vault host becomes the thing to protect |
+| Broker reads the vault after a phone-signed grant | The broker holds the token, verifies a grant, and returns values over its API | One fewer process | The broker can read the vault without the phone; needs an approval key, a grant format, and a redemption state machine |
+| One profile per item in phone policy | Each releasable item is listed in advance with a fixed command | Names come from trusted policy | Every new secret needs a policy change; too inflexible |
+| One generic profile; the requester passes the item at login | The certificate allows any item for its lifetime | Simplest policy | The operator cannot see which item is released, and one approval covers the whole vault |
+| Phone looks the item name up at the vault gate | The phone fetches the name before review | The name is verified before approval | A second network peer and a reachability dependency for the phone; the gate-side name check gives the same guarantee at release |
+| Field-level or multi-vault selection | The request names fields or a vault | Finer least privilege | More protocol surface; organizing the vault into single-purpose items achieves the same |

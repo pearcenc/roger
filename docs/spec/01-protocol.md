@@ -1,6 +1,6 @@
 # 01 Protocol
 
-This document defines every byte format, signature, API route, state machine, and file format that the phone, broker, and `mint` share. The [iOS](02-ios-app.md) and [broker](03-broker.md) specifications say how each side implements them.
+This document defines every byte format, signature, API route, state machine, and file format that the phone, broker, `mint`, and the vault gate share. The [iOS](02-ios-app.md), [broker](03-broker.md), and [secret release](05-secret-release.md) specifications say how each side implements them.
 
 ## 1. General conventions
 
@@ -10,16 +10,15 @@ This document defines every byte format, signature, API route, state machine, an
 | PRO-002 | Binary values in JSON are standard base64 with padding. A key fingerprint is `SHA256:` followed by the unpadded standard base64 of the SHA-256 of the SSH public-key blob, as OpenSSH prints it. |
 | PRO-003 | Times are integer Unix seconds in UTC. Other 64-bit unsigned values, including certificate serials and audit sequences, are decimal strings in JSON. |
 | PRO-004 | Identifiers MUST match the grammars in the table below. A receiver MUST validate them before using them in a lookup, path, command argument, or signature. |
-| PRO-005 | `reason` is 0 to 256 bytes of UTF-8 and MUST NOT contain Unicode control characters (category Cc), U+2028, or U+2029. Display names asserted by the broker are at most 512 bytes of UTF-8. They are bound into digests as exact bytes and sanitized only when rendered. |
+| PRO-005 | `reason` is 0 to 256 bytes of UTF-8 and MUST NOT contain Unicode control characters (category Cc), U+2028, or U+2029. `itemName` is 1 to 256 bytes of UTF-8 under the same character rule. Both are bound into signed messages as exact bytes and sanitized only when rendered. |
 
 | Identifier | Grammar |
 | --- | --- |
-| `requestId`, `grantId` | 32 lowercase hexadecimal characters encoding 16 random bytes |
-| `hostId`, `profileId`, `requesterId`, `sourceId`, `routeId`, `brokerId` | `[a-z0-9][a-z0-9._-]{0,62}` |
+| `requestId` | 32 lowercase hexadecimal characters encoding 16 random bytes |
+| `hostId`, `profileId`, `requesterId`, `routeId`, `brokerId` | `[a-z0-9][a-z0-9._-]{0,62}` |
 | `account` | `[a-z_][a-z0-9_-]{0,31}` |
 | Principal | 1 to 255 bytes in the range `0x21` to `0x7E`, excluding `,` |
-| Provider IDs: vault, item, field | `[A-Za-z0-9_.-]{1,64}` |
-| Provider section ID | Empty, or the provider ID grammar |
+| `itemId` | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
 
 ## 2. Wire primitives
 
@@ -50,7 +49,6 @@ Rogers uses two key types. Every public key in the system, whatever its purpose,
 | Key | Holder | Algorithm | Signs |
 | --- | --- | --- | --- |
 | CA key | Phone Secure Enclave | P-256 | OpenSSH user certificates only |
-| Approval key | Phone Secure Enclave | P-256 | Secret-release grants and its own enrollment proof |
 | Transport key | Phone Secure Enclave | P-256 | HTTP request authentication |
 | Requester identity key | Requester machine | Ed25519 | HTTP request authentication and request intents |
 | Leaf key | `mint`, per request | Ed25519 | SSH authentication only |
@@ -86,7 +84,7 @@ Rogers issues one certificate shape: an Ed25519 user certificate signed by a P-2
 
 | Name | Kind | `data` |
 | --- | --- | --- |
-| `force-command` | Critical option | A `string` holding the command |
+| `force-command` | Critical option | A `string` holding the command (for an item release, see 9.2) |
 | `source-address` | Critical option | A `string` holding comma-separated CIDR blocks |
 | `permit-pty` | Extension | Empty |
 | `permit-port-forwarding` | Extension | Empty |
@@ -128,15 +126,13 @@ Every application signature covers a message built from wire primitives that beg
 | --- | --- | --- | --- |
 | `rogers.http-auth.v1` | Requester identity key, transport key | Broker | One HTTP request (section 6.2) |
 | `rogers.request-intent.v1` | Requester identity key | Broker, phone | What the requester asks for (section 7.2) |
-| `rogers.approval-key-enroll.v1` | Approval key | Broker | Possession of the approval key (section 9.2) |
-| `rogers.secret-release.v1` | Approval key | Broker | A secret-release grant (section 9.3) |
 | `rogers.phone-request.v1` | Nobody; digest only | Phone, broker | Request digest (section 7.3) |
 
 An OpenSSH certificate prefix begins with the string `ssh-ed25519-cert-v01@openssh.com`, so it cannot collide with any tag above.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-014 | A key MUST sign only the message types listed for it. The CA key MUST sign only certificate prefixes that the phone itself encoded. A verifier MUST check the domain tag and reject unknown tags, so that SSH signatures, HTTP signatures, enrollment proofs, and grants are never interchangeable. |
+| PRO-014 | A key MUST sign only the message types listed for it. The CA key MUST sign only certificate prefixes that the phone itself encoded. A verifier MUST check the domain tag and reject unknown tags, so that SSH signatures, HTTP signatures, and intent signatures are never interchangeable. |
 | PRO-015 | An Ed25519 signature is 64 raw bytes. A P-256 application signature is 64 raw bytes: `r` then `s`, each 32 bytes big-endian. Verifiers MUST reject other lengths and MUST reject `r` or `s` equal to zero or not less than the group order. |
 
 ## 6. HTTP API
@@ -193,11 +189,11 @@ Errors have one shape:
 | `forbidden` | 403 | Authenticated, but the scope or permission is absent |
 | `not_found` | 404 | No such resource, or the caller does not own it |
 | `conflict` | 409 | State transition not allowed, or a differing artifact for the same request |
-| `expired` | 410 | The request or grant deadline has passed |
+| `expired` | 410 | The request deadline has passed |
 | `payload_too_large` | 413 | Body over 64 KiB |
 | `rate_limited` | 429 | Rate or queue bound exceeded; carries `Retry-After` |
 | `internal` | 500 | Unexpected failure; no detail |
-| `provider_error` | 502 | Sanitized 1Password adapter failure category |
+| `provider_error` | 502 | Sanitized 1Password adapter failure category; returned by the vault gate only |
 | `audit_unavailable` | 503 | The broker cannot durably audit and has stopped privileged work |
 
 | ID | Requirement |
@@ -214,16 +210,14 @@ Errors have one shape:
 | `POST /v1/requests` | Requester | Request permission | Create an immutable request |
 | `GET /v1/requests/{id}` | Requester | Ownership | State and result; optional long poll |
 | `POST /v1/requests/{id}/cancel` | Requester | Ownership | Cancel pending work |
-| `POST /v1/requests/{id}/redeem` | Requester | Ownership | One secret release attempt (section 9.4) |
-| `GET /v1/secrets` | Requester | Discovery permission | Item names and types (section 9.1) |
-| `GET /v1/secrets/{source}/{vault}/{item}/fields` | Requester | Discovery permission | Field metadata only |
 | `POST /v1/phones` | Phone | Open setup window | Register public keys (section 8.1) |
 | `GET /v1/phones/me` | Phone | Registered | Enrollment state and scopes |
 | `PUT /v1/phones/me/push-token` | Phone | Any scope | Store the APNs device token |
-| `PUT /v1/phones/me/approval-key` | Phone | Registered | Submit the approval key (section 9.2) |
 | `GET /v1/approvals` | Phone | A scope | List pending work for this phone |
 | `GET /v1/approvals/{id}` | Phone | A scope | Fetch one immutable request |
-| `POST /v1/approvals/{id}/result` | Phone | A scope | Submit a certificate, grant, or denial |
+| `POST /v1/approvals/{id}/result` | Phone | A scope | Submit a certificate or a denial |
+
+These are the broker's routes. The vault gate serves its own routes on its own origin (section 9.3).
 
 ## 7. Requests
 
@@ -251,7 +245,9 @@ Errors have one shape:
 }
 ```
 
-`POST /v1/requests` takes, for an SSH certificate:
+A host that fronts a vault gate also carries `"vault": {"metadataUrl": "https://vault.example"}` (section 10.3).
+
+`POST /v1/requests` takes:
 
 ```json
 {
@@ -274,7 +270,7 @@ Errors have one shape:
 }
 ```
 
-A `secret-release` request replaces the `ssh` member with a `secret` member (section 9).
+The only `kind` in v1 is `ssh-user-certificate`. A request to release a vault item adds `itemId` and `itemName` to the `ssh` member (section 9.1).
 
 `GET /v1/requests/{id}` returns the state and, when issued, the certificate:
 
@@ -301,12 +297,12 @@ A denied request carries `"denialCode"` instead of `ssh`.
 | --- | --- |
 | PRO-020 | `GET /v1/hosts` returns only manifest entries permitted by the caller's discovery permissions, plus the manifest digest. It MUST NOT return entries for other requesters or any phone policy. |
 | PRO-021 | `POST /v1/requests` MUST validate: `requesterId` equals the authenticated requester; `createdAt` is within 90 seconds of broker time; `expiresAt − createdAt` is between 30 and 600 seconds; the kind-specific members are valid and permitted; and `intentSignature` verifies. The request ID is the idempotency key. Replaying a byte-identical body returns `200` with the current state. A different body under an existing ID returns `conflict`. A new request returns `201` and state `pending`. |
-| PRO-022 | `GET /v1/requests/{id}` returns state and decision metadata to the owning requester only. With `?wait=N`, where N is 0 to 30, the broker holds the response until the state is no longer `pending` or N seconds pass. It never returns secret values and never triggers a provider read. |
-| PRO-023 | `POST /v1/requests/{id}/cancel` moves a `pending` request, or an `approved` secret release not yet reserved, to `cancelled`. Cancelling a request in a terminal state returns `conflict` with the current state. Repeating a successful cancel returns `200`. |
+| PRO-022 | `GET /v1/requests/{id}` returns state and decision metadata to the owning requester only. With `?wait=N`, where N is 0 to 30, the broker holds the response until the state is no longer `pending` or N seconds pass. |
+| PRO-023 | `POST /v1/requests/{id}/cancel` moves a `pending` request to `cancelled`. Cancelling a request in a terminal state returns `conflict` with the current state. Repeating a successful cancel returns `200`. |
 
 ### 7.2 Intent
 
-The requester signs this message with its identity key. The first eight fields are common to both kinds:
+The requester signs this message with its identity key:
 
 ```text
 string  "rogers.request-intent.v1"
@@ -317,34 +313,21 @@ string  requesterId
 uint64  createdAt
 uint64  expiresAt
 string  reason
-```
-
-For `ssh-user-certificate` the message continues:
-
-```text
 string  leaf public-key blob
 string  hostId
 string  account
 string  profileId
 uint32  requestedValiditySeconds
 string  routeId          empty when no route is proposed
-```
-
-For `secret-release` it continues:
-
-```text
-string  sourceId
-string  vaultId
-string  itemId
-uint32  field count      1 to 8
-        repeated: string sectionId, string fieldId, string mode
+string  itemId           empty unless the request releases a vault item
+string  itemName         empty unless the request releases a vault item
 ```
 
 Offline requests exchanged as files use the audience `offline`.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-024 | The requester MUST sign the intent message above. The broker and the phone MUST each rebuild it from the typed request fields and verify it against their own independently enrolled copy of the requester's public key. Field selectors keep the order submitted; a duplicate selector is rejected. |
+| PRO-024 | The requester MUST sign the intent message above. The broker and the phone MUST each rebuild it from the typed request fields and verify it against their own independently enrolled copy of the requester's public key. |
 
 ### 7.3 Request digest
 
@@ -356,8 +339,9 @@ string  "rogers.phone-request.v1"
 string  intent message bytes
 string  intent signature
 string  requester key fingerprint
-string  display bytes    empty for ssh-user-certificate; see 9.3 for secret-release
 ```
+
+The item ID and item name of a release request are inside the intent message, so the requester's signature and the digest cover both.
 
 | ID | Requirement |
 | --- | --- |
@@ -390,9 +374,9 @@ The request is authenticated as in 6.2, signed by the transport key in the body.
 | ID | Requirement |
 | --- | --- |
 | PRO-026 | The broker accepts a new registration only while an operator-opened setup window is open, and the header key MUST equal the fingerprint of `transportKey`. One window admits one new registration. A byte-identical repeat of an existing registration returns `200` and the existing record at any time. A registration that reuses a known transport key with a different CA key, or a known CA key with a different transport key, returns `conflict` and changes nothing. Registration grants no scope and deploys no SSH trust. |
-| PRO-027 | `GET /v1/phones/me` returns the phone's state (`registered`, `active`, or `revoked`), granted scopes, CA fingerprint, approval-key state, and `serverTime`. `PUT /v1/phones/me/push-token` takes `{"v":1,"token":"<hex>","environment":"sandbox"|"production","topic":"<bundle id>"}` and replaces the stored token for that phone. |
+| PRO-027 | `GET /v1/phones/me` returns the phone's state (`registered`, `active`, or `revoked`), granted scopes, CA fingerprint, and `serverTime`. `PUT /v1/phones/me/push-token` takes `{"v":1,"token":"<hex>","environment":"sandbox"|"production","topic":"<bundle id>"}` and replaces the stored token for that phone. |
 
-Scopes are `approvals` for SSH certificate requests and `secret-approvals` for secret-release requests.
+The only scope in v1 is `approvals`. It covers every certificate request, including those that release a vault item.
 
 ### 8.2 Approvals
 
@@ -411,7 +395,6 @@ Scopes are `approvals` for SSH certificate requests and `secret-approvals` for s
   "state": "pending",
   "request": { "...": "the exact body the requester submitted" },
   "requesterKeyFingerprint": "SHA256:<requester-fingerprint>",
-  "display": null,
   "brokerObserved": {"receivedAt": 1794480001, "sourceAddress": "100.64.0.7"},
   "requestDigest": "<base64, 32 bytes>"
 }
@@ -433,10 +416,10 @@ Denial codes are `user_denied`, `policy_rejected`, `unknown_requester`, `invalid
 
 | ID | Requirement |
 | --- | --- |
-| PRO-028 | The approval routes return an SSH request only to the phone whose CA fingerprint the manifest names for the target host, and only if that phone holds the `approvals` scope. They return a secret-release request only to phones holding `secret-approvals`. A phone lacking the scope receives `forbidden`. |
+| PRO-028 | The approval routes return an SSH request only to the phone whose CA fingerprint the manifest names for the target host, and only if that phone holds the `approvals` scope. A phone lacking the scope receives `forbidden`. |
 | PRO-029 | A result upload is idempotent by request ID plus the SHA-256 of the artifact. Repeating an identical upload returns `200` with the stored decision. A different artifact, or a decision that differs from the stored one, returns `conflict`. An upload for a request that is `expired` or `cancelled` returns `conflict` with that state; the broker does not store the artifact. The broker MUST store the artifact durably before it answers `200`. |
 
-### 8.3 SSH request lifecycle
+### 8.3 Request lifecycle
 
 ```text
 pending → issued | denied | expired | cancelled
@@ -447,177 +430,102 @@ issued  → retrieved
 | --- | --- |
 | PRO-030 | Every transition MUST be a compare-and-set on the current state. `expired` is entered when broker time reaches `expiresAt` while `pending`. `retrieved` records that the broker finished writing a response containing the certificate; it is a delivery observation, not proof of receipt, and the certificate stays readable by its owner. Queue state says nothing about cryptographic validity: a certificate signed just before expiry or cancellation remains valid until its own `validBefore`. |
 
-## 9. Secret release
+## 9. Vault item release
 
-Behavior is specified in [05](05-secret-release.md). This section fixes the formats.
+Behavior is specified in [05](05-secret-release.md). This section fixes the formats. A release is a certificate request whose certificate carries a forced command naming one item. It has no lifecycle beyond section 8.3: the broker records the request and the certificate, and nothing about the read.
 
-### 9.1 Catalog
+### 9.1 Request
 
-`GET /v1/secrets` returns one entry per configured source and vault the caller may discover:
+A release request is a `POST /v1/requests` body whose `ssh` member names a vault host and carries an item ID and the item's name:
+
+```json
+"ssh": {
+  "publicKey": "ssh-ed25519 AAAA...",
+  "hostId": "vault-01",
+  "account": "rogers-release",
+  "profileId": "item-release",
+  "requestedValiditySeconds": 0,
+  "routeId": "overlay",
+  "itemId": "<item-id>",
+  "itemName": "Example deployment token"
+}
+```
+
+The requester takes both from the vault gate's metadata API (section 9.3). The phone displays the name and contacts no one to check it. The vault gate checks it at release (section 9.4).
+
+| ID | Requirement |
+| --- | --- |
+| PRO-043 | `itemId` and `itemName` MUST both be present when the target host has a `vault` member in the manifest and MUST both be absent otherwise. The broker answers `bad_request` to either violation and to a name that fails PRO-005. The intent message carries both, or two empty strings when they are absent. The phone applies the same rule from its own policy, where the profile decides: an item-release profile requires both, and any other profile forbids both. |
+
+### 9.2 Forced command
+
+The certificate for a release carries the `force-command` critical option. Its value is the profile's `forceCommand`, one space (`0x20`), the item ID, one space, and the item name encoded as unpadded URL-safe base64 of its UTF-8 bytes:
+
+```text
+/usr/local/bin/rogers-vault release <item-id> <base64url(item-name)>
+```
+
+Both appended words use only the characters `A` to `Z`, `a` to `z`, `0` to `9`, `_`, and `-`, so neither can be read as shell syntax.
+
+| ID | Requirement |
+| --- | --- |
+| PRO-044 | For an item-release profile, the phone MUST build the forced command exactly as above, from its own policy, an item ID it has validated under PRO-004, and an item name it has validated under PRO-005. No other text from the request enters the command. The certificate carries no extension. The broker and `mint` each check that the forced command of a release certificate ends with a space, the requested item ID, a space, and the encoding of the requested item name, and reject a certificate that has no forced command or names another item. |
+
+### 9.3 Vault gate metadata API
+
+The vault gate serves these routes on its own HTTPS origin, for requesters. They follow the conventions of PRO-001 and PRO-016, use the error shape of section 6.3, and are not authenticated by signature (SEC-007).
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /healthz` | Liveness; body is `{"status":"ok"}` or `{"status":"degraded"}` only |
+| `GET /v1/items` | Every item in the vault |
+
+`GET /v1/items` returns:
 
 ```json
 {
   "v": 1,
-  "sources": [
-    {
-      "provider": "onepassword",
-      "sourceId": "example-secrets",
-      "vault": {"id": "<vault-id>", "name": "Agent Access"},
-      "items": [
-        {"id": "<item-id>", "name": "Example deployment token", "type": "API_CREDENTIAL", "release": "permitted"}
-      ]
-    }
+  "items": [
+    {"id": "<item-id>", "name": "Example deployment token", "category": "API_CREDENTIAL"}
   ]
 }
 ```
 
-`type` is the item category. `release` is `permitted`, `not-permitted`, or `unsupported`.
+| ID | Requirement |
+| --- | --- |
+| PRO-045 | Metadata responses MUST contain only the members shown. They MUST NOT contain values, field names, notes, URLs, tags, attachments, or any other provider property. A provider failure returns `provider_error` with a sanitized category as the message. |
 
-`GET /v1/secrets/{source}/{vault}/{item}/fields` returns:
+### 9.4 Release output
+
+The release command takes the two words that the forced command appends:
+
+```text
+rogers-vault release <item-id> <base64url(item-name)>
+```
+
+On success it writes one JSON object to standard output and exits `0`:
 
 ```json
 {
   "v": 1,
-  "itemId": "<item-id>",
+  "item": {"id": "<item-id>", "name": "Example deployment token", "category": "API_CREDENTIAL"},
   "fields": [
-    {"sectionId": "", "sectionLabel": "", "fieldId": "credential", "label": "credential", "type": "CONCEALED", "modes": ["value"]}
+    {"id": "credential", "label": "credential", "type": "CONCEALED", "section": "", "value": "<secret value>"}
   ]
 }
 ```
 
-| ID | Requirement |
-| --- | --- |
-| PRO-031 | Catalog responses MUST contain only the members shown. They MUST NOT contain values, notes, URLs, tags, attachments, or any other provider property. |
-
-A secret-release request body carries:
-
-```json
-"secret": {
-  "sourceId": "example-secrets",
-  "vaultId": "<vault-id>",
-  "itemId": "<item-id>",
-  "fields": [{"sectionId": "", "fieldId": "credential", "mode": "value"}]
-}
-```
-
-The only mode in v1 is `value`.
-
-### 9.2 Approval-key enrollment
-
-`PUT /v1/phones/me/approval-key` takes:
-
-```json
-{"v": 1, "approvalKey": "ecdsa-sha2-nistp256 AAAA...", "proof": "<base64, 64 bytes>"}
-```
-
-The proof is the approval key's signature over:
+On failure it writes one line to standard error and exits `1`:
 
 ```text
-string  "rogers.approval-key-enroll.v1"
-string  audience
-string  transport key fingerprint
-string  approval public-key blob
+rogers-vault: <category>
 ```
+
+The categories are `invalid-argument`, `name-mismatch`, `unavailable` (the gate is not running or not reachable), and the adapter categories `auth`, `not-found`, `timeout`, `output-limit`, `malformed`, and `other`.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-032 | The broker verifies the proof and stores the key in state `submitted`. The key is unusable until the operator marks it `trusted` by CLI. A second submission with a different key while one is `submitted` or `trusted` returns `conflict`. API access alone can never replace a trusted approval key. |
-
-### 9.3 Grant
-
-For a secret-release request, the display bytes inside the request digest are:
-
-```text
-string  provider         "onepassword"
-string  vault name
-string  item name
-string  item category
-string  item revision
-uint32  field count
-        repeated: string section label, string field label, string field type
-```
-
-`GET /v1/approvals/{id}` returns the same data as JSON in `display`:
-
-```json
-"display": {
-  "provider": "onepassword",
-  "vaultName": "Agent Access",
-  "itemName": "Example deployment token",
-  "itemCategory": "API_CREDENTIAL",
-  "itemRevision": "7",
-  "fields": [{"sectionLabel": "", "fieldLabel": "credential", "fieldType": "CONCEALED"}]
-}
-```
-
-The phone signs this grant message with the approval key:
-
-```text
-string  "rogers.secret-release.v1"
-string  grantId          16 raw bytes
-string  request digest   32 raw bytes
-string  audience
-string  requesterId
-string  requester key fingerprint
-string  sourceId
-string  vaultId
-string  itemId
-string  item revision
-uint32  field count
-        repeated: string sectionId, string fieldId, string mode
-uint64  approvedAt
-uint64  expiresAt
-```
-
-The result upload carries only what the broker cannot derive:
-
-```json
-{
-  "v": 1,
-  "requestDigest": "<base64>",
-  "decision": "approved",
-  "grant": {
-    "grantId": "5b1e0c9a7d3f4e2a8c6b0d9e1f2a3b4c",
-    "approvedAt": 1794480042,
-    "expiresAt": 1794480102,
-    "approvalKeyFingerprint": "SHA256:<approval-fingerprint>",
-    "signature": "<base64, 64 bytes>"
-  }
-}
-```
-
-| ID | Requirement |
-| --- | --- |
-| PRO-033 | The broker MUST rebuild the grant message from its own stored request, the stored display metadata, and the three grant fields the phone supplied, then verify the signature against the phone's `trusted` approval key. It MUST NOT accept selectors, names, or a requester from the upload. `expiresAt − approvedAt` MUST NOT exceed 60 seconds, `expiresAt` MUST NOT exceed the request's `expiresAt`, and `approvedAt` MUST be within 120 seconds of broker time. |
-
-### 9.4 Redemption
-
-`POST /v1/requests/{id}/redeem` takes `{"v": 1}` and, on success, returns:
-
-```json
-{
-  "v": 1,
-  "requestId": "<request-id>",
-  "grantId": "<grant-id>",
-  "values": [{"sectionId": "", "fieldId": "credential", "value": "<secret value>"}]
-}
-```
-
-| ID | Requirement |
-| --- | --- |
-| PRO-034 | Redemption succeeds at most once per grant and only for the authenticated original requester while the request is `approved` and the grant is unexpired. A second call, a concurrent call, or a call in any other state returns `conflict` with the current state, or `expired`. Values appear in this response and nowhere else. |
-
-### 9.5 Secret-release lifecycle
-
-```text
-pending   → approved | denied | expired | cancelled
-approved  → releasing | expired | cancelled
-releasing → released | failed | delivery-unknown
-```
-
-| ID | Requirement |
-| --- | --- |
-| PRO-035 | Transitions are compare-and-set. Entering `releasing` spends the grant permanently, whatever follows. `released` means the broker finished writing the response. `failed` means the provider read or validation failed after reservation. `delivery-unknown` is assigned on restart to any request found in `releasing`. No state returns to `approved`. |
+| PRO-046 | The vault gate MUST compare the decoded name, byte for byte, with the name of the item it has just read, and answer `name-mismatch` when they differ. The release output MUST contain only the members shown. `fields` lists every field of the item in provider order, except fields that SEC-016 excludes. `section` is the field's section label, or the empty string. On failure, standard output is empty and standard error carries only the category line. |
 
 ## 10. File formats
 
@@ -666,14 +574,28 @@ releasing → released | failed | delivery-unknown
       "access": [
         {"account": "agent-ops", "profile": "maintenance-shell", "principal": "example:storage-01:agent-ops"}
       ]
+    },
+    {
+      "id": "vault-01",
+      "name": "Example vault gate",
+      "address": "vault-01.example",
+      "port": 22,
+      "caFingerprint": "SHA256:<phone-ca-fingerprint>",
+      "routes": ["overlay"],
+      "vault": {"metadataUrl": "https://vault.example"},
+      "access": [
+        {"account": "rogers-release", "profile": "item-release", "principal": "example:vault-01:rogers-release"}
+      ]
     }
   ]
 }
 ```
 
+The optional `vault` member marks a host as a vault gate. Every request for such a host names an item (PRO-043). `metadataUrl` is the origin of the gate's metadata API (section 9.3); `mint` reads it from here. The phone never uses it.
+
 | ID | Requirement |
 | --- | --- |
-| PRO-038 | The broker MUST reject a manifest with an unknown member, a duplicate host ID, a duplicate (account, profile) pair within a host, an invalid identifier, a port outside 1 to 65535, a malformed fingerprint, or an empty `access` list. The manifest digest is the SHA-256 fingerprint of the file's exact bytes. |
+| PRO-038 | The broker MUST reject a manifest with an unknown member, a duplicate host ID, a duplicate (account, profile) pair within a host, an invalid identifier, a port outside 1 to 65535, a malformed fingerprint, an empty `access` list, or a `metadataUrl` that fails the URL rules of PRO-036. The manifest digest is the SHA-256 fingerprint of the file's exact bytes. |
 
 ### 10.4 Requester registry
 
@@ -686,10 +608,12 @@ releasing → released | failed | delivery-unknown
     {
       "id": "agent-host-03",
       "publicKey": "ssh-ed25519 AAAA...",
-      "discover": {"hosts": ["storage-01"], "secretSources": ["example-secrets"]},
+      "discover": {"hosts": ["storage-01", "vault-01"]},
       "request": {
-        "ssh": [{"host": "storage-01", "account": "agent-ops", "profile": "maintenance-shell"}],
-        "secrets": [{"source": "example-secrets", "vault": "<vault-id>", "items": ["<item-id>"]}]
+        "ssh": [
+          {"host": "storage-01", "account": "agent-ops", "profile": "maintenance-shell"},
+          {"host": "vault-01", "account": "rogers-release", "profile": "item-release"}
+        ]
       }
     }
   ]
@@ -698,7 +622,7 @@ releasing → released | failed | delivery-unknown
 
 | ID | Requirement |
 | --- | --- |
-| PRO-039 | Requester IDs and public keys MUST each be unique. Discovery permission and request permission are separate lists; neither implies the other. An absent list grants nothing. The file never contains private keys or shared secrets. |
+| PRO-039 | Requester IDs and public keys MUST each be unique. Discovery permission and request permission are separate lists; neither implies the other. An absent list grants nothing. Request permission for a vault host's access entry covers every item in that vault; the registry has no per-item permission. The file never contains private keys or shared secrets. |
 
 ### 10.5 Phone policy
 
@@ -725,6 +649,17 @@ releasing → released | failed | delivery-unknown
       "extensions": ["permit-pty"],
       "requireSourceAddress": true,
       "rootEquivalent": true
+    },
+    {
+      "id": "item-release",
+      "title": "Release 1Password item",
+      "validitySeconds": 60,
+      "maxValiditySeconds": 60,
+      "forceCommand": "/usr/local/bin/rogers-vault release",
+      "itemParameter": true,
+      "extensions": [],
+      "requireSourceAddress": true,
+      "rootEquivalent": false
     }
   ],
   "hosts": [
@@ -740,21 +675,29 @@ releasing → released | failed | delivery-unknown
           "requesters": ["agent-host-03"]
         }
       ]
+    },
+    {
+      "id": "vault-01",
+      "name": "Example vault gate",
+      "routes": [{"id": "overlay", "sourceAddresses": ["100.64.0.10/32"]}],
+      "access": [
+        {
+          "account": "rogers-release",
+          "profile": "item-release",
+          "principal": "example:vault-01:rogers-release",
+          "requesters": ["agent-host-03"]
+        }
+      ]
     }
-  ],
-  "secretRelease": {
-    "enabled": false,
-    "maxGrantLifetimeSeconds": 60,
-    "sources": [
-      {"id": "example-secrets", "vaults": ["<vault-id>"], "requesters": ["agent-host-03"], "modes": ["value"], "maxFields": 4}
-    ]
-  }
+  ]
 }
 ```
 
+A profile's optional `itemParameter` member, false when absent, makes it an item-release profile: the phone appends the requested item ID and name to its `forceCommand` (section 9.2). The policy lists no items and holds no vault gate address; the phone never contacts the vault gate.
+
 | ID | Requirement |
 | --- | --- |
-| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate ID, an access entry naming an undefined profile or requester, an extension outside section 4.2, an invalid CIDR, `maxValiditySeconds` below `validitySeconds`, or `maxGrantLifetimeSeconds` above 60. The policy digest is the SHA-256 fingerprint of the file's exact bytes. `policyVersion` is a positive integer that only increases. |
+| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate ID, an access entry naming an undefined profile or requester, an extension outside section 4.2, an invalid CIDR, or `maxValiditySeconds` below `validitySeconds`. It MUST reject an item-release profile that has a null `forceCommand`, any extension, or `maxValiditySeconds` above 120. The policy digest is the SHA-256 fingerprint of the file's exact bytes. `policyVersion` is a positive integer that only increases. |
 
 ### 10.6 Offline exchange files
 
@@ -773,7 +716,7 @@ releasing → released | failed | delivery-unknown
 
 | ID | Requirement |
 | --- | --- |
-| PRO-042 | The push payload contains only generic text and the opaque request ID. It MUST NOT contain host names, requester labels, reasons, vault or item names, or any value. A push is a wake-up hint and carries no authority. |
+| PRO-042 | The push payload contains only generic text and the opaque request ID. It MUST NOT contain host names, requester labels, reasons, item names or IDs, or any value. A push is a wake-up hint and carries no authority. |
 
 ## 11. Limits
 
@@ -783,8 +726,8 @@ releasing → released | failed | delivery-unknown
 | QR payload | 512 bytes |
 | Certificate blob | 4096 bytes |
 | `reason` | 256 bytes |
-| Display name | 512 bytes |
-| Fields per secret request | 8 |
+| `itemName` | 256 bytes |
+| Item-release certificate validity | 120 seconds at most |
 | Request lifetime | 30 to 600 seconds |
 | HTTP signature clock skew | 90 seconds |
 | Nonce replay window | 180 seconds |
@@ -793,4 +736,4 @@ releasing → released | failed | delivery-unknown
 | Pending requests per requester | 5 (configurable) |
 | Pending requests in total | 100 (configurable) |
 | Request creations per requester | 6 per minute (configurable) |
-| Grant lifetime | 60 seconds |
+| Vault gate item-list cache | 30 seconds at most |

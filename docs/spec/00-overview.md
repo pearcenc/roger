@@ -1,6 +1,6 @@
 # Rogers specification: overview
 
-Rogers lets an operator approve short-lived SSH access and 1Password secret releases from an iPhone. The phone is the SSH certificate authority: its Secure Enclave key signs OpenSSH user certificates for keys that agents generate and keep. A self-hosted broker queues requests and relays results; it never holds the privileged CA key.
+Rogers lets an operator approve short-lived SSH access and 1Password secret releases from an iPhone. The phone is the SSH certificate authority: its Secure Enclave key signs OpenSSH user certificates for keys that agents generate and keep. A self-hosted broker queues requests and relays results; it never holds the privileged CA key. A secret release is one more certificate: it lets the requester log in to a vault gate and run a single command that prints one named 1Password item.
 
 This specification replaces the design notebook of 2026-11-10 to 2026-11-12. Nothing described here has been built or deployed. The repository contains no Swift or Go code yet; these documents define what to build.
 
@@ -13,7 +13,7 @@ This specification replaces the design notebook of 2026-11-10 to 2026-11-12. Not
 | [02 iOS app](02-ios-app.md) | SwiftUI app and `RogersCore` library |
 | [03 Broker and mint](03-broker.md) | Go broker service and `mint` requester CLI |
 | [04 SSH policy and hosts](04-ssh-policy-and-hosts.md) | Certificate profiles, real enforcement limits, host enrollment, rotation |
-| [05 Secret release](05-secret-release.md) | Optional phone-approved 1Password release |
+| [05 Secret release](05-secret-release.md) | Optional vault gate: phone-approved release of 1Password items over SSH |
 | [06 Audit and logging](06-audit-logging.md) | Audit events, durable outbox, fail-closed behavior |
 | [Go best practices](../go-best-practices.md) | Engineering standard for all Go code |
 | [Test specification](../testing/test-spec.md) | Test levels, fixtures, case catalog, traceability |
@@ -44,7 +44,7 @@ In scope for v1:
 - A Go broker that authenticates phones and requesters, stores a durable request queue, relays results, sends optional APNs wake-ups, and publishes audit events.
 - A Go CLI, `mint`, that generates an ephemeral key, requests a certificate, verifies it, and runs `ssh`.
 - An offline path: request and certificate exchanged as files, with no broker.
-- An optional mode in which the broker reads selected 1Password fields after a phone-signed grant.
+- An optional vault gate, `rogers-vault`: a separate process that holds a 1Password service-account token for one vault, publishes item names over HTTP, and releases a whole item to a requester who logs in over SSH with a phone-signed certificate naming that item.
 
 Out of scope for v1:
 
@@ -52,6 +52,7 @@ Out of scope for v1:
 - Host certificates and host CA management.
 - Command or session recording.
 - Phone-held decryption of vault secrets.
+- Release of individual fields within an item, more than one vault per vault gate, and single-use release.
 - YubiKey PIV signing over NFC. It remains an unverified future track and blocks nothing.
 - The automatic read-only diagnostics issuer. It is specified as a deferred option in [04](04-ssh-policy-and-hosts.md).
 - The phone as an SSH client. A leaf key generated and kept on the phone for the phone's own logins is a separate use case.
@@ -67,7 +68,7 @@ Rogers has four independent flows. Each changes a different kind of trust, and n
 3. **Issuance.** An agent submits an ephemeral public key; the phone reviews and signs; the agent receives a certificate.
 4. **Authentication.** The agent proves possession of its private key to `sshd`, which checks the certificate against local policy.
 
-Secret release is a fifth, optional flow with a different trust boundary: the broker can read the vault without the phone.
+Secret release is not a fifth flow. It is issuance and authentication against one kind of host, the vault gate, whose only permitted session prints one item. Its trust boundary differs: the vault gate can read the vault without the phone.
 
 ## Glossary
 
@@ -79,15 +80,18 @@ Secret release is a fifth, optional flow with a different trust boundary: the br
 | Requester | An enrolled machine identity that submits requests, usually an agent running `mint` |
 | Leaf key | The ephemeral Ed25519 key pair `mint` generates for one request |
 | CA key | The phone's Secure Enclave P-256 key that signs SSH user certificates |
-| Approval key | The phone's separate Secure Enclave P-256 key that signs secret-release grants |
 | Transport key | The phone's Secure Enclave P-256 key that authenticates HTTP requests |
 | Requester identity key | A requester's long-lived Ed25519 key for HTTP authentication and intent signatures |
 | Intent | The requester-signed canonical statement of what is requested |
-| Request digest | SHA-256 over the intent, its signature, and broker-asserted display metadata |
+| Request digest | SHA-256 over the intent, its signature, and the requester key fingerprint |
 | Profile | A named bundle of certificate permissions and validity limits held in phone policy |
 | Host manifest | The broker's operator-edited list of hosts and access entries, used for discovery |
 | Phone policy | The phone's own trusted mapping from host and profile to principals and options |
-| Grant | A phone-signed secret-release authorization certificate |
+| Vault gate | The `rogers-vault` process, with the `sshd` in front of it, that holds a 1Password token for one vault and releases items |
+| Vault host | The manifest and policy entry for a vault gate |
+| Item | One 1Password vault item, the unit of release; identified by ID and shown to the operator by name |
+| Item-release profile | A profile whose forced command the phone completes with the requested item's ID and name |
+| Release account | The login account on the vault host that a release certificate authenticates to |
 | Audience | The broker's advertised HTTPS origin, bound into every signature |
 
 ## Decisions resolved by this specification
@@ -112,6 +116,11 @@ The notebook left several choices open. This specification fixes them so impleme
 | D14 | `RogersCore` dependencies | Foundation and CryptoKit only | CryptoKit supplies hashing and signature verification on macOS and iOS; key use stays injected |
 | D15 | Minimum iOS | iOS 18.0 | Observation and current SwiftUI; earlier versions are untested |
 | D16 | Diagram notation | Mermaid UML in Markdown | Renders in common repository viewers without a build step |
+| D17 | Secret release mechanism | An ordinary SSH certificate whose forced command releases one item at a separate vault gate | No second approval protocol or signing key; the broker holds no 1Password credential |
+| D18 | Unit of release | A whole item from the gate's single vault | No field selectors and no vault identifiers in the protocol |
+| D19 | Which items can be requested | Any item in the vault; the request names it and the operator decides | Listing items in phone policy in advance is too inflexible |
+| D20 | Item name on the review screen | Carried in the signed request and shown by the phone, which does not contact the vault gate; the gate refuses a release whose name does not match the item | Keeps the phone to one network peer while still binding what the operator saw |
+| D21 | Vault gate packaging | The operator's choice; a container is not required | A container by itself is not a security boundary; OS account separation is |
 
 ## What approval does and does not mean
 
@@ -123,7 +132,9 @@ These boundaries shape every screen and document. Implementations MUST NOT claim
 - A certificate approval is not a per-command or single-login approval. A valid certificate can authenticate repeatedly until it expires.
 - Certificate expiry does not end sessions or running jobs.
 - A service that can deploy arbitrary SSH trust changes can bypass this CA. The configuration deployment path needs its own protection.
-- Secret release trusts the broker with plaintext vault access. Phone approval does not survive broker compromise.
+- Secret release trusts the vault gate with plaintext vault access. Phone approval does not survive compromise of the vault gate host or theft of its token. It does survive broker compromise.
+- A release certificate is not single-use. It can print its one item repeatedly until it expires, and the released values stay usable after that.
+- The item name on the review screen is the requester's claim. The phone does not verify it; the vault gate does, by refusing a release whose name does not match the item.
 
 ## Milestones
 
@@ -137,7 +148,7 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 | M3 | Broker core: storage, signed-request auth, pairing, manifest, queue, audit outbox, `mint` online, foreground polling | Groups GOT, INT, FLT pass; E2E stage 2 passes |
 | M4 | APNs wake-ups | E2E stage 3 passes |
 | M5 | Phone policy import with approval and rollback protection | Policy cases in SWT pass; E2E stage 2 repeats with an imported policy |
-| M6 | Optional 1Password secret release | Secret cases in INT and FLT pass; E2E stage 4 passes |
+| M6 | Optional 1Password secret release: `rogers-vault`, the item-release profile, `mint secrets` | Secret cases in GOT, IOP, INT, and FLT pass; E2E stage 4 passes |
 | M7 | Hardening: rotation and revocation drills, recovery CA, release-signing posture | E2E stage 5 passes; open validation items below are closed or documented |
 
 Do not start M3 until a certificate built in M1 and M2 authenticates to a real `sshd`. Inspection with `ssh-keygen -L` is not verification.
@@ -155,7 +166,8 @@ The specification cannot settle these on paper. Each has a test that settles it.
 | Enclave key persists across app updates and restarts | E2E-112 |
 | SwiftPM cross-compilation and command-line signing produce an installable app | E2E-101 |
 | APNs delivery latency under Focus, force quit, and stale tokens | E2E-301 to E2E-305 |
-| `op` item revision semantics are usable for change detection | INT-046, E2E-403 |
+| `sshd` applies a certificate's forced command so that a release certificate for one item cannot read another | IOP-011, E2E-403 |
+| The source address that the vault host's `sshd` observes under the chosen packaging | E2E-402 |
 | Collector can tail rotated audit files without loss | FLT-008 |
 | Behavior on macOS and Windows `sshd` | Not covered in v1; Linux only |
 | Release-signing posture for fleet-wide enrollment | Decision required before M7 exit |
