@@ -25,7 +25,7 @@ A design in which the phone holds decryption keys would be a separate mode. This
 | ID | Requirement |
 | --- | --- |
 | SEC-001 | Secret release exists only where the operator configures it: a vault host in the broker manifest, an item-release profile in phone policy, and a running vault gate. Without them, a request that names an item is rejected and SSH issuance works unchanged. The broker binary contains no code that starts `op`, holds a 1Password credential, or connects to a vault gate. |
-| SEC-002 | The vault gate runs under an OS account separate from every agent and from the release login account. Agents MUST NOT be able to read its service token, inspect its memory, modify its executable or configuration, or run `op` with its credentials. No master password, service token, or vault secret is embedded in the phone app, held by the broker, or given to a requester at enrollment. Documentation states that a same-user development setup does not provide this isolation, and carries the trust statement above. |
+| SEC-002 | The vault gate runs under an OS account separate from every agent and from the release login account. Agents MUST NOT be able to read its service token, inspect its memory, modify its executable or configuration, or run `op` with its credentials. The vault gate MUST NOT run on a host where an agent can obtain root or root-equivalent access by any means, including a Rogers profile marked `rootEquivalent` that targets the same machine under another host ID. Root on that host can read the token and open the release socket, which bypasses approval. No master password, service token, or vault secret is embedded in the phone app, held by the broker, or given to a requester at enrollment. Documentation states that a same-user development setup does not provide this isolation, and carries the trust statement above. |
 | SEC-003 | A vault gate serves exactly one vault, named by ID in its configuration. It passes that vault ID on every `op` call. A caller cannot supply a vault, an account, a CLI flag, an environment variable, an executable path, or an `op://` reference. The service account SHOULD have read access to that vault and no other, so that 1Password itself enforces the boundary. A second set of secrets is a second vault gate, listed as another host. |
 
 ## 3. Deployment
@@ -34,9 +34,9 @@ The vault gate is two things on one host: the `rogers-vault serve` process under
 
 | Arrangement | Notes |
 | --- | --- |
-| Same host as the broker or a requester, separate OS accounts, the host's own `sshd` | The baseline. Requesters on that host connect over loopback |
-| Separate machine or virtual machine | Isolation from the broker and requester hosts |
-| Container | A packaging convenience. A container is not required and is not, by itself, treated as a security boundary |
+| Same host as the broker or a requester, separate OS accounts, the host's own `sshd` | The baseline. Requesters on that host connect over loopback. Allowed only where no agent can obtain root-equivalent access on that host (SEC-002) |
+| Separate machine or virtual machine | Isolation from the broker and requester hosts. Required when agents have root-equivalent access to every candidate shared host |
+| Container | A packaging convenience. A container is not required and is not, by itself, treated as a security boundary; it shares the host's kernel and does not satisfy the rule against root-equivalent agent access on that host |
 
 The security properties come from OS account separation (SEC-002), the `sshd` configuration (SEC-012), and the scope of the service account (SEC-003), not from the packaging. The tests exercise the baseline: the gate and its `sshd` on one host, under separate accounts, reached by SSH. They run that host as a Docker image; see the [test specification](../testing/test-spec.md).
 

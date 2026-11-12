@@ -233,7 +233,7 @@ Rules:
 | --- | --- | --- |
 | STA-001 | `Package.swift` declares Swift 6 language mode and iOS 18; the repository contains no Xcode project | IOS-001, IOS-003 |
 | STA-002 | `build.sh` contains no team ID, bundle ID, or identity literal, and exits non-zero with a clear message when inputs are missing | IOS-002 |
-| STA-003 | Operator and product documentation contain the required statements on certificate limits, multiplexing, key deletion in `mint`, the vault gate trust boundary, the unauthenticated metadata endpoint, repeat use and secret expiry, the recovery CA and the release account, audit retention, the audit files not being an immutable ledger, and evidence limits | SSH-006, SSH-015, MNT-007, SEC-002, SEC-007, SEC-011, SEC-013, AUD-011, AUD-012, AUD-017 |
+| STA-003 | Operator and product documentation contain the required statements on certificate limits, multiplexing, key deletion in `mint`, the vault gate trust boundary, the rule against running the vault gate where agents can obtain root-equivalent access, the unauthenticated metadata endpoint, repeat use and secret expiry, the recovery CA and the release account, audit retention, the audit files not being an immutable ledger, and evidence limits | SSH-006, SSH-015, MNT-007, SEC-002, SEC-007, SEC-011, SEC-013, AUD-011, AUD-012, AUD-017 |
 | STA-004 | The operator guide covers fingerprint comparison, rollout order, rotation, the recovery CA, the separation of host certificates, and host-key provisioning on requester machines | SSH-009, SSH-010, SSH-011, SSH-013, SSH-014, MNT-006 |
 | STA-005 | App sources export key material only from public keys, and no logger call interpolates a reason, label, signature, body, or token type | IOS-006, IOS-034 |
 

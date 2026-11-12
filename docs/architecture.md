@@ -258,7 +258,7 @@ flowchart LR
 
 The broker and the agent run under different OS accounts. On a shared development machine they do not, and the isolation the design assumes is absent.
 
-The vault host is drawn separately, but it need not be a separate machine. The baseline is the vault gate on the same host as the broker or a requester, under its own OS account, reached by SSH over loopback. A virtual machine or a container is the operator's choice and not a requirement. What the design relies on is account separation: the gate account holds the token, the release account can only ask the gate for the one item its certificate names, and agents are neither.
+The vault host is drawn separately, but it need not be a separate machine. The baseline is the vault gate on the same host as the broker or a requester, under its own OS account, reached by SSH over loopback. A virtual machine or a container is the operator's choice and not a requirement. What the design relies on is account separation: the gate account holds the token, the release account can only ask the gate for the one item its certificate names, and agents are neither. Account separation fails against root, so the vault gate never shares a host with an account where agents can obtain root-equivalent access (SEC-002).
 
 ## 6. Domain model
 
