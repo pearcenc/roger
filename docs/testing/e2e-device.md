@@ -132,16 +132,12 @@ Write `e2e/broker.json` with `stateDir` and `configDir` under `e2e/`, `listen` `
 go build -tags faultinject -o build/rogers-broker ./cmd/rogers-broker
 tailscale serve --bg http://127.0.0.1:8443
 tailscale serve status            # note the https://<machine>.<tailnet>.ts.net origin
-build/rogers-broker serve --config e2e/broker.json
+build/rogers-broker serve --config e2e/broker.json 2>e2e/broker.stderr | tee -a e2e/audit.jsonl
 ```
 
 Set `advertisedOrigin` in `e2e/broker.json` and `brokerUrl` in `e2e/mint.json` to that origin.
 
-In a second terminal, follow the audit stream for the rest of the scenario:
-
-```sh
-build/rogers-broker audit stream --config e2e/broker.json --follow | tee e2e/audit.jsonl
-```
+The `tee` above captures service JSONL for this device test; a deployed service connects stdout to the system logger instead. Use the same capture on restarts. The file contains both audit events and structured operational logs; select audit records by `event`. The capture belongs to the test operator, not Rogers.
 
 ### 5.2 Cases
 
@@ -156,11 +152,11 @@ build/rogers-broker audit stream --config e2e/broker.json --follow | tee e2e/aud
 | E2E-207 | Point the app at `https://<tailscale-ip>` (certificate name mismatch). Then run `go run ./internal/testutil/redirector` behind a second `tailscale serve` port and point the app at it. | The app refuses both: a TLS error for the first, a refused redirect for the second. It sends no signed request body to the redirect target. | IOS-028, PRO-016 |
 | E2E-208 | Run a request with `--config e2e/mint-stranger.json`, the requester the phone policy does not list. | The review shows "Unknown requester" and offers only Deny. `mint` exits `2`. | IOS-010 |
 | E2E-209 | Start a request and press Ctrl-C in `mint` before deciding it. Check the phone's queue, then approve the request. | `mint` exits and its key directory is gone. The request stays in the queue until it is decided or expires. Approving it succeeds and the broker stores the certificate, which nobody can use because its private key no longer exists. The container log shows no login. | MNT-007 |
-| E2E-210 | Restart the broker with `ROGERS_FAULT=result.after-commit.crash:1`. Run a request and approve it. When the broker exits, start it again normally. | After restart the app's retry returns success, `mint` recovers by polling the same request ID and logs in, and a fresh `audit stream` has one `ssh.certificate.stored` event for the request. | BRK-022, MNT-004, AUD-006 |
-| E2E-211 | For the request in E2E-203, collect: the `request.created` and `ssh.certificate.stored` lines from `e2e/audit.jsonl`; the phone history entry; `docker logs rogers-sshd`. Stop the stream, note its last sequence N, and run `audit stream --after N`. List the files under `e2e/state/`. | The request ID, CA fingerprint, serial, and leaf fingerprint agree across all three. The `sshd` line shows `ID rogers:<request-id> (serial <n>) CA ECDSA SHA256:<fingerprint>`. No source records the command that ran. Audit lines contain no reason or label. The second stream prints only events after N and exits. The broker has written no audit file anywhere. | AUD-017, IOS-031, AUD-001, AUD-003, AUD-006, AUD-014 |
+| E2E-210 | Restart the broker with `ROGERS_FAULT=result.after-commit.crash:1`. Run a request and approve it. When the broker exits, start it again normally. | After restart the app's retry returns success, `mint` recovers by polling the same request ID and logs in, and the captured stdout may lack `ssh.certificate.stored` if the crash occurred between commit and emission. The retry does not reconstruct missing audit events. | BRK-022, MNT-004, AUD-006 |
+| E2E-211 | For the request in E2E-203, collect: the `request.created` and `ssh.certificate.stored` lines from `e2e/audit.jsonl`; the phone history entry; `docker logs rogers-sshd`. Inspect the captured stdout as JSONL and the separate stderr diagnostics. List the files under `e2e/state/`. | The request ID, CA fingerprint, serial, and leaf fingerprint agree across all three. The `sshd` line shows `ID rogers:<request-id> (serial <n>) CA ECDSA SHA256:<fingerprint>`. No source records the command that ran. Audit lines contain no reason or label. Structured service output consists of complete JSON lines. The broker has written no audit file or spool and has no audit replay cursor; capture and retention belong to the system logger. | AUD-017, IOS-031, AUD-001, AUD-003, AUD-006, AUD-014 |
 | E2E-212 | Create two identical requests at once. Then create seven in a minute. | Both pending requests are flagged as possible duplicates and each needs its own approval. The seventh creation is rate-limited. | IOS-020, BRK-019 |
 | E2E-213 | Set the largest Dynamic Type size and walk every screen with VoiceOver. Watch the device log in Console while approving a request with a distinctive reason. | All content is reachable and readable; Approve and Deny are announced distinctly. The log contains the request ID and no reason, label, signature, or token. | IOS-035, IOS-034 |
-| E2E-214 | Remove the `[127.0.0.1]:2222` line from `~/.ssh/known_hosts` and run the request of E2E-203; approve it, and answer `no` when `ssh` asks whether to trust the unknown host. Then record a different key for that address (`ssh-keygen -t ed25519 -N '' -f e2e/wrong_host`) and run it again. Restore the correct line. | In the first run the prompt comes from `ssh` and `mint` does not answer it. Both runs fail with a host-key error after the certificate is issued and before authentication. `mint` exits with the status of `ssh` and prints no session output. `docker logs rogers-sshd` shows no accepted login for either request. After the line is restored, a new request logs in. | MNT-006 |
+| E2E-214 | Remove the `[127.0.0.1]:2222` line from `~/.ssh/known_hosts` and run the request of E2E-203; approve it, and confirm that `ssh` fails without a trust prompt. Then record a different key for that address (`ssh-keygen -t ed25519 -N '' -f e2e/wrong_host`) and run it again. Restore the correct line. | Neither run prompts. Both runs fail with a host-key error after the certificate is issued and before authentication. `mint` exits with the status of `ssh` and prints no session output. `docker logs rogers-sshd` shows no accepted login for either request. After the line is restored, a new request logs in. | MNT-006 |
 
 ## 6. Stage 3: push notifications (M4)
 
@@ -185,7 +181,7 @@ Write `e2e/vault.json` in the format of [05 section 4](../spec/05-secret-release
 
 ```sh
 mkdir -p e2e/vault/principals
-cp e2e/sshd/privileged-ca.pub e2e/vault/vault-ca.pub        # the phone CA only, not the recovery CA
+cp e2e/sshd/privileged-ca.pub e2e/vault/vault-ca.pub        # the phone CA only; recovery uses the separate administrative account
 cp e2e/sshd/revoked.krl e2e/vault/revoked.krl
 printf 'example:e2e-vault:rogers-release\n' > e2e/vault/principals/rogers-release
 docker build -t rogers-test-vault test/vault
@@ -229,7 +225,7 @@ Record the item IDs printed by E2E-401 as `<item-a>` (the canary token) and `<it
 
 | ID | Steps | Pass when | Covers |
 | --- | --- | --- | --- |
-| E2E-503 | Do this first. Create a recovery CA with `ssh-keygen` on separate media, append its public key to `privileged-ca.pub`, reload, and sign a leaf for `example:e2e-sshd:agent-ops`. Put the phone in Airplane Mode and log in with the recovery certificate. | Login succeeds with the phone unavailable. | SSH-013 |
+| E2E-503 | Do this first. Use the separately provisioned recovery account and operator key from setup; for a real deployment, test the actual protected key (for example held in Secretive) or independent console path. Put the phone in Airplane Mode and log in through that recovery path without invoking Rogers. Confirm agents cannot use the recovery credential. | Administrative access succeeds with the phone unavailable, without a second CA being required. | SSH-013 |
 | E2E-501 | In the app, replace the CA key (explicit action). Pair again, compare fingerprints, set `caFingerprint` in `e2e/hosts.json` to the new CA, and restart the broker. Append the new CA to `privileged-ca.pub` and reload. Issue and use a certificate from the new CA. Remove the old CA line, add the old CA key to the KRL, reload, and revoke the old enrollment with `phone revoke`. Start a second container from the original files and do not update it. | The new CA issues working certificates while both are trusted. After removal, a certificate from the old CA is refused by the updated container and still accepted by the container that missed the update. `phone list` shows the old enrollment revoked. | SSH-011, BRK-013 |
 | E2E-502 | Issue a certificate with `mint cert`. Take its serial from the phone history and revoke it with the KRL commands in [04 section 7](../spec/04-ssh-policy-and-hosts.md). Reload. Try the certificate. | `ssh-keygen -Q` reports the certificate revoked, and login fails although the certificate has not expired. | SSH-012 |
 | E2E-504 | Generate a different P-256 key with `ssh-keygen`, name its public key file like the phone's export, and run `ssh-keygen -lf` on it. Do the same with the file the broker saved under `phone-ca/`. | The substituted file is a perfectly valid public key, but its fingerprint visibly differs from the phone's, so the operator rejects it. The broker's saved file matches the phone. Nothing but the comparison with the phone's screen tells the two apart. | SSH-009 |

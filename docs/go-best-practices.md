@@ -91,7 +91,7 @@ Parse at the boundary and carry validated types inward.
 - Use one connection for writes (`SetMaxOpenConns(1)` on the write handle) and a separate read-only handle for concurrent reads.
 - Every statement takes a context: `ExecContext`, `QueryContext`, `BeginTx`.
 - Use placeholders for every value. Never build SQL with string concatenation or `fmt.Sprintf`.
-- Wrap each unit of work in a helper that begins a transaction, runs a function, and commits, rolling back on error or panic. A state change and its audit row go through the same helper call (AUD-005).
+- Wrap each unit of work in a helper that begins a transaction, runs a function, and commits, rolling back on error or panic. Emit the success audit event only after that helper commits; stdout emission is not part of the transaction (AUD-005).
 - Express a state transition as `UPDATE … SET state = ? WHERE id = ? AND state = ?` and check `RowsAffected`. Zero rows means the caller lost the race; return `store.ErrStateConflict`.
 - Migrations are numbered, forward-only SQL files embedded with `embed` and applied at startup inside a transaction.
 - Always `defer rows.Close()` and check `rows.Err()`.
@@ -131,7 +131,7 @@ The `op` adapter and `mint`'s `ssh` invocation are the only subprocess call site
 - Log events, not prose: a constant message and typed attributes (`slog.String("request_id", id.String())`).
 - Never log request or response bodies, `Authorization` headers, tokens, secret values, or subprocess output.
 - Use `Debug` for developer detail, `Info` for lifecycle events, `Warn` for degraded but working states, and `Error` for failures that need attention.
-- Audit events are not logs. They go through `internal/audit` into the `audit_events` table in the same transaction as the state change, and no log level affects them (AUD-016). `audit stream` writes them to standard output with a plain `json.Encoder`; it creates no file (AUD-006).
+- Build audit events through `internal/audit` and emit them as JSONL on stdout, sharing a serialized writer with structured operational logs. Audit emission is independent of operational log levels (AUD-016). Plain-text diagnostics go to stderr. The system logger owns collection and retention; there is no audit table, spool, or export command (AUD-006).
 
 ## 15. Configuration
 
@@ -185,7 +185,7 @@ A reviewer confirms each of these before approving a Go change:
 
 1. Untrusted input is size-bounded, strictly decoded, and converted to validated types at the boundary.
 2. No secret, body, header, or subprocess output can reach a log, an audit event, an error, or the database.
-3. Every state change is a compare-and-set in a transaction that also writes its audit event.
+3. Request lifecycle transitions use compare-and-set transactions; success audit events are emitted after commit, with the documented stdout delivery limits.
 4. Every blocking call takes a context and has a deadline.
 5. Every goroutine has an owner and a shutdown path.
 6. Errors are wrapped with context, checked, and mapped to API codes in one place.

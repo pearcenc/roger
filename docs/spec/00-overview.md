@@ -14,7 +14,7 @@ This specification replaces the design notebook of 2026-11-10 to 2026-11-12. Not
 | [03 Broker and mint](03-broker.md) | Go broker service and `mint` requester CLI |
 | [04 SSH policy and hosts](04-ssh-policy-and-hosts.md) | Certificate shapes, real enforcement limits, host enrollment, rotation |
 | [05 Secret release](05-secret-release.md) | Optional vault gate: phone-approved release of 1Password items over SSH |
-| [06 Audit and logging](06-audit-logging.md) | Audit events, transactional recording, JSON Lines stream |
+| [06 Audit and logging](06-audit-logging.md) | Audit events, service JSONL output, system logger collection |
 | [Go best practices](../go-best-practices.md) | Engineering standard for all Go code |
 | [Test specification](../testing/test-spec.md) | Test levels, fixtures, case catalog, traceability |
 | [Device E2E scenario](../testing/e2e-device.md) | End-to-end runbook using the developer's iPhone |
@@ -41,7 +41,7 @@ Examples use placeholder identities (`broker.example`, `storage-01`, `agent-host
 In scope for v1:
 
 - An iPhone app that holds a Secure Enclave P-256 SSH user CA, reviews typed requests, and constructs and signs OpenSSH user certificates for Ed25519 leaf keys.
-- A Go broker that authenticates phones and requesters, stores a durable request queue, relays results, sends optional APNs wake-ups, and records audit events that it streams as JSON Lines.
+- A Go broker that authenticates phones and requesters, stores a durable request queue, relays results, sends optional APNs wake-ups, and emits audit events as JSON Lines on stdout for the system logger.
 - A Go CLI, `mint`, that generates an ephemeral key, requests a certificate, and runs `ssh`.
 - An offline path: request and certificate exchanged as files, with no broker.
 - Three fixed certificate shapes: an interactive shell on an SSH host, the release of one vault item, and a list of a vault's item names.
@@ -128,7 +128,7 @@ The notebook left several choices open. This specification fixes them so impleme
 | D23 | How item names are listed | Over SSH, with a phone-approved certificate whose forced command is the gate's list command | The vault host exposes no unauthenticated endpoint, and the gate needs no network listener |
 | D24 | Who verifies a certificate before use | The phone after signing, the broker on upload, and `sshd` at login; `mint` pins no CA | Only `sshd` is a security boundary. The broker's check feeds the audit record; a pinned CA in `mint` would be a second copy of trust to rotate |
 | D25 | Replay protection for HTTP requests | A 90-second timestamp window and no nonce cache | Every route is read-only or idempotent, so a replay changes nothing |
-| D26 | Audit delivery | Rows in the state database, streamed as JSON Lines by a CLI command | The event is durable when its transaction commits; files, rotation, and retention belong to whatever consumes the stream |
+| D26 | Audit delivery | Running services emit JSON Lines directly on stdout for the system logger; diagnostics go to stderr | Collection, rotation, retention, and processing belong to the system logger; Rogers has no audit spool or replay cursor and does not promise crash-atomic log delivery |
 | D27 | Source addresses | One list per host, account, and requester in phone policy | The requester does not choose among routes, and one requester's certificate is not usable from another's address |
 
 ## What approval does and does not mean
@@ -146,6 +146,10 @@ These boundaries shape every screen and document. Implementations MUST NOT claim
 - A release certificate is not single-use. It can print its one item repeatedly until it expires, and the released values stay usable after that.
 - The item name on the review screen is the requester's claim. The phone does not verify it; the vault gate does, by refusing a release whose name does not match the item.
 
+## Accepted known limitations
+
+In addition to the approval limits above, v1 accepts shell-created persistent access, mistakes in manually configured principal mappings, and broker redirection to another already-known SSH host. Rogers does not prevent an approved account from installing alternate access, and does not derive or enforce uniqueness of policy principals, and does not independently bind a broker-supplied destination to the requested host ID. A redirected attacker-controlled host whose key is already trusted can fabricate output; it cannot thereby authenticate to the intended host or obtain the real vault item. See [04, Known limitations](04-ssh-policy-and-hosts.md#3-known-limitations). These are documented boundaries, not planned additions to v1 enforcement.
+
 ## Milestones
 
 Build in this order. Each milestone ends with the listed exit tests passing.
@@ -155,10 +159,10 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 | M0 | Repository scaffold: `Package.swift`, `go.mod`, `build.sh`, CI commands, fixture generator | `swift build`, `go build ./...`, and fixture generation succeed |
 | M1 | Wire-format spike: `RogersCore` codec, software P-256 CA, OpenSSH interoperability | Test-spec groups SWT and IOP pass on macOS; a Swift-built certificate authenticates to a disposable `sshd` |
 | M2 | Physical phone signing with manual exchange: enclave CA, file import and export, `mint` offline mode | [E2E stage 1](../testing/e2e-device.md) passes |
-| M3 | Broker core: storage, signed-request auth, pairing, manifest, queue, audit recording and stream, `mint` online, foreground polling | Groups GOT, INT, FLT pass; E2E stage 2 passes |
+| M3 | Broker core: storage, signed-request auth, pairing, manifest, queue, JSONL service logging, `mint` online, foreground polling | Groups GOT, INT, FLT pass; E2E stage 2 passes |
 | M4 | APNs wake-ups | E2E stage 3 passes |
 | M5 | Optional 1Password secret release: `rogers-vault`, the two vault gate certificate shapes, `mint secrets` | Secret cases in GOT, IOP, INT, and FLT pass; E2E stage 4 passes |
-| M6 | Hardening: rotation and revocation drills, recovery CA, release-signing posture | E2E stage 5 passes; open validation items below are closed or documented |
+| M6 | Hardening: rotation and revocation drills, independent recovery path, release-signing posture | E2E stage 5 passes; open validation items below are closed or documented |
 
 Do not start M3 until a certificate built in M1 and M2 authenticates to a real `sshd`. Inspection with `ssh-keygen -L` is not verification.
 

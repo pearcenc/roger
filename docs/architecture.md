@@ -19,12 +19,12 @@ flowchart LR
     subgraph brokerhost ["Broker host"]
         PROXY["HTTPS reverse proxy, e.g. Tailscale Serve"]
         BROKER["rogers-broker"]
-        DB[("State database, including audit events")]
-        STREAM["rogers-broker audit stream"]
-        CONSUMER["Audit consumer (operator-managed)"]
+        DB[("State database")]
+        STREAM["Service stdout: JSON Lines"]
+        CONSUMER["System logger and operator processing"]
         PROXY --> BROKER
         BROKER --- DB
-        DB --> STREAM
+        BROKER --> STREAM
         STREAM -->|"JSON Lines on stdout"| CONSUMER
     end
     subgraph vaulthost ["Vault host (optional)"]
@@ -58,12 +58,12 @@ The phone always initiates its connections, and only to the broker. Nothing conn
 | Component | Holds | If compromised, an attacker can | Cannot |
 | --- | --- | --- | --- |
 | Phone app and enclave | CA key, transport key, policy, history | Misrepresent a request to the operator and obtain signatures the operator did not intend | Extract private keys |
-| Broker | Queue, public keys, artifacts, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address, which host-key checking then catches | Sign an SSH certificate; forge or alter a requester's intent; add fields to a certificate the phone builds; read the vault; change the item name the operator sees |
+| Broker | Queue, public keys, artifacts, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address; host-key checking rejects unknown or mismatched keys but does not bind an already-known destination to the requested host ID | Sign an SSH certificate; forge or alter a requester's intent; add fields to a certificate the phone builds; read the vault; change the item name the operator sees |
 | Requester machine | Identity key, ephemeral leaf keys | Request access as that requester; reuse a valid certificate until expiry; ask for an item under a false name | Approve its own request; obtain an item whose real name the operator did not approve |
 | Vault host | 1Password service-account token for one vault | Read every item in that vault without approval | Sign an SSH certificate; read vaults the token cannot reach |
 | Target host | CA public keys, principals, KRL | Whatever its own accounts allow | Affect other hosts, given host-qualified principals |
 | Configuration deployment path | Ability to change `sshd` trust | Bypass the CA entirely | Nothing here limits it; protect this path independently |
-| Audit consumer | The JSON Lines that `audit stream` writes | Read audit metadata | Read keys, database, or tokens |
+| Audit consumer | JSON Lines emitted on service stdout | Read audit metadata | Read keys, database, or tokens |
 | APNs | Opaque request IDs | Delay or drop wake-ups | Approve anything |
 
 Three consequences shape the design:
@@ -94,9 +94,9 @@ classDiagram
         Ed25519, ephemeral
         authenticates to sshd
     }
-    class RecoveryCAKey {
-        independent hardware
-        operator break-glass
+    class RecoveryAccess {
+        protected operator key or console
+        independent of Rogers approvals
     }
     class APNsProviderKey {
         P-256 from the operator Apple account
@@ -106,11 +106,11 @@ classDiagram
     Phone *-- TransportKey
     Requester *-- RequesterIdentityKey
     Requester *-- LeafKey
-    Operator *-- RecoveryCAKey
+    Operator *-- RecoveryAccess
     Broker *-- APNsProviderKey
     CAKey ..> LeafKey : certifies public half
     TargetHost ..> CAKey : trusts public half
-    TargetHost ..> RecoveryCAKey : trusts public half
+    TargetHost ..> RecoveryAccess : independent administrative access
     VaultHost ..> CAKey : release account trusts public half
     Broker ..> TransportKey : enrolls public half
     Broker ..> RequesterIdentityKey : enrolls public half
@@ -223,11 +223,11 @@ flowchart LR
             RB["rogers-broker: HTTP 127.0.0.1:8443"]
             ST[("stateDir 0700")]
             CF["configDir: hosts.json, requesters.json"]
-            AS["rogers-broker audit stream: JSON Lines on stdout"]
+            AS["JSON Lines on stdout to system logger"]
             TS --> RB
             RB --- ST
             RB --- CF
-            ST --> AS
+            RB --> AS
         end
         subgraph ah ["Agent host, agent account"]
             MI["mint and identity key"]
@@ -418,7 +418,7 @@ sequenceDiagram
     M->>M: Build and sign intent
     M->>B: POST /v1/requests
     B->>B: Verify intent and permissions, resolve target phone
-    B->>B: Store request and audit event in one transaction
+    B->>B: Commit request, then emit audit event on stdout
     B-->>M: 201 pending
     opt APNs enabled
         B->>A: Push with opaque request ID
@@ -437,7 +437,7 @@ sequenceDiagram
     P->>P: Convert to mpints, assemble, verify, persist certificate
     P->>B: POST /v1/approvals/ID/result
     B->>B: Verify signature, leaf key, key ID, and CA against request and manifest
-    B->>B: Store artifact, state issued, audit event
+    B->>B: Commit artifact and issued state, then emit audit event
     B-->>P: 200
     B-->>M: 200 issued with certificate
     M->>M: Check leaf key and validity window, write certificate file
@@ -501,7 +501,7 @@ sequenceDiagram
     participant G as Vault gate
     participant O as op CLI
     M->>B: POST /v1/requests for the vault host with item ID and name, signed intent
-    B->>B: Verify intent and permissions, store request and audit
+    B->>B: Verify intent and permissions, commit request, then emit audit event
     B-->>M: 201 pending
     P->>B: GET /v1/approvals/ID
     P->>P: Verify intent, resolve the vault host in policy
@@ -510,7 +510,7 @@ sequenceDiagram
     P->>P: Encode with forced command: release, item ID, encoded name; compare with the review
     P->>SE: Sign certificate with CA key, biometric authorization
     P->>B: POST /v1/approvals/ID/result with certificate
-    B->>B: Verify signature, leaf key, key ID, and CA; state issued, audit
+    B->>B: Verify signature, leaf key, key ID, and CA; commit issued state, then emit audit event
     B-->>M: 200 issued with certificate
     M->>S: ssh with certificate, no command
     S->>S: Check CA, principal, validity, source, revocation
@@ -586,9 +586,9 @@ A registered phone has no separate active state. It receives requests for exactl
 | `mint` interrupted while a request is pending | `mint` deletes its key and sends nothing; the request waits until it is decided or expires, and a certificate approved afterwards is unusable |
 | Vault gate or `op` fails during a release | The requester gets an error category and no value; it may retry with the same certificate until it expires |
 | Item renamed between request and release | The vault gate refuses with `name-mismatch`; a new request with the new name is required |
-| Audit consumer stopped or absent | Nothing changes for issuance; events wait in the database until `audit stream` is read |
-| Audit event cannot be written | The transaction fails, the state change does not happen, and the caller gets `internal` |
-| Phone lost or biometrics re-enrolled | The phone CA is unusable; the recovery CA provides access while a new CA is enrolled |
+| System logger stopped or unavailable | Issuance can continue; log events may be lost and Rogers keeps no spool |
+| Audit stdout write fails or blocks | Bounded stderr diagnostic; committed state remains valid; bounded waits and buffering prevent indefinite blocking |
+| Phone lost or biometrics re-enrolled | The phone CA is unusable; the independent recovery path provides access while a new CA is enrolled |
 | CA key deleted on phone | Hosts still trust the old public key until the operator removes it |
 
 ## 10. What the broker stores
@@ -600,7 +600,7 @@ A registered phone has no separate active state. It receives requests for exactl
 | Host manifest | Discovery, routing to the phone, and result checks | `hosts.json` |
 | Requests, certificates, decision state | Queue and delivery | State database |
 | APNs provider key | Send wake-ups when push is enabled | Private file from the operator's Apple account |
-| Audit events | Durable audit, streamed as JSON Lines on request | State database |
+| Audit events | Correlation and operator investigation | Emitted on stdout; stored only by the system logger |
 
 It does not store the privileged CA private key, requester private keys, TLS keys, a 1Password credential, or secret values. The 1Password token lives only on the vault host, in a file that only the gate account can read.
 

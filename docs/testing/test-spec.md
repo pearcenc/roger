@@ -36,7 +36,7 @@ Fault points are selected with `ROGERS_FAULT=<name>[:count]` in a binary built w
 | --- | --- |
 | `result.after-commit.crash` | Exit immediately after a phone result commits, before the response |
 | `result.after-commit.drop-response` | Close the connection after a phone result commits, without a response |
-| `audit.insert.fail` | Fail the audit event insert inside the transaction |
+| `audit.write.fail` | Fail the stdout log write after a state transaction commits |
 
 ## 3. Fixtures and vectors
 
@@ -128,14 +128,14 @@ Rules:
 | GOT-024 | The release projection holds every field of the fixture item with its value, omits one-time-password fields, never includes attachments or document contents, and returns an empty list for an item with no releasable field | SEC-016, PRO-046 |
 | GOT-025 | Audit events carry the full envelope; builders accept only allowlisted typed fields; untrusted strings are escaped and bounded | AUD-002, AUD-013 |
 | GOT-026 | No event builder accepts a display name, label, item name, or reason, and no configuration member adds one | AUD-014 |
-| GOT-027 | `audit stream` writes events in sequence order starting after `--after`, one JSON object per line; without `--follow` it exits at the last committed event; with `--follow` it emits events committed later; it opens the database read-only and creates no file | AUD-001, AUD-006 |
+| GOT-027 | Services emit complete JSON objects on stdout through a serialized writer; process IDs differ across restarts and sequences increase within a process; no audit table, spool, cursor, stream/prune command, or log file exists | AUD-001, AUD-002, AUD-006 |
 | GOT-028 | Rejected-request events are suppressed to one per window with a repeat count, verified under `synctest` | AUD-015 |
-| GOT-029 | Audit events are recorded at every log level; operational output goes to stderr and never carries an audit event | AUD-001, AUD-016 |
+| GOT-029 | Audit events are emitted at every log level; structured operational logs go to stdout and plain-text diagnostics to stderr; release/list response stdout contains only response data and no daemon logs | AUD-001, AUD-016, SEC-019 |
 | GOT-030 | `mint identity init` creates a `0600` key in a `0700` directory and refuses to overwrite | MNT-001 |
 | GOT-031 | `mint` refuses an over-permissive configuration or identity file; its configuration rejects a `trustedCAs` member, and no `mint` package verifies a CA signature | MNT-002 |
 | GOT-032 | Each request gets a new leaf key in a new `0700` directory; the creation body contains only the public key | MNT-003 |
 | GOT-033 | The certificate check in `mint` rejects an unparseable certificate, a host certificate, a foreign leaf key, a wrong key ID, and an out-of-window time, and deletes the key each time; it does not inspect the principal, options, or forced command | MNT-005 |
-| GOT-034 | The `ssh` argument vector contains the identity, certificate, `IdentitiesOnly=yes`, `IdentityAgent=none`, `ControlMaster=no`, and `ControlPath=none`, and no option that changes host-key checking; user arguments are passed as separate elements; the certificate is written atomically | MNT-006, SSH-015 |
+| GOT-034 | The `ssh` argument vector contains the identity, certificate, `-F none`, `IdentitiesOnly=yes`, `IdentityAgent=none`, `PreferredAuthentications=publickey`, `PubkeyAcceptedAlgorithms=ssh-ed25519-cert-v01@openssh.com`, `BatchMode=yes`, `ControlMaster=no`, and `ControlPath=none`, and no option that changes host-key checking; user arguments are passed as separate elements; the certificate is written atomically | MNT-006, SSH-015 |
 | GOT-035 | Key directories are removed on exit and on each handled signal; directories older than one hour are swept at startup | MNT-007 |
 | GOT-036 | Each outcome produces its specified exit code | MNT-011 |
 | GOT-037 | `mint secrets list` prints IDs, names, and categories only; `get` requires `--name`, writes values only to standard output, refuses a terminal without `--show`, and requires `--host` when two vault hosts are listed; `mint` writes no list to disk | MNT-009 |
@@ -162,7 +162,7 @@ Rules:
 | IOP-012 | A release certificate whose name does not equal the item's name prints nothing and reports `name-mismatch`; renaming the item after issuance has the same result | PRO-046, SEC-009, SEC-014 |
 | IOP-013 | On the disposable vault host, the release account cannot read the token file or the gate configuration and cannot run `op` with the gate's credentials; an account outside the socket group cannot open the release socket; the host listens on no port but `sshd`'s | SEC-002, SEC-004, SEC-015 |
 | IOP-014 | With the target's host key absent from `known_hosts` and no terminal, and again with a different key recorded for it, `mint ssh` and `mint secrets get` fail before authentication, print no session output, and exit with the status of `ssh`; the target's log shows no accepted login | MNT-006 |
-| IOP-015 | A broker that returns a well-formed certificate for `mint`'s leaf key signed by a CA the target does not trust: `mint`'s checks pass, `sshd` refuses the login, and `mint` exits with the status of `ssh` | MNT-002 |
+| IOP-015 | A broker that returns a well-formed certificate for `mint`'s leaf key signed by a CA the target does not trust: `mint`'s checks pass, `sshd` refuses the login, and `mint` exits with the status of `ssh`. Repeat with a usable unrelated identity in the user's SSH configuration, a reachable agent containing a usable key, the bare ephemeral key authorized at the server, and password/keyboard-interactive authentication enabled: no fallback succeeds and no prompt appears | MNT-002, MNT-006 |
 
 ## 7. Broker integration tests (INT)
 
@@ -190,28 +190,28 @@ Rules:
 | INT-021 | The manifest and registry are read only at startup: a file changed while the broker runs has no effect, the broker installs no reload signal handler, and a restart applies the change, records `config.loaded` with the new digests, and keeps pending requests | BRK-010 |
 | INT-022 | With APNs disabled or failing, requests remain discoverable; the push is scheduled only after the request commits | BRK-021, BRK-014 |
 | INT-023 | `/healthz` returns only a status word, and `degraded` when the database cannot be read | BRK-023 |
-| INT-024 | On shutdown, in-flight long polls end, and a restart loses no acknowledged result and no committed audit event | BRK-022 |
+| INT-024 | On shutdown, in-flight long polls end, and a restart loses no acknowledged result; logs retain only what the external logger captured | BRK-022 |
 | INT-025 | Operational logs captured across a full run are one JSON object per line and contain no body, `Authorization` header, token, or canary value | BRK-024 |
 | INT-026 | Driving every flow emits each required audit event exactly when its action occurs, with the required fields and precise outcomes | AUD-003, AUD-004 |
 | INT-027 | `mint` completes an online request against the in-process broker; after a dropped connection it recovers with the same request ID and creates no second request | MNT-004 |
 | INT-028 | Interrupting `mint` while a request is pending sends nothing to the broker; the request stays pending and then expires | MNT-007 |
 | INT-029 | Offline mode: request file to fake phone to `mint offline complete`, with networking disabled | MNT-008, PRO-041 |
 | INT-030 | Every response carries `Cache-Control: no-store`; no route accepts authentication material in a URL; clients refuse a redirect | PRO-016 |
-| INT-031 | `audit prune --through N` deletes events up to N and records `audit.pruned` with the range in the same transaction; a later `audit stream` shows the gap followed by that event; no sequence is reused | AUD-012 |
-| INT-032 | `ssh.certificate.stored` is committed before any response carries the certificate, and no event is recorded when the requester fetches it | AUD-007 |
+| INT-031 | A service logger captures JSONL directly from stdout; concurrent handlers produce no interleaved or malformed lines; no broker-side replay or retention is needed; state-changing local CLI commands emit JSONL on stdout and human-readable output on stderr | AUD-001, AUD-006 |
+| INT-032 | A result commits before `ssh.certificate.stored` is emitted, emission is attempted before the response, rollback emits no success event, and fetching an existing result emits no issuance event | AUD-005, AUD-007 |
 | INT-040 | With no vault host in the manifest, a request that names an item is rejected and SSH issuance still passes; across every broker flow the broker starts no `op` process and opens no connection to a vault gate | SEC-001, SEC-008 |
 | INT-041 | A list through the socket with the fake `op` returns only the projection; two items with the same name are separate entries; the vault ID comes only from configuration; the fake `op` records exactly one `item list` and no `item get`; a provider failure yields a category and no output | SEC-003, SEC-006, PRO-045 |
 | INT-042 | A release through the socket with the fake `op` returns the whole item; the fake `op` records exactly one `item get` and no other command; a mismatched name returns `name-mismatch` and no value | SEC-014, SEC-016, PRO-046 |
 | INT-043 | Full vault path with the fake phone, in-process broker, vault gate, and disposable vault host: `mint secrets list`, then `mint secrets get` with an ID and name from that list, prints the canary item; a requester without access to the vault host is refused; a permitted requester can request any listed item | SEC-008, MNT-009, PRO-039 |
 | INT-044 | Each release or list attempt writes one gate log line with the event, the item ID for a release, the category, and the client address, and no value, hash, or item name | SEC-019 |
-| INT-049 | After release flows, a scan of the broker database, WAL, `audit stream` output, broker logs, and vault gate logs finds no canary value in any encoding | SEC-018, AUD-013 |
+| INT-049 | After release flows, a scan of the broker database, WAL, captured service stdout, broker logs, and vault gate logs finds no canary value in any encoding | SEC-018, AUD-013 |
 
 ## 8. Fault-injection tests (FLT)
 
 | ID | Test | Covers |
 | --- | --- | --- |
-| FLT-001 | Crash after a result commits and before the response: after restart an identical retry returns `200`, exactly one artifact exists, and `audit stream` shows one `ssh.certificate.stored` | BRK-022, PRO-029 |
-| FLT-003 | When the audit insert fails, the state transition rolls back, the caller receives `internal`, and the sequence has no gap; once the fault clears the same request succeeds | AUD-005, AUD-008 |
+| FLT-001 | Crash after a result commits and before the response: after restart an identical retry returns `200` and exactly one artifact exists. Place the crash before and after stdout emission: a missing event in the former case is an explicit delivery limitation, and retry does not reconstruct it | BRK-022, PRO-029, AUD-005, AUD-007 |
+| FLT-003 | When stdout writing fails, committed state remains valid and stderr receives a bounded diagnostic. Block the sink under sustained activity: buffering and write waits stay bounded, issuance is not blocked indefinitely, and dropped-line counts are reported. No disk spool or audit replay appears | AUD-006, AUD-008 |
 | FLT-011 | A hanging `op`, oversized output, an authentication failure, and a stopped gate during a release or a list each end with a sanitized category, empty standard output, and exit `1`; a retry with the same certificate succeeds once the fault clears | SEC-005, SEC-017 |
 | FLT-014 | A result uploaded after the request expired during review returns `conflict` with state `expired` and stores nothing | PRO-029, PRO-030 |
 
@@ -221,8 +221,8 @@ Rules:
 | --- | --- | --- |
 | STA-001 | `Package.swift` declares Swift 6 language mode and iOS 18; the repository contains no Xcode project | IOS-001, IOS-003 |
 | STA-002 | `build.sh` contains no team ID, bundle ID, or identity literal, prints the policy digest, and exits non-zero with a clear message when inputs are missing | IOS-002 |
-| STA-003 | Operator and product documentation contain the required statements on certificate limits, what a shell certificate grants, multiplexing, key deletion in `mint`, the vault gate trust boundary, the rule against running the vault gate where agents can obtain root-equivalent access, repeat use and secret expiry, the recovery CA and the release account, pruning only events already stored elsewhere, the audit table not being an immutable ledger, and evidence limits | SSH-002, SSH-006, SSH-015, MNT-007, SEC-002, SEC-011, SEC-013, AUD-012, AUD-017 |
-| STA-004 | The operator guide covers fingerprint comparison with `ssh-keygen -lf`, rollout order, rotation, the recovery CA, the separation of host certificates, and host-key provisioning on requester machines | SSH-009, SSH-010, SSH-011, SSH-013, SSH-014, MNT-006 |
+| STA-003 | Operator and product documentation contain the required statements on certificate limits, what a shell certificate grants, multiplexing, key deletion in `mint`, the vault gate trust boundary, the rule against running the vault gate where agents can obtain root-equivalent access, repeat use and secret expiry, the independent recovery path and the release account, accepted shell persistence, manual principal mapping, and broker-supplied destination limitations (including already-known attacker-controlled hosts and fabricated output), system-logger retention, possible audit loss between commit and stdout emission, and evidence limits | SSH-002, SSH-006, SSH-015, MNT-007, SEC-002, SEC-011, SEC-013, AUD-005, AUD-008, AUD-017 |
+| STA-004 | The operator guide covers fingerprint comparison with `ssh-keygen -lf`, rollout order, rotation, independent recovery using a protected key or console, the separation of host certificates, and host-key provisioning on requester machines | SSH-009, SSH-010, SSH-011, SSH-013, SSH-014, MNT-006 |
 | STA-005 | App sources export key material only from public keys, and no logger call interpolates a reason, label, signature, body, or token type | IOS-006, IOS-034 |
 
 ## 10. Device tests (E2E)

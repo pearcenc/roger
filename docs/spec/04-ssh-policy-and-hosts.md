@@ -14,7 +14,7 @@ This document defines what a Rogers certificate contains, what each field really
 | `force-command` | Vault gate certificates only: the gate's release command for one item, or its list command | The gate and the release account's permissions decide the real scope |
 | `permit-pty` | Shell certificates only | An interactive shell is as powerful as its account |
 
-Rogers never emits `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, or `permit-user-rc`, and its codec cannot encode them (PRO-009). A login that needs to pass through another host uses `ProxyJump` with access that Rogers does not issue.
+Rogers never emits `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, or `permit-user-rc`, and its codec cannot encode them (PRO-009). For a login that needs to pass through another host, an operator can use `mint cert` and invoke `ssh` with `ProxyJump` and independently supplied jump-host access. v1 `mint ssh` does not inherit SSH proxy configuration (MNT-006).
 
 | ID | Requirement |
 | --- | --- |
@@ -39,7 +39,7 @@ There are no profiles: phone policy cannot define a new shape, add an option, or
 | SSH-003 | Every certificate carries `source-address`. Phone policy maps each (host, account, requester) to the CIDRs that host's `sshd` observes for that requester, across every network path the requester uses. A policy entry with no source address is invalid (PRO-040), and the phone never issues a certificate that any source can use. The requester does not choose among source sets. |
 | SSH-004 | Only vault gate certificates carry a forced command. It names the gate executable from phone policy and a fixed action word. It MUST NOT interpolate the reason or any other requester-supplied text, with one exception: a release appends the requested item ID and the encoded item name in the form of PRO-044. Both appended words are restricted to letters, digits, `_`, and `-`, and the phone validates them before use. The gate receives them as data, validates them before acting, and never passes them to a shell. |
 
-## 3. Limits to state plainly
+## 3. Known limitations
 
 These limits follow from how OpenSSH works. They are properties of the design, not defects to hide.
 
@@ -51,6 +51,13 @@ These limits follow from how OpenSSH works. They are properties of the design, n
 An `AuthorizedPrincipalsCommand` lookup alone does not give single use: one authentication may run several checks, and racing connections can consume or reuse state.
 
 These limits are consequences of the access model. They are not penetration-test findings; the scope tests in the [test specification](../testing/test-spec.md) are what confirm them.
+
+Three further limitations are accepted for v1; this design does not add enforcement for them:
+
+- **Persistent access after shell approval.** An approved shell can establish access that outlives its certificate, wherever the account's permissions allow: writing `authorized_keys`, creating jobs or background services, or retaining application credentials. An account with root-equivalent access can change SSH trust itself. Rogers does not disable alternate login methods or prevent persistence. Approval grants the account's authority; it does not contain an untrusted agent for five minutes.
+- **Manual principal configuration.** Principals are operator-supplied strings. The phone does not derive them from host and account IDs or check their uniqueness across access entries. Reusing a principal across accounts or hosts can make a certificate valid beyond the destination shown at approval. The operator is responsible for the mapping and the deployed principals files under SSH-008; syntactically valid policy does not prove that isolation.
+- **Broker-supplied destinations.** Host-key checking authenticates the address supplied by the broker; it does not independently bind that address to the requested host ID. A compromised broker can redirect a connection to another already-known host without a host-key error. An honestly configured host rejects a certificate whose principal it does not admit. If the substituted host is also attacker-controlled and its host key is already trusted by the requester, it can accept the connection and return fabricated command output or secret values, and receive commands or input sent to that connection. This does not grant access to the intended host or let the impostor replay the login to obtain the real vault item. Unknown or mismatched host keys still fail, and host keys must still be provisioned before first use (MNT-006). For a single homelab this risk is accepted: v1 adds no independent destination mapping or host-ID-based key pinning.
+
 
 ## 4. Host configuration
 
@@ -107,10 +114,10 @@ A signed certificate goes to `mint`, not into host files. Issuing a leaf needs n
 | --- | --- |
 | SSH-011 | CA rotation enrolls the new CA alongside the old, demonstrates issuance from the new phone and access through the backup path, then removes the old trust and distributes revocation. Deployment status is tracked per host. Deleting a CA key on the phone does not remove trust from any host, and an offline host keeps its old policy until it is updated. |
 | SSH-012 | Revocation is distributed as an OpenSSH KRL. A leaf is revoked by CA public key and serial; a CA is revoked by removing it from `TrustedUserCAKeys` and adding its key to the KRL. The phone's history and the broker's audit record supply the CA fingerprint and serial needed to revoke a certificate that escaped after a rejected upload. |
-| SSH-013 | Before any host depends on the phone CA, the operator enrolls an independent recovery CA held on separate hardware and proves that it can log in. Loss of the phone, biometric re-enrollment, or app removal MUST NOT strand administration. The release account of a vault gate is the exception: it SHOULD trust only the phone CA (SEC-013). |
+| SSH-013 | Before any host depends on the phone CA, the operator establishes and tests an independent administrative recovery path. A separately protected SSH key, for example held in Secretive on an operator workstation, or independent console access is sufficient; a second CA is optional. Recovery credentials MUST NOT depend on Rogers approval or be accessible to agents. The drill uses the actual recovery path with the phone unavailable. Loss of the phone, biometric re-enrollment, or app removal MUST NOT strand administration. Recovery is through an administrative account or console, not the vault release account, which SHOULD trust only the phone CA (SEC-013). |
 | SSH-014 | Host certificates are a separate direction of trust with a separate host CA. The phone's user CA MUST NOT be installed as a host CA, and nothing in Rogers treats it as verifying host identity. |
 
-Rogers does not verify host identity itself. `mint` runs the requester machine's `ssh`, which checks the target's host key against `known_hosts` in the usual way (MNT-006). The address `mint` connects to comes from the broker's manifest, so this check is also what stops a compromised broker from redirecting a login to another machine.
+Rogers does not verify host identity itself. `mint` runs the requester machine's `ssh`, which checks the target's host key against `known_hosts` in the usual way (MNT-006). The address `mint` connects to comes from the broker's manifest. This check rejects unknown or mismatched host keys, but does not catch redirection to another already-known host; the accepted boundary is described in [Known limitations](#3-known-limitations).
 
 For stronger isolation an operator MAY use a distinct phone CA per trust domain, at the cost of more enrollment and recovery work.
 

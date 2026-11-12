@@ -11,7 +11,7 @@ An optional vault gate lets agents request a whole item from one 1Password vault
 | Component | Stack | Role |
 | --- | --- | --- |
 | Rogers app | Swift, SwiftUI, SwiftPM | Holds the CA key, reviews requests, constructs and signs certificates |
-| `rogers-broker` | Go | Authenticated durable queue between requesters and phones; optional push; audit events streamed as JSON Lines |
+| `rogers-broker` | Go | Authenticated durable queue between requesters and phones; optional push; audit events emitted as JSON Lines on stdout |
 | `mint` | Go | Requester CLI: ephemeral key, request, `ssh` |
 | `rogers-vault` | Go | Optional vault gate: holds the 1Password token for one vault and releases an item, or the item names, to a certificate for that action |
 
@@ -30,7 +30,7 @@ Start with the [specification overview](docs/spec/00-overview.md), then the [arc
 | [03 Broker and mint](docs/spec/03-broker.md) | Go service and CLI |
 | [04 SSH policy and hosts](docs/spec/04-ssh-policy-and-hosts.md) | Certificate shapes, enforcement limits, host enrollment |
 | [05 Secret release](docs/spec/05-secret-release.md) | Optional vault gate and 1Password item release over SSH |
-| [06 Audit and logging](docs/spec/06-audit-logging.md) | Audit events and the JSON Lines stream |
+| [06 Audit and logging](docs/spec/06-audit-logging.md) | Audit events and JSONL output to the system logger |
 | [Go best practices](docs/go-best-practices.md) | Engineering standard for Go code |
 | [Test specification](docs/testing/test-spec.md) | Test levels, fixtures, case catalog, traceability |
 | [Device E2E scenario](docs/testing/e2e-device.md) | End-to-end runbook with the developer's iPhone |
