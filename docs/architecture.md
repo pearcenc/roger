@@ -19,13 +19,13 @@ flowchart LR
     subgraph brokerhost ["Broker host"]
         PROXY["HTTPS reverse proxy, e.g. Tailscale Serve"]
         BROKER["rogers-broker"]
-        DB[("State database and protected files")]
-        AUDITF[["Audit JSONL files"]]
-        COLLECTOR["Log collector (operator-managed)"]
+        DB[("State database, including audit events")]
+        STREAM["rogers-broker audit stream"]
+        CONSUMER["Audit consumer (operator-managed)"]
         PROXY --> BROKER
         BROKER --- DB
-        BROKER --> AUDITF
-        AUDITF --> COLLECTOR
+        DB --> STREAM
+        STREAM -->|"JSON Lines on stdout"| CONSUMER
     end
     subgraph vaulthost ["Vault host (optional)"]
         VSSHD["sshd: release account"]
@@ -37,7 +37,6 @@ flowchart LR
     TARGET["Target host: sshd"]
     APNS["Apple Push Notification service"]
     ONEP["1Password"]
-    SIEM["Central logging / SIEM"]
     OPERATOR(["Operator"])
 
     MINT -->|"signed HTTPS"| PROXY
@@ -45,34 +44,32 @@ flowchart LR
     BROKER -->|"wake-up hint"| APNS
     APNS -.-> APP
     MINT -->|"ssh with leaf key and certificate"| TARGET
-    MINT -->|"item names over HTTPS"| VGATE
-    MINT -->|"ssh with a certificate naming one item"| VSSHD
+    MINT -->|"ssh with a certificate for one item or for the list"| VSSHD
     OP --> ONEP
-    COLLECTOR --> SIEM
     OPERATOR -->|"reviews and approves"| APP
     OPERATOR -->|"deploys CA trust and principals"| TARGET
-    OPERATOR -->|"pair, grant, edit manifest"| BROKER
+    OPERATOR -->|"pair, edit manifest"| BROKER
 ```
 
-The phone always initiates its connections, and only to the broker. Nothing connects inbound to the phone, and the phone never contacts the vault host. The vault host may be the broker host, a requester machine, or a machine of its own.
+The phone always initiates its connections, and only to the broker. Nothing connects inbound to the phone, and the phone never contacts the vault host. The vault gate has no network listener; requesters reach it only through `sshd`. The vault host may be the broker host, a requester machine, or a machine of its own.
 
 ## 2. Trust boundaries
 
 | Component | Holds | If compromised, an attacker can | Cannot |
 | --- | --- | --- | --- |
 | Phone app and enclave | CA key, transport key, policy, history | Misrepresent a request to the operator and obtain signatures the operator did not intend | Extract private keys |
-| Broker | Queue, public keys, artifacts, APNs key | Lie about origin, source, and inventory; drop or delay requests | Sign an SSH certificate; forge a requester's intent; add fields to a certificate the phone builds; read the vault; change the item name the operator sees |
+| Broker | Queue, public keys, artifacts, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address, which host-key checking then catches | Sign an SSH certificate; forge or alter a requester's intent; add fields to a certificate the phone builds; read the vault; change the item name the operator sees |
 | Requester machine | Identity key, ephemeral leaf keys | Request access as that requester; reuse a valid certificate until expiry; ask for an item under a false name | Approve its own request; obtain an item whose real name the operator did not approve |
 | Vault host | 1Password service-account token for one vault | Read every item in that vault without approval | Sign an SSH certificate; read vaults the token cannot reach |
 | Target host | CA public keys, principals, KRL | Whatever its own accounts allow | Affect other hosts, given host-qualified principals |
 | Configuration deployment path | Ability to change `sshd` trust | Bypass the CA entirely | Nothing here limits it; protect this path independently |
-| Collector | Read access to audit files | Read audit metadata | Read keys, database, or tokens |
+| Audit consumer | The JSON Lines that `audit stream` writes | Read audit metadata | Read keys, database, or tokens |
 | APNs | Opaque request IDs | Delay or drop wake-ups | Approve anything |
 
 Three consequences shape the design:
 
-- The phone constructs certificates from its own policy, so a compromised broker cannot hide a field or widen a permission.
-- Requests carry a requester-signed intent that the phone verifies against keys in its own policy, so a compromised broker cannot attribute a request to a known machine.
+- The phone constructs certificates from its own policy and three fixed shapes, so a compromised broker cannot hide a field or widen a permission.
+- Requests carry a requester-signed intent that the phone verifies against keys in its own policy, so a compromised broker cannot attribute a request to a known machine or change what it asks for. The broker adds nothing to what the phone reviews.
 - Secret release reuses the same certificate path, so the broker cannot release an item or relabel one. Its weak point is the vault host: the vault gate can read the vault without the phone, so approval is only as strong as that host's `sshd` configuration and the secrecy of its token.
 
 ## 3. Key inventory
@@ -129,7 +126,7 @@ The broker holds no key that can sign an SSH certificate. One CA key signs both 
 ```mermaid
 flowchart TB
     subgraph app ["Rogers executable target (SwiftUI)"]
-        VIEWS["Views: Setup, Queue, Review, Result, History, Settings"]
+        VIEWS["Views: Setup, Queue, Shell Review, Vault Review, Result, History, Settings"]
         MODELS["Observable models: AppModel, QueueModel, ReviewModel"]
         CLIENT["BrokerClient actor"]
         KEYS["KeyStore actor and EnclaveSigner"]
@@ -146,8 +143,8 @@ flowchart TB
     subgraph core ["RogersCore library (Foundation and CryptoKit)"]
         WIRE["Wire codec"]
         CERT["Certificate encoder and strict decoder"]
-        MSG["Canonical messages and digests"]
-        POLICY["Policy model and resolver"]
+        MSG["Canonical messages"]
+        POLICY["Policy model, resolver, and certificate shapes"]
         VALID["Request validation"]
         FSM["Review state machine"]
         SIGNER["P256MessageSigner protocol"]
@@ -226,11 +223,11 @@ flowchart LR
             RB["rogers-broker: HTTP 127.0.0.1:8443"]
             ST[("stateDir 0700")]
             CF["configDir: hosts.json, requesters.json"]
-            AU[["audit dir, optional collector group"]]
+            AS["rogers-broker audit stream: JSON Lines on stdout"]
             TS --> RB
             RB --- ST
             RB --- CF
-            RB --> AU
+            ST --> AS
         end
         subgraph ah ["Agent host, agent account"]
             MI["mint and identity key"]
@@ -240,17 +237,14 @@ flowchart LR
         end
         subgraph vh ["Vault host (optional): gate account and release account"]
             VS["sshd: release account trusts the phone CA"]
-            VR["rogers-vault serve: HTTP 127.0.0.1:8444 and release socket"]
-            VP["HTTPS proxy for item names"]
+            VR["rogers-vault serve: release socket only"]
             VS --> VR
-            VP --> VR
         end
         PH["iPhone with Rogers"]
     end
     PH --> TS
     MI --> TS
     MI --> SD
-    MI --> VP
     MI --> VS
     RB --> EXT["api.push.apple.com"]
     VR --> OPX["1Password"]
@@ -258,7 +252,7 @@ flowchart LR
 
 The broker and the agent run under different OS accounts. On a shared development machine they do not, and the isolation the design assumes is absent.
 
-The vault host is drawn separately, but it need not be a separate machine. The baseline is the vault gate on the same host as the broker or a requester, under its own OS account, reached by SSH over loopback. A virtual machine or a container is the operator's choice and not a requirement. What the design relies on is account separation: the gate account holds the token, the release account can only ask the gate for the one item its certificate names, and agents are neither. Account separation fails against root, so the vault gate never shares a host with an account where agents can obtain root-equivalent access (SEC-002).
+The vault host is drawn separately, but it need not be a separate machine. The baseline is the vault gate on the same host as the broker or a requester, under its own OS account, reached by SSH over loopback. A virtual machine or a container is the operator's choice and not a requirement. What the design relies on is account separation: the gate account holds the token, the release account can only ask the gate for what its certificate names, one item or the list, and agents are neither. Account separation fails against root, so the vault gate never shares a host with an account where agents can obtain root-equivalent access (SEC-002).
 
 ## 6. Domain model
 
@@ -266,24 +260,17 @@ The vault host is drawn separately, but it need not be a separate machine. The b
 classDiagram
     class Request {
         requestId
-        kind
         requesterId
         createdAt
         expiresAt
         reason
-        intentSignature
-        requestDigest
-        state
-    }
-    class SSHRequest {
         leafPublicKey
         hostId
         account
-        profileId
-        requestedValiditySeconds
-        routeId
         itemId
         itemName
+        intentSignature
+        state
     }
     class Certificate {
         serial
@@ -298,53 +285,49 @@ classDiagram
     class Phone {
         transportFingerprint
         caFingerprint
-        state
-        scopes
+        revoked
     }
     class Requester {
         requesterId
         identityPublicKey
-        discoverPermissions
-        requestPermissions
+        access
     }
     class HostEntry {
         hostId
+        kind
         address
         port
         caFingerprint
-        routes
+        accounts
     }
-    class Access {
+    class PolicyHost {
+        hostId
+        kind
+        gateCommand
+    }
+    class PolicyAccess {
         account
-        profileId
         principal
     }
-    class Profile {
-        profileId
-        validitySeconds
-        maxValiditySeconds
-        forceCommand
-        extensions
-        requireSourceAddress
-        rootEquivalent
+    class PolicyRequester {
+        requesterId
+        sourceAddresses
     }
     class AuditEvent {
-        eventId
         sequence
         event
         outcome
     }
-    Request <|-- SSHRequest
     Requester "1" --> "*" Request : creates
-    SSHRequest "1" --> "0..1" Certificate : issued as
+    Request "1" --> "0..1" Certificate : issued as
     Phone "1" --> "*" Certificate : signs
-    SSHRequest --> HostEntry : targets
-    HostEntry "1" *-- "*" Access
-    Access --> Profile : uses
+    Request --> HostEntry : targets
+    PolicyHost "1" *-- "*" PolicyAccess
+    PolicyAccess "1" *-- "*" PolicyRequester
     Request "1" --> "*" AuditEvent : produces
 ```
 
-`HostEntry` and `Access` exist twice on purpose: in the broker's manifest for discovery, and in the phone's policy for authority. The phone's copy decides what gets signed.
+A host appears twice on purpose, and the two copies hold different things. `HostEntry` in the broker's manifest holds what discovery and routing need: the address, the accounts, and the phone CA. `PolicyHost` in the phone's policy holds what authority needs: the principal and each requester's source addresses. Only the phone's copy decides what gets signed. The options and validity of a certificate are not in either; they are fixed by the host's `kind`.
 
 ## 7. Flows
 
@@ -366,15 +349,15 @@ sequenceDiagram
     P->>B: POST /v1/phones, signed by transport key
     B->>B: Verify signature against key in body
     B->>B: Store phone, save CA public key file, audit
-    B-->>P: 201 registered, no scopes
+    B-->>P: 201 registered
     B-->>Op: Saved path, CA fingerprint, host and manifest instructions
     Op->>Op: Compare fingerprint on phone and terminal
-    Op->>B: rogers-broker phone grant PHONE --scope approvals
-    P->>B: GET /v1/phones/me
-    B-->>P: active, scope approvals
+    Op->>B: Name the CA fingerprint for a host in hosts.json, restart
+    P->>B: GET /v1/approvals
+    B-->>P: Requests for hosts that name this CA
 ```
 
-Pairing lets the phone use the broker API. It installs no SSH trust.
+Pairing lets the phone authenticate to the broker. It delivers no request until the operator names the phone's CA in the manifest, and it installs no SSH trust.
 
 ### 7.2 CA enrollment on hosts
 
@@ -386,14 +369,14 @@ sequenceDiagram
     participant T as Target host
     participant B as Broker
     P-->>Op: Show CA fingerprint
-    P->>W: Export enrollment bundle by share sheet, QR, or broker saved file
-    Op->>W: Recompute fingerprint and compare with phone
+    P->>W: Export CA public key by share sheet, QR, or broker saved file
+    Op->>W: ssh-keygen -lf, compare fingerprint with phone
     W->>T: Stage CA key, principals file, valid KRL
     W->>T: sshd -t and sshd -T -C
     W->>T: Reload sshd, keep recovery session open
     Op->>T: Test login with a phone-signed certificate
     Op->>T: Test wrong host, wrong account, wrong source all fail
-    Op->>B: Edit hosts.json, reload broker
+    Op->>B: Edit hosts.json, restart broker
 ```
 
 Enrollment is an explicit operator change on each host. A key the broker received is never trusted automatically.
@@ -405,20 +388,21 @@ sequenceDiagram
     participant C as Caller: mint or phone
     participant B as Broker auth middleware
     participant DB as State database
-    C->>C: Build http-auth message: audience, key, method, target, ts, nonce, body hash
+    C->>C: Build http-auth message: audience, key, method, target, ts, body hash
     C->>C: Sign with identity or transport key
     C->>B: Request with Authorization Rogers1 header
     B->>B: Parse header strictly
     B->>DB: Look up enrolled, unrevoked key by fingerprint
     B->>B: Check ts within 90 seconds
     B->>B: Rebuild message and verify signature
-    B->>DB: Insert nonce, fail if already present
     alt all checks pass
         B->>B: Attach typed caller identity to context
     else any check fails
         B-->>C: 401 unauthenticated, no detail
     end
 ```
+
+There is no nonce and no replay cache. Every route is read-only or idempotent, so a request replayed inside the 90-second window changes nothing.
 
 ### 7.4 SSH certificate issuance
 
@@ -443,21 +427,20 @@ sequenceDiagram
     M->>B: GET /v1/requests/ID?wait=30
     Op->>P: Open app
     P->>B: GET /v1/approvals then GET /v1/approvals/ID
-    P->>P: Recompute digest, verify intent with policy key
-    P->>P: Resolve principal and options from policy
-    P->>P: Encode draft prefix, decode it, render review
+    P->>P: Verify intent with policy key
+    P->>P: Resolve principal and source addresses from policy, options from the shape
+    P->>P: Render review from the resolved values
     Op->>P: Approve
-    P->>P: Re-encode with validity from now, compare with draft
-    P->>P: Persist attempt record
+    P->>P: Encode prefix with validity from now, decode it, compare with the review
     P->>SE: Sign prefix, biometric authorization
     SE-->>P: DER signature
     P->>P: Convert to mpints, assemble, verify, persist certificate
     P->>B: POST /v1/approvals/ID/result
-    B->>B: Verify certificate against request and manifest
+    B->>B: Verify signature, leaf key, key ID, and CA against request and manifest
     B->>B: Store artifact, state issued, audit event
     B-->>P: 200
     B-->>M: 200 issued with certificate
-    M->>M: Verify against pinned CA, write certificate file
+    M->>M: Check leaf key and validity window, write certificate file
 ```
 
 ### 7.5 Authentication to the host
@@ -494,13 +477,13 @@ sequenceDiagram
     M->>M: mint offline request, audience offline
     M-->>Op: Request file
     Op->>P: Share file to Rogers
-    P->>P: Same validation, policy, draft, review as online
+    P->>P: Same validation, policy, and review as online
     Op->>P: Approve
     P->>SE: Sign prefix, biometric authorization
     P->>P: Verify, persist certificate
     P-->>Op: Certificate file by share sheet
     Op->>M: mint offline complete
-    M->>M: Verify against pinned CA, run ssh
+    M->>M: Check leaf key and validity window, run ssh
 ```
 
 This path needs no broker and no APNs. It is the bootstrap and recovery route.
@@ -517,20 +500,17 @@ sequenceDiagram
     participant S as sshd on vault host
     participant G as Vault gate
     participant O as op CLI
-    M->>G: GET /v1/items
-    G->>O: op item list
-    G-->>M: Item IDs, names, categories only
     M->>B: POST /v1/requests for the vault host with item ID and name, signed intent
     B->>B: Verify intent and permissions, store request and audit
     B-->>M: 201 pending
     P->>B: GET /v1/approvals/ID
-    P->>P: Verify intent and digest, resolve the item-release profile in policy
-    P->>P: Encode draft with forced command: release, item ID, encoded name
+    P->>P: Verify intent, resolve the vault host in policy
     P-->>Op: Item name, item ID, requester, reason, Expires with cert-only note
     Op->>P: Approve
+    P->>P: Encode with forced command: release, item ID, encoded name; compare with the review
     P->>SE: Sign certificate with CA key, biometric authorization
     P->>B: POST /v1/approvals/ID/result with certificate
-    B->>B: Verify certificate against request and manifest, state issued, audit
+    B->>B: Verify signature, leaf key, key ID, and CA; state issued, audit
     B-->>M: 200 issued with certificate
     M->>S: ssh with certificate, no command
     S->>S: Check CA, principal, validity, source, revocation
@@ -546,25 +526,25 @@ sequenceDiagram
 
 The phone talks only to the broker. The broker takes no part in the read and never sees a value. The certificate is an ordinary one from section 7.4; only its forced command is specific to the item.
 
-### 7.8 Phone policy import
+Listing the vault's item names follows the same sequence. The request names no item, the review is titled **List 1Password item names**, the forced command is the gate's `list` command, and the gate answers from `op item list` with IDs, names, and categories only.
+
+### 7.8 Phone policy change
 
 ```mermaid
 sequenceDiagram
     actor Op as Operator
     participant W as Operator workstation
     participant P as Phone app
-    Op->>W: Edit policy file, raise policyVersion
-    W->>W: rogers-broker policy digest FILE
-    W->>P: Share policy file
-    P->>P: Validate schema and references
-    P->>P: Require policyVersion greater than active
-    P-->>Op: Digest and summary of changes
-    Op->>Op: Compare digest with workstation
-    Op->>P: Confirm with biometrics
-    P->>P: Activate and persist policy
+    Op->>W: Edit the policy file
+    W->>W: build.sh validates inputs, bundles the policy, signs the app
+    W-->>Op: Policy digest
+    W->>P: Install the new build
+    P->>P: Validate the bundled policy at launch
+    P-->>Op: Policy digest in Settings
+    Op->>Op: Compare the two digests
 ```
 
-The broker is never a source of phone policy.
+The app has no policy import. The broker is never a source of phone policy, and neither is a file, the share sheet, or a QR code. Reinstalling the app keeps the enclave keys and the history.
 
 ## 8. State machines
 
@@ -576,39 +556,23 @@ stateDiagram-v2
     pending --> issued: valid certificate stored
     pending --> denied: phone denial
     pending --> expired: deadline reached
-    pending --> cancelled: requester cancel
-    issued --> retrieved: response with certificate completed
+    issued --> [*]
     denied --> [*]
     expired --> [*]
-    cancelled --> [*]
-    retrieved --> [*]
 ```
 
-Queue state is not credential validity. A certificate signed just before `expired` or `cancelled` still works until its own expiry.
+Queue state is not credential validity. A certificate signed just before `expired` still works until its own expiry.
 
 ### 8.2 Phone enrollment on the broker
 
 ```mermaid
 stateDiagram-v2
     [*] --> registered: registration accepted in setup window
-    registered --> active: operator grants a scope
     registered --> revoked: operator revokes
-    active --> revoked: operator revokes
     revoked --> [*]
 ```
 
-### 8.3 Audit health
-
-```mermaid
-stateDiagram-v2
-    [*] --> healthy
-    healthy --> degraded: export failing or capacity threshold crossed
-    degraded --> healthy: export recovered
-    degraded --> failing_closed: cannot record, backlog or disk limit reached
-    failing_closed --> degraded: storage recovered
-```
-
-While `failing_closed`, the broker refuses request creation, result upload, and certificate retrieval.
+A registered phone has no separate active state. It receives requests for exactly the hosts whose manifest entry names its CA.
 
 ## 9. Failure behavior
 
@@ -619,10 +583,11 @@ While `failing_closed`, the broker refuses request creation, result upload, and 
 | Broker down | No new online issuance; existing certificates keep working; the offline path remains |
 | Upload response lost | The phone retries with the same stored artifact; the broker accepts it idempotently |
 | Request expires during review | The phone refuses to sign; if it already signed, the broker rejects the upload and the phone reports a signed, undelivered certificate |
+| `mint` interrupted while a request is pending | `mint` deletes its key and sends nothing; the request waits until it is decided or expires, and a certificate approved afterwards is unusable |
 | Vault gate or `op` fails during a release | The requester gets an error category and no value; it may retry with the same certificate until it expires |
 | Item renamed between request and release | The vault gate refuses with `name-mismatch`; a new request with the new name is required |
-| Collector or SIEM down | Audit events accumulate locally until capacity limits |
-| Audit storage unavailable or full | The broker fails closed for privileged work |
+| Audit consumer stopped or absent | Nothing changes for issuance; events wait in the database until `audit stream` is read |
+| Audit event cannot be written | The transaction fails, the state change does not happen, and the caller gets `internal` |
 | Phone lost or biometrics re-enrolled | The phone CA is unusable; the recovery CA provides access while a new CA is enrolled |
 | CA key deleted on phone | Hosts still trust the old public key until the operator removes it |
 
@@ -632,16 +597,16 @@ While `failing_closed`, the broker refuses request creation, result upload, and 
 | --- | --- | --- |
 | Phone public keys and enrollment records | Authenticate phones; verify results | State database and `phone-ca/` files |
 | Requester public keys and permissions | Authenticate and authorize requesters | `requesters.json` |
-| Host manifest | Discovery and result checks | `hosts.json` |
+| Host manifest | Discovery, routing to the phone, and result checks | `hosts.json` |
 | Requests, certificates, decision state | Queue and delivery | State database |
 | APNs provider key | Send wake-ups when push is enabled | Private file from the operator's Apple account |
-| Audit outbox and exported files | Durable audit | State database and audit directory |
+| Audit events | Durable audit, streamed as JSON Lines on request | State database |
 
 It does not store the privileged CA private key, requester private keys, TLS keys, a 1Password credential, or secret values. The 1Password token lives only on the vault host, in a file that only the gate account can read.
 
 Backups of the state directory hold no signing key, but they still need protection against tampering and disclosure.
 
-A certificate is public and useless without its private key, so authenticated HTTPS is enough to deliver it. Encrypting certificates end to end would add metadata privacy only. It would not replace the signature checks in `mint`.
+A certificate is public and useless without its private key, so authenticated HTTPS is enough to deliver it. Encrypting certificates end to end would add metadata privacy only. `mint` does not verify the CA signature: a certificate the phone did not sign for that leaf key fails at `sshd`, which is the verifier that matters.
 
 ## 11. Alternatives considered
 
@@ -677,7 +642,8 @@ Time-sensitive notifications are an optional later experiment, not a delivery gu
 | --- | --- | --- | --- |
 | SSH certificate with a forced command, to a separate vault gate (chosen) | The phone signs an ordinary certificate whose forced command prints one item | No second protocol, key, or state machine; the broker holds no 1Password credential | The vault host becomes the thing to protect |
 | Broker reads the vault after a phone-signed grant | The broker holds the token, verifies a grant, and returns values over its API | One fewer process | The broker can read the vault without the phone; needs an approval key, a grant format, and a redemption state machine |
-| One profile per item in phone policy | Each releasable item is listed in advance with a fixed command | Names come from trusted policy | Every new secret needs a policy change; too inflexible |
-| One generic profile; the requester passes the item at login | The certificate allows any item for its lifetime | Simplest policy | The operator cannot see which item is released, and one approval covers the whole vault |
+| Each item listed in phone policy | Each releasable item is listed in advance with a fixed command | Names come from trusted policy | Every new secret needs a policy change; too inflexible |
+| One generic certificate; the requester passes the item at login | The certificate allows any item for its lifetime | Simplest policy | The operator cannot see which item is released, and one approval covers the whole vault |
+| Item names served over HTTP by the vault gate | Requesters list names without an approval | No phone prompt for a list | An unauthenticated listener on the host that holds the token, plus a TLS proxy and network rules to contain it |
 | Phone looks the item name up at the vault gate | The phone fetches the name before review | The name is verified before approval | A second network peer and a reachability dependency for the phone; the gate-side name check gives the same guarantee at release |
 | Field-level or multi-vault selection | The request names fields or a vault | Finer least privilege | More protocol surface; organizing the vault into single-purpose items achieves the same |

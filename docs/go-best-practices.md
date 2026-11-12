@@ -54,7 +54,7 @@ Parse at the boundary and carry validated types inward.
 - Derive the process context from `signal.NotifyContext` in `main` and pass it down.
 - Bound every outbound call with a deadline: database statements, APNs requests, and `op` runs.
 - Use context values only for request-scoped data set by middleware, namely the authenticated caller, behind typed accessor functions with an unexported key type.
-- Work that must finish after a request ends, such as recording that a response completed, uses `context.WithoutCancel` with its own timeout.
+- Work that must finish after a request ends, such as sending a push for a request that has just committed, uses `context.WithoutCancel` with its own timeout.
 
 ## 7. Concurrency
 
@@ -67,7 +67,7 @@ Parse at the boundary and carry validated types inward.
 
 ## 8. HTTP server
 
-- Use `net/http` with `http.ServeMux` method-and-path patterns (`"POST /v1/requests/{id}/cancel"`) and `r.PathValue`. No web framework.
+- Use `net/http` with `http.ServeMux` method-and-path patterns (`"POST /v1/approvals/{id}/result"`) and `r.PathValue`. No web framework.
 - Construct `http.Server` explicitly with `ReadHeaderTimeout`, `ReadTimeout`, `IdleTimeout`, and `MaxHeaderBytes`. Long-poll handlers extend their own write deadline with `http.ResponseController`; do not disable timeouts server-wide.
 - Wrap every request body in `http.MaxBytesReader` before reading.
 - Compose behavior as middleware in a fixed order: panic recovery, request ID, body limit, authentication, then the handler. Authorization happens in the service the handler calls.
@@ -105,7 +105,7 @@ Parse at the boundary and carry validated types inward.
 - Parse certificates with `ssh.ParsePublicKey`, then apply the stricter checks in `internal/sshcert`. Library acceptance alone is not sufficient (PRO-011).
 - Give types that hold secrets a `LogValue` method that returns a redaction marker and a `String` method that does the same, so that neither `slog` nor `%v` can print them.
 - Keep secret values in `[]byte` for the shortest possible time and overwrite the slice after use. Go cannot guarantee that no copy remains, so treat this as hygiene and keep lifetimes short.
-- Read tokens and keys from files or the service environment at startup. Never accept a secret as a command-line argument, and never write one to a temporary file.
+- Read tokens and keys from private files at startup. Never accept a secret as a command-line argument or from the process environment, and never write one to a temporary file.
 
 ## 12. Subprocesses
 
@@ -122,7 +122,6 @@ The `op` adapter and `mint`'s `ssh` invocation are the only subprocess call site
 
 - Create private files with mode `0600` and directories with `0700`. Set the process umask to `0077` at startup.
 - Write atomically: create a temporary file in the destination directory, write, `Sync`, `Close`, `Rename`, then sync the directory.
-- Append to audit files with `O_APPEND|O_WRONLY|O_CREATE`, and `Sync` before recording export progress (AUD-006).
 - Confine file access that is derived from external input to a directory with `os.Root`, and validate names against an allowlist pattern.
 - Check ownership and mode of security-sensitive files at startup and refuse to run when they are too open (BRK-005).
 
@@ -132,7 +131,7 @@ The `op` adapter and `mint`'s `ssh` invocation are the only subprocess call site
 - Log events, not prose: a constant message and typed attributes (`slog.String("request_id", id.String())`).
 - Never log request or response bodies, `Authorization` headers, tokens, secret values, or subprocess output.
 - Use `Debug` for developer detail, `Info` for lifecycle events, `Warn` for degraded but working states, and `Error` for failures that need attention.
-- Audit events are not logs. They go through `internal/audit` and the outbox, and no log level affects them (AUD-016).
+- Audit events are not logs. They go through `internal/audit` into the `audit_events` table in the same transaction as the state change, and no log level affects them (AUD-016). `audit stream` writes them to standard output with a plain `json.Encoder`; it creates no file (AUD-006).
 
 ## 15. Configuration
 

@@ -7,39 +7,37 @@ This document defines what a Rogers certificate contains, what each field really
 | Field or option | Use in v1 | What it does not do |
 | --- | --- | --- |
 | Principal | One host-qualified name, such as `example:storage-01:agent-ops` | Restricts the destination only because each host admits only its own principal |
-| Validity | 300 seconds from approval by default | Bounds the authentication window, not session length |
+| Validity | 300 seconds from approval for a shell, 60 seconds for a vault gate | Bounds the authentication window, not session length |
 | Key ID | `rogers:<requestId>` | Correlates audit records; grants nothing |
-| Serial | Random nonzero `uint64`, tracked per CA | Identifies a certificate for revocation; does not make it single-use |
-| `source-address` | The exact CIDRs the target sees for the chosen route | Restricts source, not destination; NAT and jump hosts change the observed source |
-| `force-command` | A fixed dispatcher entry point; for an item release, the vault gate command with one item's ID and name | The dispatcher and account permissions decide the real scope |
-| `permit-pty` | Interactive profiles only | An interactive shell greatly widens practical authority |
-| `permit-port-forwarding` | Off unless a profile enables it | Destination limits need server-side policy |
-| `permit-agent-forwarding` | Off; use `ProxyJump` | |
-| `permit-X11-forwarding` | Off | |
-| `permit-user-rc` | Off | |
+| Serial | Random nonzero `uint64` | Identifies a certificate for revocation; does not make it single-use |
+| `source-address` | Always present: the CIDRs the target sees for that requester | Restricts source, not destination; NAT and jump hosts change the observed source |
+| `force-command` | Vault gate certificates only: the gate's release command for one item, or its list command | The gate and the release account's permissions decide the real scope |
+| `permit-pty` | Shell certificates only | An interactive shell is as powerful as its account |
+
+Rogers never emits `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, or `permit-user-rc`, and its codec cannot encode them (PRO-009). A login that needs to pass through another host uses `ProxyJump` with access that Rogers does not issue.
 
 | ID | Requirement |
 | --- | --- |
-| SSH-001 | A v1 certificate has exactly one non-empty host-qualified principal, a validity no longer than its profile allows, the key ID `rogers:<requestId>`, and no critical option or extension that its profile does not enable. The encoder starts from no permissions, as `ssh-keygen -O clear` does, and adds only what the profile lists. |
+| SSH-001 | A v1 certificate has exactly one non-empty host-qualified principal, the validity of its shape, the key ID `rogers:<requestId>`, a `source-address` option, and no other critical option or extension except those its shape defines. The encoder starts from no permissions, as `ssh-keygen -O clear` does. |
 | SSH-005 | Rogers MUST NOT emit custom critical options or extensions such as `target-host`, `reason`, or `max-uses`. Stock `sshd` rejects unknown critical options and ignores unknown extensions, so neither can enforce such semantics. Rogers MUST NOT issue or rely on intermediate CA certificates; the OpenSSH format has no chain mechanism. Authorized-keys options (`restrict`, `permitopen`, `permitlisten`, `expiry-time`) and FIDO flags (`verify-required`, `no-touch-required`) are not certificate permissions and are not used. |
 
-## 2. Profiles
+## 2. Certificate shapes
 
-A profile is a named permission set in phone policy. The phone, not the request and not the broker, decides what a profile grants.
+Rogers issues three certificate shapes. Each is fixed in the app. The shape is chosen by the `kind` of the host in phone policy and by whether the request names an item, never by the request or the broker.
 
-| Profile | The operator approves | Server-side boundary |
-| --- | --- | --- |
-| `restart-known-service` | One exact named operation | `force-command` runs a dispatcher that selects a predefined action and rejects arbitrary shell strings |
-| `maintenance-shell` | Host, account, source, duration, and root equivalence | Interactive shell; the profile acknowledges any broad `sudo` and claims no command restriction |
-| `operator-session` | A longer human workflow | A separate profile with a visible duration; agents never inherit it |
-| `item-release` | One named 1Password item | `force-command` runs the vault gate's release command for that item and nothing else; see [05](05-secret-release.md) |
-| `diagnostics` | Nothing; issued automatically by a separate read-only CA | Deferred; see section 8 |
+| Shape | Host `kind` | Request | Options | Validity | Server-side boundary |
+| --- | --- | --- | --- | --- | --- |
+| Shell | `ssh` | Names no item | `source-address`, `permit-pty` | 300 seconds | The account's own permissions. Rogers claims no command restriction |
+| Item release | `vault` | Names an item | `source-address`, `force-command` for that item | 60 seconds | The vault gate releases that item and nothing else; see [05](05-secret-release.md) |
+| Item list | `vault` | Names no item | `source-address`, `force-command` for the list | 60 seconds | The vault gate prints item names and no value |
+
+There are no profiles: phone policy cannot define a new shape, add an option, or change a validity. A certificate limited to one named command on an ordinary host is out of scope for v1.
 
 | ID | Requirement |
 | --- | --- |
-| SSH-002 | Phone policy defines each profile's forced command, extensions, default and maximum validity, whether a source address is required, whether it is root-equivalent, and whether it is an item-release profile. A profile that permits a PTY without a forced command MUST be marked `rootEquivalent` when its account has unrestricted `sudo`. Agent requesters MUST NOT be listed for `operator-session` access entries. |
-| SSH-003 | Source restrictions come from the route the requester names. Phone policy maps each (host, route) pair to the CIDRs that host's `sshd` observes for that route. Direct overlay, LAN, IPv6, and `ProxyJump` paths are separate routes. If a profile requires a source address and the route is missing or unknown, the phone rejects the request. It never widens to all sources. |
-| SSH-004 | A forced command names a dispatcher entry point and a fixed action ID. It MUST NOT interpolate the reason, the request, or any requester-supplied text, with one exception: an item-release profile appends the requested item ID and the encoded item name in the form of PRO-044. Both appended words are restricted to letters, digits, `_`, and `-`, and the phone validates them before use. The dispatcher receives original arguments as data, validates structured arguments before acting, and never passes them to a shell. |
+| SSH-002 | The app builds each certificate from one of the three shapes above and from nothing else. Phone policy supplies only the principal and the source addresses. The review help text for a shell certificate states that it grants whatever the account can do, including any `sudo` the account has. |
+| SSH-003 | Every certificate carries `source-address`. Phone policy maps each (host, account, requester) to the CIDRs that host's `sshd` observes for that requester, across every network path the requester uses. A policy entry with no source address is invalid (PRO-040), and the phone never issues a certificate that any source can use. The requester does not choose among source sets. |
+| SSH-004 | Only vault gate certificates carry a forced command. It names the gate executable from phone policy and a fixed action word. It MUST NOT interpolate the reason or any other requester-supplied text, with one exception: a release appends the requested item ID and the encoded item name in the form of PRO-044. Both appended words are restricted to letters, digits, `_`, and `-`, and the phone validates them before use. The gate receives them as data, validates them before acting, and never passes them to a shell. |
 
 ## 3. Limits to state plainly
 
@@ -50,7 +48,7 @@ These limits follow from how OpenSSH works. They are properties of the design, n
 | SSH-006 | Operator documentation and the phone's review screen help text MUST state each of the following. Certificate expiry does not end existing sessions or running jobs; a hard deadline needs a server-side supervisor, and SSH inactivity timeouts do not limit total duration. A valid certificate can authenticate repeatedly until it expires; deleting the key in `mint` is hygiene, not a guarantee. Approval covers a certificate, not a command or a single login. The reason shown is the requester's claim, not verified intent. Truly single-use access needs online atomic redemption on the server and is not provided. |
 | SSH-015 | Approval-scoped invocations disable connection multiplexing (MNT-006) so that an earlier master connection cannot carry a new session without new authentication. Documentation states that this does not stop a malicious client from keeping its own connection open. |
 
-An `AuthorizedPrincipalsCommand` lookup alone does not give single use: one authentication may run several checks, and racing connections can consume or reuse state. Binding a larger operation manifest by digest in the dispatcher is possible later, but needs its own retrieval and replay protocol.
+An `AuthorizedPrincipalsCommand` lookup alone does not give single use: one authentication may run several checks, and racing connections can consume or reuse state.
 
 These limits are consequences of the access model. They are not penetration-test findings; the scope tests in the [test specification](../testing/test-spec.md) are what confirm them.
 
@@ -75,18 +73,20 @@ example:storage-01:agent-ops
 | ID | Requirement |
 | --- | --- |
 | SSH-007 | Every file that `sshd_config` references MUST exist before the directive is enabled. Trust and policy files are owned by root and not writable by any login user. `RevokedKeys` points to a valid KRL generated by `ssh-keygen -k`, never to an empty file. |
-| SSH-008 | Each host admits only principals qualified with its own host ID. A generic principal such as `agent-ops` MUST NOT be accepted on more than one host, because approval promises one destination. The manifest principal, the phone policy principal, and the host's principals file MUST agree for each access entry. |
+| SSH-008 | Each host admits only principals qualified with its own host ID. A generic principal such as `agent-ops` MUST NOT be accepted on more than one host, because approval promises one destination. The phone policy principal and the host's principals file MUST agree for each access entry. The broker holds no principal. |
 
 ## 5. Enrollment
 
 Pairing a phone with a broker and enrolling its CA on hosts are separate trust changes. A public key is safe to transport, but substituting a different key transfers trust to whoever holds its private half.
 
+The CA public key travels as one line of OpenSSH public-key text. There is no Rogers bundle format: a fingerprint stored beside a key proves nothing, because whoever replaces the key replaces the fingerprint too. The check is always `ssh-keygen -lf` on the file being installed, compared with the phone's screen.
+
 | Transport | Use | Verification |
 | --- | --- | --- |
-| Share sheet or AirDrop of the enrollment bundle | First deployment | Compare the fingerprint on the phone with the imported key |
-| QR code shown by the phone, scanned at a workstation | No shared storage | The same comparison, then an explicit import |
-| Upload to the broker, then read from the saved path | Repeatable export | The broker is transport only; compare with the phone |
-| Configuration change generated from the bundle | Auditable fleet rollout | Review the fingerprint and the exact hosts and accounts affected |
+| Share sheet or AirDrop of the public key file | First deployment | Compare `ssh-keygen -lf` output with the fingerprint on the phone |
+| QR code shown by the phone, scanned at a workstation | No shared storage | The same comparison, then an explicit install |
+| The file the broker saved at registration | Repeatable export | The broker is transport only; compare with the phone |
+| Configuration change generated from the public key | Auditable fleet rollout | Review the fingerprint and the exact hosts and accounts affected |
 
 The phone does not edit servers over SSH in v1. That would put deployment credentials and platform logic on the phone.
 
@@ -97,7 +97,7 @@ The phone does not edit servers over SSH in v1. That would put deployment creden
 
 On NixOS, express the same settings through the system configuration. On macOS, verify the include paths. On Windows, verify the administrators override. Linux paths do not apply everywhere, and v1 validates Linux only.
 
-Adding a host to the broker manifest installs no trust, and removing an entry neither revokes certificates nor removes trust from that host. Enrollment bundles and public certificates may be kept under version control, but avoid publishing reasons or inventory that need not be public.
+Adding a host to the broker manifest installs no trust, and removing an entry neither revokes certificates nor removes trust from that host. Public keys and certificates may be kept under version control, but avoid publishing reasons or inventory that need not be public.
 
 A signed certificate goes to `mint`, not into host files. Issuing a leaf needs no reload. Hosts change only for CA rotation, principal policy, or revocation distribution.
 
@@ -125,15 +125,15 @@ ssh-keygen -k -u -f /etc/ssh/rogers/revoked.krl -s /etc/ssh/rogers/privileged-ca
 ssh-keygen -Q -f /etc/ssh/rogers/revoked.krl id_ed25519-cert.pub
 ```
 
+Print the fingerprint of a CA public key before installing it:
+
+```sh
+ssh-keygen -lf rogers-ca.pub
+```
+
 Check the effective configuration for one user and source:
 
 ```sh
 sshd -t
 sshd -T -C user=agent-ops,host=storage-01,addr=100.64.0.10 | grep -Ei 'trustedusercakeys|authorizedprincipalsfile|revokedkeys'
 ```
-
-## 8. Deferred: automatic diagnostics issuer
-
-| ID | Requirement |
-| --- | --- |
-| SSH-016 | The `diagnostics` profile is not part of v1. If built later, it uses a separate read-only CA key held by the broker, trusted only by a dedicated read-only account with a fixed dispatcher and no `sudo` beyond narrowly reviewed reads. That CA MUST NOT be trusted by any account the phone CA serves, and its certificates MUST NOT pass through the phone approval queue or be presented as phone-approved. Until then, the broker contains no CA signing code (BRK-018). |
