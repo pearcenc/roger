@@ -108,7 +108,7 @@ internal staging domains. The Swift host should enforce the same allowlist in
 - `scripts/fetch-op-core.sh` fetches `core.wasm` from the Go module at v0.4.1 and
   checks its SHA-256. `build.sh` runs it, and `bundle.py` copies the core in as
   `OnePasswordCore.wasm`. The binary is not committed.
-- Settings → **1Password spike** (`Sources/Rogers/OnePasswordSpike.swift`): paste
+- Settings → **1Password spike** (`Sources/Roger/OnePasswordSpike.swift`): paste
   a token, which is encrypted to a Face ID Secure Enclave key (ECIES), then resolve
   an `op://` reference. A trace without secrets goes to `Documents/op-trace.log`.
 - `swift test --filter OnePasswordCoreTests` covers the kernel, the host
@@ -118,7 +118,7 @@ Gotchas found on the device:
 
 - The core accepts only `darwin`, `linux` or `windows` as `os`. Sending `ios` fails
   at device registration: "The OS name is invalid: ios".
-- Build in release mode (`ROGERS_CONFIGURATION=release ./build.sh --install`).
+- Build in release mode (`ROGER_CONFIGURATION=release ./build.sh --install`).
   With a debug WasmKit, sign-in had not finished after 6 minutes.
 
 ## Run it
@@ -132,10 +132,10 @@ network access on the first build.
    `build.env.example`) or pass them inline:
 
    ```sh
-   ROGERS_CONFIGURATION=release \
-   ROGERS_BUNDLE_ID=com.jjp.rogers.op-spike ROGERS_DISPLAY_NAME="Roger 1P" \
-   ROGERS_TEAM_ID=… ROGERS_SIGNING_IDENTITY="Apple Development: …" \
-   ROGERS_PROFILE=/path/to/wildcard.mobileprovision ROGERS_DEVICE_ID=… \
+   ROGER_CONFIGURATION=release \
+   ROGER_BUNDLE_ID=com.jjp.roger.op-spike ROGER_DISPLAY_NAME="Roger 1P" \
+   ROGER_TEAM_ID=… ROGER_SIGNING_IDENTITY="Apple Development: …" \
+   ROGER_PROFILE=/path/to/wildcard.mobileprovision ROGER_DEVICE_ID=… \
    ./build.sh --install
    ```
 
@@ -157,8 +157,8 @@ network access on the first build.
 4. **Read the trace** if a resolve fails or hangs. It is written live:
 
    ```sh
-   xcrun devicectl device copy from --device "$ROGERS_DEVICE_ID" \
-     --domain-type appDataContainer --domain-identifier com.jjp.rogers.op-spike \
+   xcrun devicectl device copy from --device "$ROGER_DEVICE_ID" \
+     --domain-type appDataContainer --domain-identifier com.jjp.roger.op-spike \
      --source Documents/op-trace.log --destination op-trace.log
    ```
 
@@ -171,7 +171,7 @@ is skipped until `scripts/fetch-op-core.sh` has run.
 
 ## Result on the iPhone 16e (2026-11-13)
 
-The release build was installed as a separate app (`com.jjp.rogers.op-spike`,
+The release build was installed as a separate app (`com.jjp.roger.op-spike`,
 "Roger 1P", wildcard development profile, no push). It resolved
 `op://infra/odds-api-key/credential` with a service account scoped to the `infra`
 vault (read only, 7-day expiry). Times from the trace, measured from the tap after

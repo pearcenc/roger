@@ -1,8 +1,8 @@
 Port 22
 HostKey /etc/ssh/ssh_host_ed25519_key
 PidFile /run/sshd.pid
-TrustedUserCAKeys /etc/rogers/ca.pub
-AuthorizedPrincipalsFile /etc/rogers/principals
+TrustedUserCAKeys /etc/roger/ca.pub
+AuthorizedPrincipalsFile /etc/roger/principals
 AuthorizedKeysFile none
 AllowUsers spike
 PasswordAuthentication no

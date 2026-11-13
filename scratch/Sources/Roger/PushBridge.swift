@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 import LocalAuthentication
-import RogersCore
+import RogerCore
 
 struct PushConnection: Decodable {
     let baseURL: URL
@@ -48,7 +48,7 @@ struct PushConnection: Decodable {
             throw SpikeError(message: "Unsupported request type.")
         }
         if request.isSecretSimulation {
-            guard request.itemName == "Demo API credential", request.vaultName == "Rogers Demo" else {
+            guard request.itemName == "Demo API credential", request.vaultName == "Roger Demo" else {
                 throw SpikeError(message: "Unsupported simulated vault item.")
             }
         }

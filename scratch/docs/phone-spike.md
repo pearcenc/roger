@@ -9,7 +9,7 @@ and sharing the certificate. No private key is exported. CryptoKit parses the
 Security framework's DER signature and provides r||s for SSH encoding.
 
 The APNs reference is `../approvaldemo` (its README records the successful
-November 11 physical-device round trip). Rogers uses that project's SwiftPM
+November 11 physical-device round trip). Roger uses that project's SwiftPM
 cross-compile/bundle/sign approach. The optional push issuance path below adds a small network helper.
 Apple's [Secure Enclave documentation](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave)
 describes the key generation and access-control APIs used here.
@@ -55,7 +55,7 @@ install trust on the Mac or any real host.
 
 Your phone steps:
 
-1. Unlock the iPhone and open **Rogers PoC**.
+1. Unlock the iPhone and open **Roger PoC**.
 2. Tap **Create test CA** if no CA exists, then **Load prepared Docker test**.
 3. Review the populated values, tap **Approve with Face ID**, and authenticate.
    Keep the phone unlocked until the Mac has collected the result.
@@ -76,7 +76,7 @@ To repeat collection or stop the disposable containers:
 ./scripts/e2e.sh down
 ```
 
-`prepare` replaces only containers and the network carrying the Rogers E2E label.
+`prepare` replaces only containers and the network carrying the Roger E2E label.
 It changes the run ID, so load the prepared test again on the phone after preparing
 a new run. If the signed certificate has expired, approve a fresh certificate.
 
@@ -84,7 +84,7 @@ a new run. If the signed certificate has expired, approve a fresh certificate.
 
 On November 12, 2026, the iOS target compiled, was signed and verified using an
 existing wildcard development profile, and installed on the paired iPhone 16e
-as `com.jjp.rogers.spike`. Automatic launch was refused because the phone was
+as `com.jjp.roger.spike`. Automatic launch was refused because the phone was
 locked; opening the app and biometric authorization require the user. Unit tests cover basic wire encoding,
 signature coverage/tampering, and public-key input rejection. The Docker software-CA run passed actual SSH authentication and all five checks
 on November 12, 2026; `e2e/docker/software-evidence.json` records the results.
@@ -108,15 +108,15 @@ system error is displayed and the app never silently replaces its CA.
 
 ## Push → Face ID → certificate → SSH
 
-Rogers now has its own push-enabled App ID and development profile. This preserves
+Roger now has its own push-enabled App ID and development profile. This preserves
 its existing CA key; ApprovalDemo is no longer involved in certificate approvals.
 The private HTTPS helper queues a request, sends a generic APNs alert, accepts the
 phone's signed certificate, and runs the Docker authentication checks automatically.
 No paired-device file copying is used on this path.
 
-On the phone, open **Rogers PoC** with Tailscale connected and tap **Enable
+On the phone, open **Roger PoC** with Tailscale connected and tap **Enable
 notifications** once. Allow alerts and lock the phone. The armed request is sent
-20 seconds after APNs registration reaches the helper. Tap the **Rogers** alert,
+20 seconds after APNs registration reaches the helper. Tap the **Roger** alert,
 review the request, and tap **Approve with Face ID**. The certificate is saved
 before upload. Delivery retries reuse that stored certificate. Deny issues no
 certificate. Expired requests cannot be approved. The leaf private key stays in
@@ -129,8 +129,8 @@ Mac setup and repeat commands:
 # generating the bundled push configuration (it pins the requester's source IP).
 ./scripts/push.sh configure --base-url https://YOUR_TAILSCALE_HOST:8444
 CLANG_MODULE_CACHE_PATH="$PWD/build/clang-cache" swiftc scripts/apns-sign.swift -o build/push/apns-sign
-# Set ROGERS_PROFILE to an explicit push-enabled development profile and set
-# ROGERS_APNS_ENVIRONMENT, ROGERS_APNS_KEY_ID and ROGERS_APNS_KEY_FILE in build.env.
+# Set ROGER_PROFILE to an explicit push-enabled development profile and set
+# ROGER_APNS_ENVIRONMENT, ROGER_APNS_KEY_ID and ROGER_APNS_KEY_FILE in build.env.
 ./build.sh --install
 tailscale serve --bg --https=8444 http://127.0.0.1:8766
 ./scripts/push.sh serve
@@ -152,7 +152,7 @@ Evidence is saved to `e2e/push/<request-id>-evidence.json` and
 `e2e/docker/push-phone-evidence.json`. Four Python tests cover HTTP authentication,
 body limits, registration, expiry, CA enrollment, UUID casing, denial and conflicting
 or repeated results. Swift tests and iOS compilation pass. The physical push issuance run passed at 17:54:56 UTC on November 12, 2026:
-APNs accepted request `2fe8ed5c-b69c-4c62-ab36-87e211a62ce5`, Rogers returned a
+APNs accepted request `2fe8ed5c-b69c-4c62-ab36-87e211a62ce5`, Roger returned a
 certificate signed by the previously enrolled phone CA, and all five Docker SSH
 checks passed. Evidence: `e2e/push/2fe8ed5c-b69c-4c62-ab36-87e211a62ce5-evidence.json`.
 The CA fingerprint stayed the same across the push-enabled app update.
@@ -193,7 +193,7 @@ updated device build is signed, installed, and launched on the paired phone.
 
 `./scripts/push.sh request --kind simulated-secret --delay 10` sends a clearly
 labeled **Release 1Password secret** review for **Demo API credential** in
-**Rogers Demo**. Approval uses Face ID and records a simulation-only decision.
+**Roger Demo**. Approval uses Face ID and records a simulation-only decision.
 It never signs an SSH certificate, contacts 1Password, or releases a secret.
 The helper refuses certificate results for simulated requests; its sixth
 regression test covers this boundary. SSH requests continue to issue certificates.

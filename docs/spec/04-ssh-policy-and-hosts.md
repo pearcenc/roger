@@ -1,6 +1,6 @@
 # 04 SSH policy and hosts
 
-This document defines what a Rogers certificate contains, what each field really enforces, and how an operator enrolls the phone CA on SSH hosts. The server enforces access; the certificate only carries claims that stock `sshd` knows how to check. Formats are in [01 Protocol](01-protocol.md).
+This document defines what a Roger certificate contains, what each field really enforces, and how an operator enrolls the phone CA on SSH hosts. The server enforces access; the certificate only carries claims that stock `sshd` knows how to check. Formats are in [01 Protocol](01-protocol.md).
 
 ## 1. Certificate contents
 
@@ -8,25 +8,25 @@ This document defines what a Rogers certificate contains, what each field really
 | --- | --- | --- |
 | Principal | One host-qualified name, derived as the host's `principalPrefix`, a colon, and the requested account, such as `example:storage-01:agent-ops` | It is not a login user name. It restricts the destination and the account only because each host admits only its own principal for each account |
 | Validity | 300 seconds from approval | Bounds the authentication window, not session length |
-| Key ID | `rogers:<requestId>` | Correlates audit records; grants nothing |
+| Key ID | `roger:<requestId>` | Correlates audit records; grants nothing |
 | Serial | Random nonzero `uint64` | Identifies a certificate for revocation; does not make it single-use |
 | `source-address` | Always present: the CIDRs the requester asked for and the operator reviewed | Restricts source, not destination; NAT and jump hosts change the observed source; `0.0.0.0/0` restricts nothing |
 | `permit-pty` | Always present | An interactive shell is as powerful as its account |
 
-Rogers never emits `force-command`, `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, or `permit-user-rc`, and its codec cannot encode them (PRO-009). For a login that needs to pass through another host, an operator can use `mint cert` and invoke `ssh` with `ProxyJump` and independently supplied jump-host access. v1 `mint ssh` does not inherit SSH proxy configuration (MNT-006).
+Roger never emits `force-command`, `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, or `permit-user-rc`, and its codec cannot encode them (PRO-009). For a login that needs to pass through another host, an operator can use `mint cert` and invoke `ssh` with `ProxyJump` and independently supplied jump-host access. v1 `mint ssh` does not inherit SSH proxy configuration (MNT-006).
 
 | ID | Requirement |
 | --- | --- |
-| SSH-001 | A v1 certificate has exactly one non-empty host-qualified principal, the validity of its shape, the key ID `rogers:<requestId>`, a `source-address` option, the `permit-pty` extension, and no other critical option or extension. The encoder starts from no permissions, as `ssh-keygen -O clear` does. |
-| SSH-005 | Rogers MUST NOT emit custom critical options or extensions such as `target-host`, `reason`, or `max-uses`. Stock `sshd` rejects unknown critical options and ignores unknown extensions, so neither can enforce such semantics. Rogers MUST NOT issue or rely on intermediate CA certificates; the OpenSSH format has no chain mechanism. Authorized-keys options (`restrict`, `permitopen`, `permitlisten`, `expiry-time`) and FIDO flags (`verify-required`, `no-touch-required`) are not certificate permissions and are not used. |
+| SSH-001 | A v1 certificate has exactly one non-empty host-qualified principal, the validity of its shape, the key ID `roger:<requestId>`, a `source-address` option, the `permit-pty` extension, and no other critical option or extension. The encoder starts from no permissions, as `ssh-keygen -O clear` does. |
+| SSH-005 | Roger MUST NOT emit custom critical options or extensions such as `target-host`, `reason`, or `max-uses`. Stock `sshd` rejects unknown critical options and ignores unknown extensions, so neither can enforce such semantics. Roger MUST NOT issue or rely on intermediate CA certificates; the OpenSSH format has no chain mechanism. Authorized-keys options (`restrict`, `permitopen`, `permitlisten`, `expiry-time`) and FIDO flags (`verify-required`, `no-touch-required`) are not certificate permissions and are not used. |
 
 ## 2. Certificate shape
 
-Rogers issues one certificate shape. It is fixed in the app, and neither the request nor the broker can change it.
+Roger issues one certificate shape. It is fixed in the app, and neither the request nor the broker can change it.
 
 | Shape | Host `kind` | Options | Validity | Server-side boundary |
 | --- | --- | --- | --- | --- |
-| Shell | `ssh` | `source-address`, `permit-pty` | 300 seconds | The account's own permissions. Rogers claims no command restriction |
+| Shell | `ssh` | `source-address`, `permit-pty` | 300 seconds | The account's own permissions. Roger claims no command restriction |
 
 There are no profiles: phone policy cannot define a new shape, add an option, or change the validity. A certificate limited to one named command on an ordinary host is out of scope for v1. Secret release issues no certificate at all ([05](05-secret-release.md)): an entry of kind `vault` in phone policy never leads to a signature by the CA key.
 
@@ -52,7 +52,7 @@ These limits are consequences of the access model. They are not penetration-test
 
 Four further limitations are accepted for v1; this design does not add enforcement for them:
 
-- **Persistent access after shell approval.** An approved shell can establish access that outlives its certificate, wherever the account's permissions allow: writing `authorized_keys`, creating jobs or background services, or retaining application credentials. An account with root-equivalent access can change SSH trust itself. Rogers does not disable alternate login methods or prevent persistence. Approval grants the account's authority; it does not contain an untrusted agent for five minutes.
+- **Persistent access after shell approval.** An approved shell can establish access that outlives its certificate, wherever the account's permissions allow: writing `authorized_keys`, creating jobs or background services, or retaining application credentials. An account with root-equivalent access can change SSH trust itself. Roger does not disable alternate login methods or prevent persistence. Approval grants the account's authority; it does not contain an untrusted agent for five minutes.
 - **Principal prefixes and host files.** Principal prefixes are operator-supplied strings. The phone derives each principal from the prefix and the account, and rejects a policy in which two hosts share a prefix, but it cannot see a host's principals files. A host that admits another host's principal, or lists a principal under the wrong account, makes a certificate valid beyond the destination shown at approval. The operator is responsible for the prefixes and for the deployed principals files under SSH-008; syntactically valid policy does not prove that isolation.
 - **Requester-chosen source addresses.** The requester names the CIDRs its certificate is limited to. The operator sees every one before approving, and an optional guardrail can bound them, but nothing else does: phone policy does not pin a requester to an address. A broad range approved by mistake is usable from anywhere inside it until the certificate expires.
 - **Unauthenticated sealed results and denials.** A sealed result proves that it was sealed for one request's key and item (PRO-050), not that the phone sealed it. A compromised broker can answer a secret request with a result of its own making, and the requester will open it and use fabricated values. It cannot read or return the real item: the token never leaves the phone, and a real result is ciphertext to the broker. Denial decisions are not signed either: a compromised broker can return any denial code and any note, and an agent that changes course because of the note (PRO-048) follows text the broker wrote. Authenticating the phone to requesters would mean enrolling a phone key on each of them, which v1 does not define (D35).
@@ -63,12 +63,12 @@ Four further limitations are accepted for v1; this design does not add enforceme
 A Linux test host trusts the phone CA with three `sshd_config` directives:
 
 ```text
-TrustedUserCAKeys /etc/ssh/rogers/privileged-ca.pub
-AuthorizedPrincipalsFile /etc/ssh/rogers/principals/%u
-RevokedKeys /etc/ssh/rogers/revoked.krl
+TrustedUserCAKeys /etc/ssh/roger/privileged-ca.pub
+AuthorizedPrincipalsFile /etc/ssh/roger/principals/%u
+RevokedKeys /etc/ssh/roger/revoked.krl
 ```
 
-For the account `agent-ops` on `storage-01`, the file `/etc/ssh/rogers/principals/agent-ops` contains exactly:
+For the account `agent-ops` on `storage-01`, the file `/etc/ssh/roger/principals/agent-ops` contains exactly:
 
 ```text
 example:storage-01:agent-ops
@@ -87,7 +87,7 @@ The host decides which accounts can be reached. Where phone policy sets no `allo
 
 Pairing a phone with a broker and enrolling its CA on hosts are separate trust changes. A public key is safe to transport, but substituting a different key transfers trust to whoever holds its private half.
 
-The CA public key travels as one line of OpenSSH public-key text. There is no Rogers bundle format: a fingerprint stored beside a key proves nothing, because whoever replaces the key replaces the fingerprint too. The check is always `ssh-keygen -lf` on the file being installed, compared with the phone's screen.
+The CA public key travels as one line of OpenSSH public-key text. There is no Roger bundle format: a fingerprint stored beside a key proves nothing, because whoever replaces the key replaces the fingerprint too. The check is always `ssh-keygen -lf` on the file being installed, compared with the phone's screen.
 
 | Transport | Use | Verification |
 | --- | --- | --- |
@@ -115,10 +115,10 @@ A signed certificate goes to `mint`, not into host files. Issuing a leaf needs n
 | --- | --- |
 | SSH-011 | CA rotation enrolls the new CA alongside the old, demonstrates issuance from the new phone and access through the backup path, then removes the old trust and distributes revocation. Deployment status is tracked per host. Deleting a CA key on the phone does not remove trust from any host, and an offline host keeps its old policy until it is updated. |
 | SSH-012 | Revocation is distributed as an OpenSSH KRL. A leaf is revoked by CA public key and serial; a CA is revoked by removing it from `TrustedUserCAKeys` and adding its key to the KRL. The phone's history and the broker's audit record supply the CA fingerprint and serial needed to revoke a certificate that escaped after a rejected upload. |
-| SSH-013 | Before any host depends on the phone CA, the operator establishes and tests an independent administrative recovery path. A separately protected SSH key, for example held in Secretive on an operator workstation, or independent console access is sufficient; a second CA is optional. Recovery credentials MUST NOT depend on Rogers approval or be accessible to agents. The drill uses the actual recovery path with the phone unavailable. Loss of the phone, biometric re-enrollment, or app removal MUST NOT strand administration. |
-| SSH-014 | Host certificates are a separate direction of trust with a separate host CA. The phone's user CA MUST NOT be installed as a host CA, and nothing in Rogers treats it as verifying host identity. |
+| SSH-013 | Before any host depends on the phone CA, the operator establishes and tests an independent administrative recovery path. A separately protected SSH key, for example held in Secretive on an operator workstation, or independent console access is sufficient; a second CA is optional. Recovery credentials MUST NOT depend on Roger approval or be accessible to agents. The drill uses the actual recovery path with the phone unavailable. Loss of the phone, biometric re-enrollment, or app removal MUST NOT strand administration. |
+| SSH-014 | Host certificates are a separate direction of trust with a separate host CA. The phone's user CA MUST NOT be installed as a host CA, and nothing in Roger treats it as verifying host identity. |
 
-Rogers does not verify host identity itself. `mint` runs the requester machine's `ssh`, which checks the target's host key against `mint`'s own known-hosts file, where each key is recorded under its Rogers host ID (MNT-006). The address `mint` connects to comes from the broker's manifest, but the key is looked up by the host ID the operator approved. A broker that redirects a connection to any other host, including one whose key is recorded under another host ID, therefore causes a host-key failure before authentication. What a broker can still do is supply an address that does not answer, which denies service and reveals nothing. Two host IDs served by one machine share its host key, so a redirect between them is not detected; it reaches the same machine.
+Roger does not verify host identity itself. `mint` runs the requester machine's `ssh`, which checks the target's host key against `mint`'s own known-hosts file, where each key is recorded under its Roger host ID (MNT-006). The address `mint` connects to comes from the broker's manifest, but the key is looked up by the host ID the operator approved. A broker that redirects a connection to any other host, including one whose key is recorded under another host ID, therefore causes a host-key failure before authentication. What a broker can still do is supply an address that does not answer, which denies service and reveals nothing. Two host IDs served by one machine share its host key, so a redirect between them is not detected; it reaches the same machine.
 
 For stronger isolation an operator MAY use a distinct phone CA per trust domain, at the cost of more enrollment and recovery work.
 
@@ -127,16 +127,16 @@ For stronger isolation an operator MAY use a distinct phone CA per trust domain,
 Create an empty KRL, then revoke one certificate by serial:
 
 ```sh
-ssh-keygen -k -f /etc/ssh/rogers/revoked.krl
+ssh-keygen -k -f /etc/ssh/roger/revoked.krl
 printf 'serial: 8839127364519023847\n' > spec.txt
-ssh-keygen -k -u -f /etc/ssh/rogers/revoked.krl -s /etc/ssh/rogers/privileged-ca.pub spec.txt
-ssh-keygen -Q -f /etc/ssh/rogers/revoked.krl id_ed25519-cert.pub
+ssh-keygen -k -u -f /etc/ssh/roger/revoked.krl -s /etc/ssh/roger/privileged-ca.pub spec.txt
+ssh-keygen -Q -f /etc/ssh/roger/revoked.krl id_ed25519-cert.pub
 ```
 
 Print the fingerprint of a CA public key before installing it:
 
 ```sh
-ssh-keygen -lf rogers-ca.pub
+ssh-keygen -lf roger-ca.pub
 ```
 
 Check the effective configuration for one user and source:

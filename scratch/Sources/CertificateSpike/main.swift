@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import RogersCore
+import RogerCore
 
 // Usage: certificate-spike leaf.pub principal source-cidr output-directory
 // The software CA is deliberately ephemeral and is never persisted.

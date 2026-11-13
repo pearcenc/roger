@@ -1,21 +1,21 @@
 # 02 iOS app
 
-The app is the certificate authority and the approval surface. The operator sees it as **Roger**; its targets, bundle identifier, and keychain tags keep the name Rogers (IOS-037). It holds the signing keys in the Secure Enclave, validates each request against its own policy, constructs the certificate, shows the operator exactly what will be signed, and signs after a biometric authorization. Where secret release is configured it is also the one component that reads 1Password: it keeps the service-account token under a Secure Enclave key, and after an approval it reads the item itself and seals it to the requester ([05 Secret release](05-secret-release.md)). Its main screen is the queue of pending requests. Formats are defined in [01 Protocol](01-protocol.md).
+The app is the certificate authority and the approval surface. The operator sees it as **Roger**; its targets, bundle identifier, and keychain tags keep the name Roger (IOS-037). It holds the signing keys in the Secure Enclave, validates each request against its own policy, constructs the certificate, shows the operator exactly what will be signed, and signs after a biometric authorization. Where secret release is configured it is also the one component that reads 1Password: it keeps the service-account token under a Secure Enclave key, and after an approval it reads the item itself and seals it to the requester ([05 Secret release](05-secret-release.md)). Its main screen is the queue of pending requests. Formats are defined in [01 Protocol](01-protocol.md).
 
 ## 1. Package and build
 
 ```text
 Package.swift
-Sources/RogersCore/        wire codec, certificate encoder and decoder, policy, request validation,
+Sources/RogerCore/        wire codec, certificate encoder and decoder, policy, request validation,
                            canonical messages, release projections and sealing, approval state machine,
                            history model
 Sources/OnePasswordCore/   host for 1Password's SDK core: WebAssembly imports, HTTP allowlist, core calls
-Sources/Rogers/            SwiftUI views, Secure Enclave signers, token store, networking, notifications,
+Sources/Roger/            SwiftUI views, Secure Enclave signers, token store, networking, notifications,
                            storage
-Tests/RogersCoreTests/     Swift Testing suites; run on macOS
+Tests/RogerCoreTests/     Swift Testing suites; run on macOS
 Tests/OnePasswordCoreTests/  Swift Testing suites for the core host; run on macOS
 Resources/Info.plist
-Resources/Rogers.entitlements.in  entitlements template; team ID and bundle ID are placeholders (IOS-051)
+Resources/Roger.entitlements.in  entitlements template; team ID and bundle ID are placeholders (IOS-051)
 Resources/Logo.svg         editable source of the app icon and the in-app logo
 Resources/policy.json      bundled phone policy, supplied by the operator at build time
 build.sh                   build, bundle, sign, install
@@ -27,10 +27,10 @@ fixtures/                  public test vectors; never a real CA private key
 
 | ID | Requirement |
 | --- | --- |
-| IOS-001 | The app is a SwiftPM package with two library targets, `RogersCore` and `OnePasswordCore`, and an executable target `Rogers`. There is no Xcode project and no use of `xcodebuild`. `RogersCore` imports only Foundation and CryptoKit. It uses CryptoKit only for SHA-256, signature verification, and sealing to a request's recipient key (PRO-050), holds no long-lived key, and performs no private-key signing, UI, networking, or keychain access. `OnePasswordCore` imports Foundation and WasmKit, the package's one third-party dependency, pinned to an exact version. It performs no UI and no keychain access, and its only networking is the core's HTTP import (SEC-023). `RogersCore` does not import `OnePasswordCore`. Signing and vault reads each reach `RogersCore` through an injected protocol (section 3), so that all core tests run on macOS with a software signer and a fake vault reader. |
-| IOS-002 | `build.sh` is self-contained and contains no author-specific value: no team ID, bundle identifier, signing identity, device, or profile. It reads each per-developer input from the environment and then from the git-ignored `signing/local.config`, in that order, so an environment variable overrides the file: `TEAM_ID`, `BUNDLE_ID`, `DEV_IDENTITY`, `PROVISIONING_PROFILE`, `DEVICE_ID`, `APNS_ENVIRONMENT`, and `POLICY_FILE`. It takes no 1Password token. It cross-compiles for `arm64` iOS with the installed SDK, assembles `Rogers.app` with `Info.plist`, the display name and icons of IOS-037, the embedded provisioning profile, and `policy.json`. When the policy lists a `vault` entry it also obtains the 1Password core, verifies it against the pinned digest, and bundles it (SEC-022); with no `vault` entry the bundle contains no core. It always builds in the release configuration, because an unoptimized interpreter does not finish a 1Password sign-in in usable time. It signs with `codesign` and the entitlements of IOS-051, verifies the signature and that the signed entitlements match the profile, prints the digest of the bundled policy and, when it bundled one, the SDK version and digest of the core, and with `--install` installs on `DEVICE_ID` with `xcrun devicectl`. When an input is missing it fails with a message that names each missing key and points to `signing/setup.sh`. |
-| IOS-050 | A fresh clone builds and installs under the developer's own paid Apple Developer account after one command, `./signing/setup.sh`, which writes `signing/local.config`. It reads the Apple Development identities from the login keychain and asks which to use when there is more than one, takes the team ID from that certificate's subject, asks for a reverse-DNS prefix and derives the bundle ID as `<prefix>.rogers`, and finds the phone with `xcrun devicectl list devices`. When the `asc` command-line tool is installed and authenticated, it registers the bundle ID with the Push Notifications capability, registers the phone, and downloads a development profile covering both into `signing/`. Otherwise it prints the developer-portal steps for those three things and asks for the downloaded profile's path. It refuses to overwrite an existing `signing/local.config` without `--force`, runs under the macOS system `bash` 3.2, and needs no other tool. `signing/local.config.example` documents every key of IOS-002, and `signing/README.md` explains the steps. `signing/local.config`, downloaded profiles, and the install record of IOS-051 are git-ignored, so no developer's identifiers enter the repository. |
-| IOS-051 | `build.sh` generates the entitlements from `Resources/Rogers.entitlements.in`, filling the team ID and bundle ID. The provisioning profile's application identifier MUST be `<TEAM_ID>.<BUNDLE_ID>`: an App ID with a legacy prefix that differs from the team ID is refused with a message saying to register a new bundle ID, which `signing/setup.sh` always does with the team ID as prefix. The entitlements declare exactly one keychain access group, `<TEAM_ID>.<BUNDLE_ID>`, the app's own, and every key of section 2 and every Keychain item of SEC-021 lives in it. `build.sh` refuses to sign when the signed entitlements name any other keychain access group or keep a placeholder. Because the keys are bound to that group, a build with a different team ID or bundle ID cannot reach the CA key, the transport key, or any token: the operator would need a new CA on every host, a new pairing, and a new token. `build.sh` therefore records the team ID and bundle ID of each successful install, per device, in the git-ignored `signing/installed`, and refuses to install a build whose identifiers differ from that device's record unless `--new-identity` is given, in which case it states what will be lost. It makes this check first, before it builds, signs, or validates the profile, so that the refusal is never masked by a later failure. Renewing or replacing the provisioning profile under the same identifiers keeps every key (IOS-037). Rogers is distributed as source only: each operator builds with development signing under their own account and installs with `devicectl`; there is no TestFlight, App Store, or shared binary (D41). |
+| IOS-001 | The app is a SwiftPM package with two library targets, `RogerCore` and `OnePasswordCore`, and an executable target `Roger`. There is no Xcode project and no use of `xcodebuild`. `RogerCore` imports only Foundation and CryptoKit. It uses CryptoKit only for SHA-256, signature verification, and sealing to a request's recipient key (PRO-050), holds no long-lived key, and performs no private-key signing, UI, networking, or keychain access. `OnePasswordCore` imports Foundation and WasmKit, the package's one third-party dependency, pinned to an exact version. It performs no UI and no keychain access, and its only networking is the core's HTTP import (SEC-023). `RogerCore` does not import `OnePasswordCore`. Signing and vault reads each reach `RogerCore` through an injected protocol (section 3), so that all core tests run on macOS with a software signer and a fake vault reader. |
+| IOS-002 | `build.sh` is self-contained and contains no author-specific value: no team ID, bundle identifier, signing identity, device, or profile. It reads each per-developer input from the environment and then from the git-ignored `signing/local.config`, in that order, so an environment variable overrides the file: `TEAM_ID`, `BUNDLE_ID`, `DEV_IDENTITY`, `PROVISIONING_PROFILE`, `DEVICE_ID`, `APNS_ENVIRONMENT`, and `POLICY_FILE`. It takes no 1Password token. It cross-compiles for `arm64` iOS with the installed SDK, assembles `Roger.app` with `Info.plist`, the display name and icons of IOS-037, the embedded provisioning profile, and `policy.json`. When the policy lists a `vault` entry it also obtains the 1Password core, verifies it against the pinned digest, and bundles it (SEC-022); with no `vault` entry the bundle contains no core. It always builds in the release configuration, because an unoptimized interpreter does not finish a 1Password sign-in in usable time. It signs with `codesign` and the entitlements of IOS-051, verifies the signature and that the signed entitlements match the profile, prints the digest of the bundled policy and, when it bundled one, the SDK version and digest of the core, and with `--install` installs on `DEVICE_ID` with `xcrun devicectl`. When an input is missing it fails with a message that names each missing key and points to `signing/setup.sh`. |
+| IOS-050 | A fresh clone builds and installs under the developer's own paid Apple Developer account after one command, `./signing/setup.sh`, which writes `signing/local.config`. It reads the Apple Development identities from the login keychain and asks which to use when there is more than one, takes the team ID from that certificate's subject, asks for a reverse-DNS prefix and derives the bundle ID as `<prefix>.roger`, and finds the phone with `xcrun devicectl list devices`. When the `asc` command-line tool is installed and authenticated, it registers the bundle ID with the Push Notifications capability, registers the phone, and downloads a development profile covering both into `signing/`. Otherwise it prints the developer-portal steps for those three things and asks for the downloaded profile's path. It refuses to overwrite an existing `signing/local.config` without `--force`, runs under the macOS system `bash` 3.2, and needs no other tool. `signing/local.config.example` documents every key of IOS-002, and `signing/README.md` explains the steps. `signing/local.config`, downloaded profiles, and the install record of IOS-051 are git-ignored, so no developer's identifiers enter the repository. |
+| IOS-051 | `build.sh` generates the entitlements from `Resources/Roger.entitlements.in`, filling the team ID and bundle ID. The provisioning profile's application identifier MUST be `<TEAM_ID>.<BUNDLE_ID>`: an App ID with a legacy prefix that differs from the team ID is refused with a message saying to register a new bundle ID, which `signing/setup.sh` always does with the team ID as prefix. The entitlements declare exactly one keychain access group, `<TEAM_ID>.<BUNDLE_ID>`, the app's own, and every key of section 2 and every Keychain item of SEC-021 lives in it. `build.sh` refuses to sign when the signed entitlements name any other keychain access group or keep a placeholder. Because the keys are bound to that group, a build with a different team ID or bundle ID cannot reach the CA key, the transport key, or any token: the operator would need a new CA on every host, a new pairing, and a new token. `build.sh` therefore records the team ID and bundle ID of each successful install, per device, in the git-ignored `signing/installed`, and refuses to install a build whose identifiers differ from that device's record unless `--new-identity` is given, in which case it states what will be lost. It makes this check first, before it builds, signs, or validates the profile, so that the refusal is never masked by a later failure. Renewing or replacing the provisioning profile under the same identifiers keeps every key (IOS-037). Roger is distributed as source only: each operator builds with development signing under their own account and installs with `devicectl`; there is no TestFlight, App Store, or shared binary (D41). |
 | IOS-003 | The package uses the Swift 6 language mode with complete concurrency checking. The minimum deployment target is iOS 18.0. The app targets iPhone only. |
 | IOS-037 | The app's visible name is Roger: the Home Screen label, the name in iOS Settings, and the title of every notification. It carries no suffix such as “PoC”. The SwiftPM target and executable names, the bundle identifier, the keychain application tags of section 2, and the protocol's domain tags are not derived from the display name and do not change with it. A change to the display name, the icon, or the provisioning profile MUST NOT create or replace a key, change the CA fingerprint or the policy digest, or require pairing again. `Resources/Logo.svg` is the single editable source of the app icon and the in-app logo. `build.sh` renders every icon size from it with tools that ship with macOS and Xcode, with no third-party renderer such as Inkscape, and bundles icons for the Home Screen, iOS Settings, and notification banners. A correct notification icon is confirmed by looking at a delivered notification, not by an icon lookup. |
 
@@ -61,7 +61,7 @@ Keys are created with `SecKeyCreateRandomKey`, `kSecAttrTokenIDSecureEnclave`, a
 
 ## 3. Core seams
 
-`RogersCore` defines the seam between policy code and key use:
+`RogerCore` defines the seam between policy code and key use:
 
 ```swift
 public protocol P256MessageSigner: Sendable {
@@ -72,7 +72,7 @@ public protocol P256MessageSigner: Sendable {
 }
 ```
 
-The app supplies `EnclaveSigner`. Tests supply `SoftwareSigner`, backed by CryptoKit. `RogersCore` converts the DER output and verifies every signature against `publicKey` before returning an artifact.
+The app supplies `EnclaveSigner`. Tests supply `SoftwareSigner`, backed by CryptoKit. `RogerCore` converts the DER output and verifies every signature against `publicKey` before returning an artifact.
 
 It defines a second seam between the release pipeline and 1Password:
 
@@ -85,7 +85,7 @@ public protocol VaultReading: Sendable {
 }
 ```
 
-The app supplies `OnePasswordVaultReader`, which unwraps the token with a biometric authorization and drives `OnePasswordCore`. Tests supply a fake. `VaultItem` and `VaultItemOverview` are plain value types; `RogersCore` checks the name, builds the allowlisted projection, and seals it, and never sees a token.
+The app supplies `OnePasswordVaultReader`, which unwraps the token with a biometric authorization and drives `OnePasswordCore`. Tests supply a fake. `VaultItem` and `VaultItemOverview` are plain value types; `RogerCore` checks the name, builds the allowlisted projection, and seals it, and never sees a token.
 
 ## 4. Approval pipelines
 
@@ -211,7 +211,7 @@ Denying works the same way for shell, item-release, and item-list requests.
 
 | ID | Requirement |
 | --- | --- |
-| IOS-028 | Networking uses an ephemeral `URLSession` with no cache, no cookies, and default TLS evaluation. The session delegate refuses every redirect. Every request is signed with the transport key under PRO-017. The broker is the only origin the app's own networking contacts. The one other connection the app makes is the 1Password core's, to 1Password's service, during an approved read and at no other time; it goes through the core's HTTP import and its host allowlist (SEC-023), never through the broker session, and carries no Rogers key or signature. The app sets no App Transport Security exceptions. Response bodies are bounded before decoding. |
+| IOS-028 | Networking uses an ephemeral `URLSession` with no cache, no cookies, and default TLS evaluation. The session delegate refuses every redirect. Every request is signed with the transport key under PRO-017. The broker is the only origin the app's own networking contacts. The one other connection the app makes is the 1Password core's, to 1Password's service, during an approved read and at no other time; it goes through the core's HTTP import and its host allowlist (SEC-023), never through the broker session, and carries no Roger key or signature. The app sets no App Transport Security exceptions. Response bodies are bounded before decoding. |
 | IOS-029 | The app fetches pending approvals whenever it becomes active, when a notification opens it, on an explicit refresh, and every 5 seconds while the main screen is visible. It needs no push notification to discover work. |
 
 ## 8. Notifications
@@ -244,11 +244,11 @@ Receiving the device token requires a `UIApplicationDelegateAdaptor`. Sandbox an
 
 ## 12. Structure
 
-`Rogers` uses SwiftUI with the Observation framework. Views read `@Observable` models; models call actors that own I/O.
+`Roger` uses SwiftUI with the Observation framework. Views read `@Observable` models; models call actors that own I/O.
 
 | Type | Kind | Responsibility |
 | --- | --- | --- |
-| `RogersApp` | `App` | Scene, delegate adaptor, dependency wiring |
+| `RogerApp` | `App` | Scene, delegate adaptor, dependency wiring |
 | `AppModel` | `@Observable`, main actor | Setup state, broker registration state, navigation |
 | `QueueModel` | `@Observable`, main actor | Pending approvals, refresh and reconciliation by request ID, selection, duplicate flags |
 | `ReviewModel` | `@Observable`, main actor | One request's pipeline state, denial dialog, and decision |
@@ -264,7 +264,7 @@ Receiving the device token requires a `UIApplicationDelegateAdaptor`. Sandbox an
 
 Screens: Setup, Main (the empty state, a single review, or the list), Shell Review, Secret Review, the denial dialog, History, Settings, and token enrollment within Settings. There is no result screen.
 
-The review state machine lives in `RogersCore` so that it can be tested without UI:
+The review state machine lives in `RogerCore` so that it can be tested without UI:
 
 ```mermaid
 stateDiagram-v2

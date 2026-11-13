@@ -1,16 +1,16 @@
 # 06 Audit and logging
 
-Running services emit structured JSON Lines on standard output for capture by the system logger. Human-readable diagnostics go to standard error. The system logger owns collection, retention, rotation, and downstream processing. Rogers has no audit spool, audit export command, log files, or direct logging-service integration.
+Running services emit structured JSON Lines on standard output for capture by the system logger. Human-readable diagnostics go to standard error. The system logger owns collection, retention, rotation, and downstream processing. Roger has no audit spool, audit export command, log files, or direct logging-service integration.
 
 ```text
-rogers-broker serve → stdout (JSON Lines) → system logger → operator processing
+roger-broker serve → stdout (JSON Lines) → system logger → operator processing
 ```
 
 ## 1. Output contract
 
 | ID | Requirement |
 | --- | --- |
-| AUD-001 | Running services write audit events and structured operational logs as JSON Lines on stdout. Each line is one complete JSON object; a serialized writer prevents interleaving. Plain-text diagnostics go to stderr. Audit events are identified by their `event` field. Rogers stores no audit table or logging cursor and provides no `audit stream` or `audit prune` command. It contains no audit file writer or syslog, OTLP, or vendor-specific exporter. CLI data output, especially the item list that `mint secrets list` prints, is not a service log stream and MUST NOT be mixed with logs. The phone is not a service and emits no audit stream: its record is its own history (IOS-031). |
+| AUD-001 | Running services write audit events and structured operational logs as JSON Lines on stdout. Each line is one complete JSON object; a serialized writer prevents interleaving. Plain-text diagnostics go to stderr. Audit events are identified by their `event` field. Roger stores no audit table or logging cursor and provides no `audit stream` or `audit prune` command. It contains no audit file writer or syslog, OTLP, or vendor-specific exporter. CLI data output, especially the item list that `mint secrets list` prints, is not a service log stream and MUST NOT be mixed with logs. The phone is not a service and emits no audit stream: its record is its own history (IOS-031). |
 | AUD-016 | No log-level or verbosity setting can disable, sample, or filter a required audit event family, except for the explicit flood bounds of AUD-015. |
 
 ## 2. Event schema
@@ -65,7 +65,7 @@ rogers-broker serve → stdout (JSON Lines) → system logger → operator proce
 
 ## 5. Collection and retention
 
-The service manager connects service stdout to the system logger. The operator processes JSONL from that logger and configures its retention, rotation, access controls, and delivery monitoring. Rogers does not track downstream acknowledgment or retain another copy. Local CLI commands that change broker state emit their audit event as JSONL on stdout and send their human-readable output to stderr; operators capture those invocations through the system logger too.
+The service manager connects service stdout to the system logger. The operator processes JSONL from that logger and configures its retention, rotation, access controls, and delivery monitoring. Roger does not track downstream acknowledgment or retain another copy. Local CLI commands that change broker state emit their audit event as JSONL on stdout and send their human-readable output to stderr; operators capture those invocations through the system logger too.
 
 AUD-012 is retired: retention and pruning belong entirely to the system logger.
 
@@ -85,4 +85,4 @@ A crash, blocked or unavailable logger, or downstream retention policy can lose 
 
 | ID | Requirement |
 | --- | --- |
-| AUD-017 | Audit records are designed to correlate with two independent sources by request ID, CA fingerprint, serial, and leaf fingerprint: the phone's own decision history (IOS-031) and the target host's `sshd` authentication log. A secret request has no `sshd` log. Its records correlate by request ID, item ID, and the digest of the sealed result, between the broker's events and the phone's history (SEC-019); 1Password's own record of the service account's activity, where the operator's account provides one, is a third source that Rogers neither reads nor controls. Documentation states that an SSH certificate audit trail does not record commands, and that command or session recording is outside this feature. |
+| AUD-017 | Audit records are designed to correlate with two independent sources by request ID, CA fingerprint, serial, and leaf fingerprint: the phone's own decision history (IOS-031) and the target host's `sshd` authentication log. A secret request has no `sshd` log. Its records correlate by request ID, item ID, and the digest of the sealed result, between the broker's events and the phone's history (SEC-019); 1Password's own record of the service account's activity, where the operator's account provides one, is a third source that Roger neither reads nor controls. Documentation states that an SSH certificate audit trail does not record commands, and that command or session recording is outside this feature. |

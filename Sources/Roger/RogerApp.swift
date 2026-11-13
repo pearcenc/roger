@@ -2,7 +2,7 @@
 import SwiftUI
 
 @main
-struct RogersApp: App {
+struct RogerApp: App {
     var body: some Scene {
         WindowGroup {
             ContentUnavailableView(
@@ -17,7 +17,7 @@ struct RogersApp: App {
 import Foundation
 
 @main
-struct RogersApp {
+struct RogerApp {
     static func main() {
         print("Roger is an iPhone app. Use ./build.sh to build for a physical device.")
     }

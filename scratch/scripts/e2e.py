@@ -12,11 +12,11 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / 'e2e/docker'
-NETWORK = 'rogers-spike-e2e'
-SERVER = 'rogers-spike-e2e-sshd'
-CLIENT = 'rogers-spike-e2e-client'
-IMAGE = 'rogers-spike-e2e:local'
-LABEL = 'com.rogers.spike.e2e'
+NETWORK = 'roger-spike-e2e'
+SERVER = 'roger-spike-e2e-sshd'
+CLIENT = 'roger-spike-e2e-client'
+IMAGE = 'roger-spike-e2e:local'
+LABEL = 'com.roger.spike.e2e'
 
 
 def run(args, check=True, quiet=False, timeout=120):
@@ -136,7 +136,7 @@ def prepare():
     (STATE / 'sshd/ca.pub').write_text((STATE / 'ca.pub').read_text())
     (STATE / 'sshd/ca.pub').chmod(0o644)
     docker('run', '-d', '--name', SERVER, '--label', LABEL + '=true', '--network', NETWORK,
-           '--network-alias', 'ssh-target', '-v', str(STATE / 'sshd') + ':/etc/rogers:ro', IMAGE)
+           '--network-alias', 'ssh-target', '-v', str(STATE / 'sshd') + ':/etc/roger:ro', IMAGE)
     for _ in range(30):
         result = docker('exec', SERVER, 'cat', '/etc/ssh/ssh_host_ed25519_key.pub', check=False, quiet=True)
         if result.returncode == 0:
@@ -151,10 +151,10 @@ def prepare():
 
 
 def device_args():
-    device = os.environ.get('ROGERS_DEVICE_ID')
-    bundle = os.environ.get('ROGERS_BUNDLE_ID')
+    device = os.environ.get('ROGER_DEVICE_ID')
+    bundle = os.environ.get('ROGER_BUNDLE_ID')
     if not device or not bundle:
-        raise RuntimeError('Set ROGERS_DEVICE_ID and ROGERS_BUNDLE_ID in build.env.')
+        raise RuntimeError('Set ROGER_DEVICE_ID and ROGER_BUNDLE_ID in build.env.')
     return ['--device', device, '--domain-type', 'appDataContainer', '--domain-identifier', bundle]
 
 

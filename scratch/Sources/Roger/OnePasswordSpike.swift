@@ -10,7 +10,7 @@ import OnePasswordCore
 /// ciphertext sits in a this-device-only Keychain item. Neither is in backups
 /// or iCloud Keychain. Replacing the token replaces both.
 enum TokenVault {
-    static var prefix: String { Bundle.main.bundleIdentifier ?? "Rogers" }
+    static var prefix: String { Bundle.main.bundleIdentifier ?? "Roger" }
     static var keyTag: Data { Data((prefix + ".op-token-key.v1").utf8) }
     static var service: String { prefix + ".op-token.v1" }
     static let account = "service-account"

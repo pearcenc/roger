@@ -6,12 +6,12 @@
       "fieldType": "Concealed",
       "id": "password",
       "title": "password",
-      "value": "ROGERS-CANARY-synthetic-password"
+      "value": "ROGER-CANARY-synthetic-password"
     }
   ],
   "files": [],
   "id": "synthetic-item",
-  "notes": "ROGERS-CANARY-synthetic-notes",
+  "notes": "ROGER-CANARY-synthetic-notes",
   "sections": [],
   "tags": [],
   "title": "Synthetic fixture",

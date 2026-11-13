@@ -1,5 +1,5 @@
 import Testing
-@testable import RogersCore
+@testable import RogerCore
 
 @Test func optionalRestrictionsAllowExplicitRequests() throws {
     try RequestedAccess.validate(account: "deploy", principal: "deploy@test", sources: "10.0.0.0/24,192.168.1.2/32")

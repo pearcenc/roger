@@ -43,7 +43,7 @@ public enum ShellCertificate {
         var extensions = SSHWire(); extensions.string("permit-pty"); extensions.string(Data())
         var wire = SSHWire()
         wire.string(algorithm); wire.string(nonce); wire.string(leaf)
-        wire.uint64(serial); wire.uint32(1); wire.string("rogers:" + requestID)
+        wire.uint64(serial); wire.uint32(1); wire.string("roger:" + requestID)
         wire.string(principals.data); wire.uint64(approvalTime - 60); wire.uint64(approvalTime + 300)
         wire.string(options.data); wire.string(extensions.data); wire.string(Data()); wire.string(ca.data)
         return wire.data

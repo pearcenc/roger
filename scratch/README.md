@@ -1,6 +1,6 @@
 # scratch: the iPhone spike
 
-This directory holds the throwaway code from the spike that closed on 2026-11-12 (branch `spike/ssh-certificate-poc`). It is proof-of-concept quality. It is kept so that the design it explored can be looked at again. It is not the Rogers implementation, and the implementation does not start from it.
+This directory holds the throwaway code from the spike that closed on 2026-11-12 (branch `spike/ssh-certificate-poc`). It is proof-of-concept quality. It is kept so that the design it explored can be looked at again. It is not the Roger implementation, and the implementation does not start from it.
 
 What the spike taught is now in the [specification](../docs/spec/00-overview.md#spike-findings). Where this code and the specification disagree, the specification is right.
 
@@ -8,7 +8,7 @@ What the spike taught is now in the [specification](../docs/spec/00-overview.md#
 
 | Path | What it is |
 | --- | --- |
-| `Package.swift`, `Sources/`, `Tests/` | SwiftPM package: `RogersCore` (certificate encoding, the guardrail check), the `Rogers` iPhone app, and `certificate-spike`, a macOS command with a software CA |
+| `Package.swift`, `Sources/`, `Tests/` | SwiftPM package: `RogerCore` (certificate encoding, the guardrail check), the `Roger` iPhone app, and `certificate-spike`, a macOS command with a software CA |
 | `Resources/` | `Logo.svg` and the two PNGs rendered from it |
 | `build.sh`, `build.env.example`, `scripts/bundle.py` | Cross-compile, bundle, sign, and install the app without Xcode |
 | `scripts/push_bridge.py`, `scripts/push.sh` | The Python push helper that stood in for the broker, with its tests in `scripts/test_push_bridge.py` |
@@ -16,7 +16,7 @@ What the spike taught is now in the [specification](../docs/spec/00-overview.md#
 | `scripts/render-logo.sh`, `scripts/export-logo.swift`, `scripts/apns-sign.swift` | Icon rendering with native macOS tools, and APNs token signing |
 | `docs/spike.md` | Notes on the desktop certificate spike |
 | `docs/phone-spike.md` | Notes on the phone spike, in the order things were tried, with the recorded evidence |
-| `Sources/OnePasswordCore/`, `Sources/Rogers/OnePasswordSpike.swift`, `scripts/fetch-op-core.sh` | 1Password spike (branch `spike/ios-1password`): 1Password's SDK core run in WasmKit on the phone, and its test screen |
+| `Sources/OnePasswordCore/`, `Sources/Roger/OnePasswordSpike.swift`, `scripts/fetch-op-core.sh` | 1Password spike (branch `spike/ios-1password`): 1Password's SDK core run in WasmKit on the phone, and its test screen |
 | `docs/1password-spike.md` | Notes on the 1Password spike: findings, how to run it, and device results |
 
 `build.env`, `build/`, and `e2e/` are git-ignored local state: signing inputs, build output and screenshots (including the fetched `build/onepassword/core.wasm`), and test keys and evidence. They exist only on the machine that ran the spike.

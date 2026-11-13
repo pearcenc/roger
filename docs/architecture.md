@@ -1,6 +1,6 @@
-# Rogers architecture
+# Roger architecture
 
-This document shows how the parts of Rogers fit together: the components, who trusts whom, where each piece runs, and how each flow proceeds. The diagrams are Mermaid UML. The normative detail is in the [specification](spec/00-overview.md); where a diagram and a requirement disagree, the requirement governs.
+This document shows how the parts of Roger fit together: the components, who trusts whom, where each piece runs, and how each flow proceeds. The diagrams are Mermaid UML. The normative detail is in the [specification](spec/00-overview.md); where a diagram and a requirement disagree, the requirement governs.
 
 ## 1. System context
 
@@ -20,7 +20,7 @@ flowchart LR
     end
     subgraph brokerhost ["Broker host"]
         PROXY["HTTPS reverse proxy, e.g. Tailscale Serve"]
-        BROKER["rogers-broker"]
+        BROKER["roger-broker"]
         DB[("State database")]
         STREAM["Service stdout: JSON Lines"]
         CONSUMER["System logger and operator processing"]
@@ -54,7 +54,7 @@ The phone always initiates its connections: to the broker, and, during an approv
 | Phone app and enclave | CA key, transport key, policy, history; where secret release is configured, the 1Password token encrypted to its token key, and the 1Password core | Misrepresent a request to the operator and obtain signatures the operator did not intend; read every item in the vault whenever the token is unwrapped; take the token, which then reads the vault without the phone | Extract private keys; unwrap the token without the operator's biometrics |
 | Broker | Queue, public keys, artifacts, sealed results until their deadline, denial notes, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address, which then fails host-key checking because `mint` looks keys up by host ID; withhold a sealed result, or replace it with one of its own making, so that a requester receives fabricated values | Sign an SSH certificate; forge or alter a requester's intent, including the account and source addresses it names; add fields to a certificate the phone builds; open a sealed result; read the vault; change the item name the operator sees |
 | Requester machine | Identity key, ephemeral leaf keys and recipient keys, released items | Request access as that requester, for any account and source addresses that the phone's guardrails do not refuse; reuse a valid certificate until expiry; ask for an item under a false name; keep and reuse a released value | Approve its own request; hide the account or source addresses from the review; obtain an item whose real name the operator did not approve; read the vault without an approval |
-| 1Password service | The vault and the service account | Refuse or delay a read; whatever a compromise of 1Password itself allows, which Rogers does not limit | Sign an SSH certificate; approve a request; reach vaults the token cannot |
+| 1Password service | The vault and the service account | Refuse or delay a read; whatever a compromise of 1Password itself allows, which Roger does not limit | Sign an SSH certificate; approve a request; reach vaults the token cannot |
 | App build path, including the pinned 1Password core and the WebAssembly interpreter | The code that runs on the phone | Everything the phone app can do | Nothing here limits it; the core is pinned by digest and the interpreter by exact version, and both need the same protection as the app's own source |
 | Target host | CA public keys, principals, KRL | Whatever its own accounts allow | Affect other hosts, given host-qualified principals |
 | Configuration deployment path | Ability to change `sshd` trust | Bypass the CA entirely | Nothing here limits it; protect this path independently |
@@ -104,7 +104,7 @@ classDiagram
     }
     class RecoveryAccess {
         protected operator key or console
-        independent of Rogers approvals
+        independent of Roger approvals
     }
     class APNsProviderKey {
         P-256 from the operator Apple account
@@ -137,7 +137,7 @@ The broker holds no key that can sign an SSH certificate or open a sealed result
 
 ```mermaid
 flowchart TB
-    subgraph app ["Rogers executable target (SwiftUI)"]
+    subgraph app ["Roger executable target (SwiftUI)"]
         VIEWS["Views: Setup, Main (empty state, single review, or list), Shell Review, Secret Review, Denial dialog, History, Settings with token enrollment"]
         MODELS["Observable models: AppModel, QueueModel, ReviewModel, SettingsModel"]
         CLIENT["BrokerClient actor"]
@@ -161,7 +161,7 @@ flowchart TB
         WASM["Bundled 1Password SDK core, pinned by digest"]
         HOST --> WASM
     end
-    subgraph core ["RogersCore library (Foundation and CryptoKit)"]
+    subgraph core ["RogerCore library (Foundation and CryptoKit)"]
         WIRE["Wire codec"]
         CERT["Certificate encoder and strict decoder"]
         MSG["Canonical messages"]
@@ -187,14 +187,14 @@ flowchart TB
     READER --> HOST
 ```
 
-`RogersCore` never imports `OnePasswordCore` and never sees a token. It asks for one read through `VaultReading`, checks the name, builds the allowlisted projection, and seals it.
+`RogerCore` never imports `OnePasswordCore` and never sees a token. It asks for one read through `VaultReading`, checks the name, builds the allowlisted projection, and seals it.
 
 ### 4.2 Broker and mint
 
 ```mermaid
 flowchart TB
     subgraph cmds ["cmd"]
-        BMAIN["rogers-broker"]
+        BMAIN["roger-broker"]
         MMAIN["mint"]
     end
     subgraph internal ["internal"]
@@ -246,7 +246,7 @@ flowchart LR
     subgraph overlay ["Operator network, e.g. a tailnet"]
         subgraph bh ["Broker host, dedicated service account"]
             TS["tailscale serve: HTTPS :443"]
-            RB["rogers-broker: HTTP 127.0.0.1:8443"]
+            RB["roger-broker: HTTP 127.0.0.1:8443"]
             ST[("stateDir 0700")]
             CF["configDir: hosts.json, requesters.json"]
             AS["JSON Lines on stdout to system logger"]
@@ -261,7 +261,7 @@ flowchart LR
         subgraph th ["Target host"]
             SD["sshd with TrustedUserCAKeys, AuthorizedPrincipalsFile, RevokedKeys"]
         end
-        PH["iPhone with Rogers, and an enrolled 1Password token (optional)"]
+        PH["iPhone with Roger, and an enrolled 1Password token (optional)"]
     end
     PH --> TS
     MI --> TS
@@ -366,7 +366,7 @@ sequenceDiagram
     participant B as Broker CLI and service
     participant P as Phone app
     participant SE as Secure Enclave
-    Op->>B: rogers-broker pair
+    Op->>B: roger-broker pair
     B->>B: Record setup window
     B-->>Op: Terminal QR with broker URL, no secret
     Op->>P: Scan QR
@@ -417,7 +417,7 @@ sequenceDiagram
     participant DB as State database
     C->>C: Build http-auth message: audience, key, method, target, ts, body hash
     C->>C: Sign with identity or transport key
-    C->>B: Request with Authorization Rogers1 header
+    C->>B: Request with Authorization Roger1 header
     B->>B: Parse header strictly
     B->>DB: Look up enrolled, unrevoked key by fingerprint
     B->>B: Check ts within 90 seconds
@@ -503,7 +503,7 @@ sequenceDiagram
     participant SE as Secure Enclave
     M->>M: mint offline request, audience offline
     M-->>Op: Request file
-    Op->>P: Share file to Rogers
+    Op->>P: Share file to Roger
     P->>P: Same validation, policy, and review as online
     Op->>P: Approve
     P->>SE: Sign prefix, biometric authorization
@@ -560,7 +560,7 @@ sequenceDiagram
     end
 ```
 
-The phone talks to two parties: the broker, with Rogers signatures, and 1Password, through 1Password's own client code. The broker takes no part in the read and sees the item only as ciphertext. The CA key is not involved, and no certificate exists.
+The phone talks to two parties: the broker, with Roger signatures, and 1Password, through 1Password's own client code. The broker takes no part in the read and sees the item only as ciphertext. The CA key is not involved, and no certificate exists.
 
 Listing the vault's item names follows the same sequence. The request names no item, the review is titled **List 1Password item names**, the invocation is `ItemsList`, and the sealed result holds IDs, names, and categories only.
 
@@ -702,7 +702,7 @@ The main screen is the pending queue and nothing else. It shows no history, and 
 | Vault entry removed from phone policy, or its vault ID changed | At the next launch the app deletes that entry's token and token key |
 | Token invalidated by a biometric change, or revoked or expired at 1Password | Releases for that vault entry fail until the operator enrolls a token again; SSH issuance is unaffected |
 | 1Password retires the pinned SDK version | Releases fail until the operator refreshes the pinned core and rebuilds the app |
-| System logger stopped or unavailable | Issuance can continue; log events may be lost and Rogers keeps no spool |
+| System logger stopped or unavailable | Issuance can continue; log events may be lost and Roger keeps no spool |
 | Audit stdout write fails or blocks | Bounded stderr diagnostic; committed state remains valid; bounded waits and buffering prevent indefinite blocking |
 | Phone lost or biometrics re-enrolled | The phone CA is unusable; the independent recovery path provides access while a new CA is enrolled. For a lost phone the operator also deletes the 1Password service account, because the wrapped token is still on it |
 | CA key deleted on phone | Hosts still trust the old public key until the operator removes it |

@@ -133,7 +133,7 @@ func profile(_ config: Config, install: Bool) throws -> [String: Any] {
 }
 
 func requestedEntitlements(_ config: Config) throws -> [String: Any] {
-    var template = try String(contentsOfFile: "Resources/Rogers.entitlements.in", encoding: .utf8)
+    var template = try String(contentsOfFile: "Resources/Roger.entitlements.in", encoding: .utf8)
     template = template.replacingOccurrences(of: "@TEAM_ID@", with: config["TEAM_ID"])
         .replacingOccurrences(of: "@BUNDLE_ID@", with: config["BUNDLE_ID"])
     try require(!template.contains("@"), "Unfilled entitlement placeholder")
@@ -147,10 +147,10 @@ func requestedEntitlements(_ config: Config) throws -> [String: Any] {
 
 func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
     let fm = FileManager.default
-    let app = "build/Rogers.app"
+    let app = "build/Roger.app"
     if fm.fileExists(atPath: app) { try fm.removeItem(atPath: app) }
     try fm.createDirectory(atPath: app, withIntermediateDirectories: true)
-    try fm.copyItem(atPath: binary, toPath: app + "/Rogers")
+    try fm.copyItem(atPath: binary, toPath: app + "/Roger")
     let text = try String(contentsOfFile: "Resources/Info.plist", encoding: .utf8)
         .replacingOccurrences(of: "@BUNDLE_ID@", with: config["BUNDLE_ID"])
     var info = try plist(Data(text.utf8))
@@ -175,16 +175,16 @@ func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
         try fm.copyItem(atPath: "build/onepassword/core.wasm", toPath: app + "/OnePasswordCore.wasm")
     }
     try fm.copyItem(atPath: config["PROVISIONING_PROFILE"], toPath: app + "/embedded.mobileprovision")
-    try writePlist(requestedEntitlements(config), "build/Rogers.entitlements")
+    try writePlist(requestedEntitlements(config), "build/Roger.entitlements")
 }
 
 func verify(_ config: Config, install: Bool) throws {
-    _ = try run(["codesign", "--verify", "--strict", "build/Rogers.app"])
-    let signed = try plist(run(["codesign", "-d", "--entitlements", ":-", "build/Rogers.app"]))
+    _ = try run(["codesign", "--verify", "--strict", "build/Roger.app"])
+    let signed = try plist(run(["codesign", "-d", "--entitlements", ":-", "build/Roger.app"]))
     let requested = try requestedEntitlements(config)
     try require(NSDictionary(dictionary: signed).isEqual(to: requested), "Signed entitlements do not match the requested entitlements")
     _ = try profile(config, install: install)
-    let embedded = try Data(contentsOf: URL(fileURLWithPath: "build/Rogers.app/embedded.mobileprovision"))
+    let embedded = try Data(contentsOf: URL(fileURLWithPath: "build/Roger.app/embedded.mobileprovision"))
     try require(embedded == Data(contentsOf: URL(fileURLWithPath: config["PROVISIONING_PROFILE"])), "Embedded profile differs from the validated profile")
 }
 
@@ -255,7 +255,7 @@ func setup(force: Bool) throws {
     guard let ou = subject.components(separatedBy: .newlines).map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { $0.hasPrefix("OU=") || $0.hasPrefix("OU =") }), let team = ou.split(separator: "=").last?.trimmingCharacters(in: .whitespaces) else { throw BuildError("Certificate subject has no team ID (OU)") }
     let prefix = try prompt("Reverse-DNS prefix (for example com.example):")
     try require(prefix.range(of: "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", options: .regularExpression) != nil, "Invalid reverse-DNS prefix")
-    let bundle = prefix + ".rogers"
+    let bundle = prefix + ".roger"
     let temporary = "build/setup-devices.json"
     _ = try run(["xcrun", "devicectl", "list", "devices", "--json-output", temporary])
     let listing = try object(Data(contentsOf: URL(fileURLWithPath: temporary)))

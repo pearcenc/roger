@@ -1,4 +1,4 @@
-# Rogers threat model: preliminary report
+# Roger threat model: preliminary report
 
 | | |
 | --- | --- |
@@ -112,7 +112,7 @@ tm project export --output dfd.png --scale 1
 
 ## 4. System model
 
-![Rogers data flow diagram exported from tm](threat-model-2026-11-13-dfd.png)
+![Roger data flow diagram exported from tm](threat-model-2026-11-13-dfd.png)
 
 *How to read the diagram:*
 - Dashed red boxes are trust boundaries; their privilege levels were assigned by the analyst.
@@ -126,7 +126,7 @@ Trust boundaries:
 | --- | --- | --- |
 | operator-overlay-network | corporate | Everything below; the operator's tailnet |
 | iphone-device, containing secure-enclave | restricted | Roger app, 1Password core host, bundled policy, bundled core module, token Keychain item, pending sealed results, history; enclave CA, transport and token keys |
-| broker-host-service-account | restricted | TLS proxy (Tailscale Serve), `rogers-broker`, admin CLI, state DB (now including sealed results until each deadline), config files, saved CA key files, APNs key, backups |
+| broker-host-service-account | restricted | TLS proxy (Tailscale Serve), `roger-broker`, admin CLI, state DB (now including sealed results until each deadline), config files, saved CA key files, APNs key, backups |
 | requester-machine-agent-account | corporate | Requester agent, `mint` (with in-memory recipient keys), `ssh` client, identity key, leaf key directory, `known_hosts` |
 | target-host | restricted | `sshd` and its trust files |
 | operator-workstation | corporate | `build.sh` pipeline (which now fetches and pins the 1Password core), host trust deployment |
@@ -204,11 +204,11 @@ What remains:
 
 tm threat 175. Actor: compromised-requester-agent. Rating inputs: likelihood medium, exposed, sensitive, no mitigation. Unchanged from revision 1.
 
-After one approved 300-second shell, the agent can establish access that needs no further approval. It can write `~/.ssh/authorized_keys` or install a cron job or systemd unit; with sudo, it can edit the SSH trust itself. Certificate expiry ends nothing (SSH-006). The spec explicitly accepts this limitation: Rogers bounds when a login can start, not what the login does.
+After one approved 300-second shell, the agent can establish access that needs no further approval. It can write `~/.ssh/authorized_keys` or install a cron job or systemd unit; with sudo, it can edit the SSH trust itself. Certificate expiry ends nothing (SSH-006). The spec explicitly accepts this limitation: Roger bounds when a login can start, not what the login does.
 
 - **Existing controls:** none by design; documentation of the limitation; recovery path and KRL.
 - **Suggested mitigations:**
-  - In the host enrollment guide, set `AuthorizedKeysFile none`, or root-owned key files, for accounts Rogers can reach.
+  - In the host enrollment guide, set `AuthorizedKeysFile none`, or root-owned key files, for accounts Roger can reach.
   - Give agent accounts no sudo.
   - Monitor SSH trust files for changes.
   - Consider a host-side session time limit for agent accounts.
@@ -299,7 +299,7 @@ tm threat 173, CWE-494. Actor: build-path-compromise. Rating inputs: likelihood 
 Secure Enclave keys are bound to a keychain access group, not to one binary. A modified Roger, or another app under the same team that declares the same group, can show a normal review and have the CA key sign something else. Where secret release is configured, it can also keep the token after the next approved read. Rebuilds keep the keys and tokens (IOS-032).
 
 The operator has now decided the signing posture (D41, IOS-050, IOS-051):
-- Rogers is source only; each operator builds under their own paid Apple account and installs with `devicectl`.
+- Roger is source only; each operator builds under their own paid Apple account and installs with `devicectl`.
 - All keys live in one keychain access group, `<TEAM_ID>.<BUNDLE_ID>`. `build.sh` refuses to sign with any other group, and refuses an install that would change the identifiers and orphan the keys.
 
 That stops Roger from sharing its group by accident. It does not stop a malicious build by someone who controls the operator's Mac or Apple account. Nor does it stop another app the operator signs under the same team from declaring the group, because the team's profiles admit any group under the team prefix. The policy and core digests in Settings are reported by the app itself, so they catch drift, not a malicious build.
@@ -428,7 +428,7 @@ The state DB and its backups hold exact request bodies, with reasons and item na
 | Item category in the secret intent and review | PRO-043, IOS-023, SEC-014 | T12 |
 | **Applied 2026-11-13** (tm todo 235, closed): Face ID, with no passcode fallback, for Replace and Forget token | SEC-020, IOS-049, IOS-007, D39; SWT-050, E2E-406, E2E-407 | T13 |
 | Device-owner authentication to open the app or to confirm a denial with a note | IOS-018 | T13 |
-| Host hardening guidance for accounts Rogers can reach | SSH-006, spec 04 section 4 | T2 |
+| Host hardening guidance for accounts Roger can reach | SSH-006, spec 04 section 4 | T2 |
 
 Two recommendations from revision 1 are retired with the vault gate: the dedicated vault-gate machine, and peer-UID and `ExposeAuthInfo` checks at the gate.
 

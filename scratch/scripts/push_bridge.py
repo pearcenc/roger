@@ -134,14 +134,14 @@ def handler(bridge):
 
 def send_push(token, request_id):
     def encode(value): return base64.urlsafe_b64encode(json.dumps(value, separators=(',', ':')).encode()).decode().rstrip('=')
-    unsigned = encode({'alg': 'ES256', 'kid': os.environ['ROGERS_APNS_KEY_ID']}) + '.' + encode({'iss': os.environ['ROGERS_TEAM_ID'], 'iat': int(time.time())})
-    signature = subprocess.run([str(e2e.ROOT / 'build/push/apns-sign'), os.environ['ROGERS_APNS_KEY_FILE']], input=unsigned, text=True, capture_output=True, check=True, timeout=10).stdout.strip()
+    unsigned = encode({'alg': 'ES256', 'kid': os.environ['ROGER_APNS_KEY_ID']}) + '.' + encode({'iss': os.environ['ROGER_TEAM_ID'], 'iat': int(time.time())})
+    signature = subprocess.run([str(e2e.ROOT / 'build/push/apns-sign'), os.environ['ROGER_APNS_KEY_FILE']], input=unsigned, text=True, capture_output=True, check=True, timeout=10).stdout.strip()
     config = 'header = "authorization: bearer ' + unsigned + '.' + signature + '"\n'
     payload = json.dumps({'aps': {'alert': {'title': 'Roger', 'body': 'Open Roger to review an approval request.'}, 'sound': 'default'}, 'requestID': request_id})
-    environment = os.environ.get('ROGERS_APNS_ENVIRONMENT', 'development')
+    environment = os.environ.get('ROGER_APNS_ENVIRONMENT', 'development')
     host = 'api.sandbox.push.apple.com' if environment == 'development' else 'api.push.apple.com'
     result = subprocess.run(['/usr/bin/curl', '--http2', '--silent', '--show-error', '--max-time', '20', '--config', '-',
-        '--header', 'apns-topic: ' + os.environ['ROGERS_BUNDLE_ID'], '--header', 'apns-push-type: alert',
+        '--header', 'apns-topic: ' + os.environ['ROGER_BUNDLE_ID'], '--header', 'apns-push-type: alert',
         '--header', 'apns-priority: 10', '--header', 'apns-collapse-id: ' + request_id,
         '--data-binary', payload, '--write-out', '\n%{http_code}', 'https://' + host + '/3/device/' + token],
         input=config, text=True, capture_output=True, check=True, timeout=25)
@@ -170,7 +170,7 @@ def watcher(bridge, stop):
                             if options.get('source_cidrs'): request['sourceAddress'] = options['source_cidrs']
                             request['kind'] = options.get('kind', 'ssh')
                             if request['kind'] == 'simulated-secret':
-                                request.update(itemName='Demo API credential', vaultName='Rogers Demo',
+                                request.update(itemName='Demo API credential', vaultName='Roger Demo',
                                                reason='Run an example deployment using the demo API credential. No real secret is accessed.')
                             atomic(STATE / (request['id'] + '-request.json'), request)
                             atomic(STATE / 'request.json', request)
@@ -251,7 +251,7 @@ def main():
     bridge = Bridge(); stop = threading.Event()
     server = HTTPServer(('127.0.0.1', args.port), handler(bridge))
     thread = threading.Thread(target=watcher, args=(bridge, stop), daemon=True); thread.start()
-    print(f'Rogers push bridge listening on 127.0.0.1:{args.port}', flush=True)
+    print(f'Roger push bridge listening on 127.0.0.1:{args.port}', flush=True)
     try: server.serve_forever()
     finally: stop.set(); server.server_close(); thread.join(timeout=30)
 

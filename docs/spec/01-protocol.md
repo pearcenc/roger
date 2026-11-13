@@ -10,7 +10,7 @@ This document defines every byte format, signature, API route, state machine, an
 | PRO-002 | Binary values in JSON are standard base64 with padding. A key fingerprint is `SHA256:` followed by the unpadded standard base64 of the SHA-256 of the SSH public-key blob, as OpenSSH prints it. |
 | PRO-003 | Times are integer Unix seconds in UTC. Other 64-bit unsigned values, including certificate serials and audit sequences, are decimal strings in JSON. |
 | PRO-004 | Identifiers MUST match the grammars in the table below. A receiver MUST validate them before using them in a lookup, path, command argument, or signature. |
-| PRO-005 | `reason` is 0 to 256 bytes of UTF-8 and MUST NOT contain Unicode control characters (category Cc), U+2028, or U+2029. `itemName` is 1 to 256 bytes of UTF-8 under the same character rule. Both are bound into signed messages as exact bytes and sanitized only when rendered. `denialReason` is 1 to 4096 bytes of UTF-8 that is not made only of whitespace. It may contain line breaks and any other Unicode text, is stored and returned byte for byte, enters no Rogers signed message other than the HTTP authentication of the upload that carries it, and is untrusted text to whoever renders it (PRO-048). |
+| PRO-005 | `reason` is 0 to 256 bytes of UTF-8 and MUST NOT contain Unicode control characters (category Cc), U+2028, or U+2029. `itemName` is 1 to 256 bytes of UTF-8 under the same character rule. Both are bound into signed messages as exact bytes and sanitized only when rendered. `denialReason` is 1 to 4096 bytes of UTF-8 that is not made only of whitespace. It may contain line breaks and any other Unicode text, is stored and returned byte for byte, enters no Roger signed message other than the HTTP authentication of the upload that carries it, and is untrusted text to whoever renders it (PRO-048). |
 
 | Identifier | Grammar |
 | --- | --- |
@@ -22,7 +22,7 @@ This document defines every byte format, signature, API route, state machine, an
 | `principalPrefix` | 1 to 222 bytes in the range `0x21` to `0x7E`, excluding `,` |
 | `itemId`, `vaultId` | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
 
-Rogers v1 is IPv4 only (D40). A receiver rejects an IPv6 CIDR, and `mint` makes every SSH connection over IPv4 (MNT-006), so that the source address a host's `sshd` observes can always be expressed in a certificate.
+Roger v1 is IPv4 only (D40). A receiver rejects an IPv6 CIDR, and `mint` makes every SSH connection over IPv4 (MNT-006), so that the source address a host's `sshd` observes can always be expressed in a certificate.
 
 ## 2. Wire primitives
 
@@ -43,7 +43,7 @@ A positive `mpint` has its leading zero bytes stripped, then one `0x00` byte pre
 
 ## 3. Keys and public-key blobs
 
-Rogers signs with two key types. Every public key that verifies a signature, whatever its purpose, travels in OpenSSH public-key text form: algorithm name, a space, and the base64 blob.
+Roger signs with two key types. Every public key that verifies a signature, whatever its purpose, travels in OpenSSH public-key text form: algorithm name, a space, and the base64 blob.
 
 | Algorithm | Blob |
 | --- | --- |
@@ -66,7 +66,7 @@ The recipient key is the one key that is not an SSH key. Its public half is 32 r
 
 ## 4. OpenSSH user certificate
 
-Rogers issues one certificate format: an Ed25519 user certificate signed by a P-256 CA. OpenSSH certificates are not X.509. The format follows OpenSSH [PROTOCOL.certkeys](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P2/PROTOCOL.certkeys).
+Roger issues one certificate format: an Ed25519 user certificate signed by a P-256 CA. OpenSSH certificates are not X.509. The format follows OpenSSH [PROTOCOL.certkeys](https://raw.githubusercontent.com/openssh/openssh-portable/V_9_9_P2/PROTOCOL.certkeys).
 
 ### 4.1 Layout
 
@@ -77,7 +77,7 @@ Rogers issues one certificate format: an Ed25519 user certificate signed by a P-
 | 3 | Leaf public key | `string` | 32-byte Ed25519 key from the request |
 | 4 | Serial | `uint64` | Random, nonzero, chosen by the phone |
 | 5 | Type | `uint32` | `1` (user) |
-| 6 | Key ID | `string` | `rogers:` followed by the request ID |
+| 6 | Key ID | `string` | `roger:` followed by the request ID |
 | 7 | Valid principals | `string` | Packed sequence of `string`; exactly one in v1 |
 | 8 | Valid after | `uint64` | Approval time minus 60 seconds |
 | 9 | Valid before | `uint64` | Approval time plus 300 seconds ([04 section 2](04-ssh-policy-and-hosts.md)) |
@@ -94,7 +94,7 @@ Rogers issues one certificate format: an Ed25519 user certificate signed by a P-
 | `source-address` | Critical option | A `string` holding comma-separated CIDR blocks: the request's `sourceAddresses`, in order (PRO-047) |
 | `permit-pty` | Extension | Empty |
 
-These two are the only options Rogers can encode or decode. An option with a value nests its encoding: `data` is itself a `string` whose content is another `string` holding the value.
+These two are the only options Roger can encode or decode. An option with a value nests its encoding: `data` is itself a `string` whose content is another `string` holding the value.
 
 ### 4.3 Signature
 
@@ -118,19 +118,19 @@ The Security framework returns an X9.62 DER `SEQUENCE { INTEGER r, INTEGER s }`.
 | PRO-010 | The signature MUST cover fields 1 through 13 and be computed with ECDSA over SHA-256, hashing exactly once. The DER converter MUST reject long-form lengths, trailing bytes, negative or zero integers, non-minimal integers, and integers longer than 33 bytes. |
 | PRO-011 | The strict decoder MUST reject: any algorithm other than `ssh-ed25519-cert-v01@openssh.com`; a type other than `1`; serial `0`; no principals, an empty principal, or more than one principal; `validAfter ≥ validBefore`; a non-empty reserved field; a signature key that is not a P-256 blob; a signature algorithm other than `ecdsa-sha2-nistp256`; and trailing bytes at any nesting level. |
 | PRO-012 | The text form is the algorithm name, a space, the base64 of fields 1 through 14, and an optional comment. `mint` stores it as `<keyfile>-cert.pub`. A certificate blob MUST NOT exceed 4096 bytes. |
-| PRO-013 | The key ID MUST be `rogers:<requestId>`. The serial MUST be a uniformly random nonzero `uint64`. |
+| PRO-013 | The key ID MUST be `roger:<requestId>`. The serial MUST be a uniformly random nonzero `uint64`. |
 
-## 5. Rogers signed messages
+## 5. Roger signed messages
 
 Every application signature covers a message built from wire primitives that begins with a domain tag. No signature ever covers JSON text. A verifier rebuilds the message from typed fields it has validated.
 
 | Domain tag | Signed by | Verified by | Purpose |
 | --- | --- | --- | --- |
-| `rogers.http-auth.v1` | Requester identity key, transport key | Broker | One HTTP request (section 6.2) |
-| `rogers.request-intent.v1` | Requester identity key | Broker, phone | The certificate a requester asks for (section 7.2) |
-| `rogers.secret-intent.v1` | Requester identity key | Broker, phone | The release or list a requester asks for (section 7.2) |
+| `roger.http-auth.v1` | Requester identity key, transport key | Broker | One HTTP request (section 6.2) |
+| `roger.request-intent.v1` | Requester identity key | Broker, phone | The certificate a requester asks for (section 7.2) |
+| `roger.secret-intent.v1` | Requester identity key | Broker, phone | The release or list a requester asks for (section 7.2) |
 
-An OpenSSH certificate prefix begins with the string `ssh-ed25519-cert-v01@openssh.com`, so it cannot collide with any tag. A fourth tag, `rogers.secret-release.v1`, begins the context string of a sealed result (section 9.2). Nothing signs it.
+An OpenSSH certificate prefix begins with the string `ssh-ed25519-cert-v01@openssh.com`, so it cannot collide with any tag. A fourth tag, `roger.secret-release.v1`, begins the context string of a sealed result (section 9.2). Nothing signs it.
 
 | ID | Requirement |
 | --- | --- |
@@ -152,13 +152,13 @@ The broker itself serves plain HTTP on a loopback listener behind an operator-ma
 Each authenticated request carries one header:
 
 ```text
-Authorization: Rogers1 key="SHA256:<fingerprint>", ts="<unix seconds>", sig="<base64>"
+Authorization: Roger1 key="SHA256:<fingerprint>", ts="<unix seconds>", sig="<base64>"
 ```
 
 The three parameters appear once each, in this order. The signature covers:
 
 ```text
-string  "rogers.http-auth.v1"
+string  "roger.http-auth.v1"
 string  audience        the broker's advertised origin, for example "https://broker.example"
 string  key             the fingerprint text from the header
 string  method          uppercase, for example "POST"
@@ -215,7 +215,7 @@ Errors have one shape:
 | `GET /v1/approvals/{id}` | Phone | Registered | Fetch one immutable request |
 | `POST /v1/approvals/{id}/result` | Phone | Registered | Submit a certificate, a sealed result, or a denial |
 
-These are the only network routes in Rogers. The phone's connection to 1Password during an approved read is 1Password's own protocol, spoken by 1Password's client code ([05 section 4](05-secret-release.md)); Rogers defines no route for it.
+These are the only network routes in Roger. The phone's connection to 1Password during an approved read is 1Password's own protocol, spoken by 1Password's client code ([05 section 4](05-secret-release.md)); Roger defines no route for it.
 
 ## 7. Requests
 
@@ -320,7 +320,7 @@ A denied request carries `denialCode` in place of those members, and `denialReas
 The requester signs one of two messages with its identity key. For a certificate request:
 
 ```text
-string  "rogers.request-intent.v1"
+string  "roger.request-intent.v1"
 string  requestId
 string  audience
 string  requesterId
@@ -336,7 +336,7 @@ string  sourceAddresses  the request's CIDRs joined with ",", in the order sent
 For a secret request:
 
 ```text
-string  "rogers.secret-intent.v1"
+string  "roger.secret-intent.v1"
 string  requestId
 string  audience
 string  requesterId
@@ -484,7 +484,7 @@ The phone seals its answer with HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/
 KEM     DHKEM(X25519, HKDF-SHA256)    0x0020
 KDF     HKDF-SHA256                   0x0001
 AEAD    ChaCha20-Poly1305             0x0003
-info    string  "rogers.secret-release.v1"
+info    string  "roger.secret-release.v1"
         string  requestId
         string  hostId
         string  itemId      empty for a list
@@ -496,7 +496,7 @@ aad     empty
 
 | ID | Requirement |
 | --- | --- |
-| PRO-050 | The phone MUST seal the plaintext of section 9.3 or 9.4 as above, to the `recipientKey` of the request whose intent it verified, with `info` built from that request's own fields. Every seal uses a fresh encapsulation. The requester opens the result with the matching private key and with `info` rebuilt from the request it sent, and discards a result that does not open. Opening proves that the result was sealed for this request's key, item, and vault entry. It does not prove who sealed it: base mode does not authenticate the sender, and no Rogers signature covers a sealed result. |
+| PRO-050 | The phone MUST seal the plaintext of section 9.3 or 9.4 as above, to the `recipientKey` of the request whose intent it verified, with `info` built from that request's own fields. Every seal uses a fresh encapsulation. The requester opens the result with the matching private key and with `info` rebuilt from the request it sent, and discards a result that does not open. Opening proves that the result was sealed for this request's key, item, and vault entry. It does not prove who sealed it: base mode does not authenticate the sender, and no Roger signature covers a sealed result. |
 
 ### 9.3 List plaintext
 
@@ -557,7 +557,7 @@ Every other failure stays on the phone as an error category (SEC-005, SEC-017) u
 | --- | --- |
 | PRO-036 | The payload is at most 512 bytes and contains exactly `v` and `url`. A reader MUST reject an unsupported `v`, unknown members, a scheme other than `https`, a URL with user info, a path other than empty or `/`, a query, or a fragment. The payload carries no secret. |
 
-The phone's CA public key has no Rogers file format. It is exported and stored as one line of OpenSSH public-key text (section 3), and `ssh-keygen -lf` prints its fingerprint.
+The phone's CA public key has no Roger file format. It is exported and stored as one line of OpenSSH public-key text (section 3), and `ssh-keygen -lf` prints its fingerprint.
 
 ### 10.2 Host manifest
 
@@ -673,14 +673,14 @@ The policy names no account and no source address of its own. A certificate requ
 
 | ID | Requirement |
 | --- | --- |
-| PRO-041 | An offline request file, `<requestId>.rogers-request.json`, holds exactly the body of a certificate request to `POST /v1/requests` with an intent whose audience is `offline`. A file that names a `vault` entry or holds a secret request is rejected: secret release has no offline form. The offline response is the certificate text file of section 4. Both sides apply the same validation as the online path. An offline request is never uploaded to a broker. |
+| PRO-041 | An offline request file, `<requestId>.roger-request.json`, holds exactly the body of a certificate request to `POST /v1/requests` with an intent whose audience is `offline`. A file that names a `vault` entry or holds a secret request is rejected: secret release has no offline form. The offline response is the certificate text file of section 4. Both sides apply the same validation as the online path. An offline request is never uploaded to a broker. |
 
 ### 10.6 APNs payload
 
 ```json
 {
   "aps": {"alert": {"title": "Roger", "body": "An approval is waiting."}, "sound": "default"},
-  "rogers": {"v": 1, "requestId": "<request-id>"}
+  "roger": {"v": 1, "requestId": "<request-id>"}
 }
 ```
 

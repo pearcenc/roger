@@ -17,7 +17,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 TEAM = 'ABCDE12345'
-BUNDLE = 'com.example.rogers'
+BUNDLE = 'com.example.roger'
 DEVICE = '00000000-0000000000000001'
 
 
@@ -45,8 +45,8 @@ class SigningTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         for name in ['scripts', 'signing', 'Resources']:
             (self.root / name).mkdir()
-        (self.root / 'build/Rogers.app').mkdir(parents=True)
-        for name in ['scripts/signing.swift', 'signing/setup.sh', 'Resources/Rogers.entitlements.in',
+        (self.root / 'build/Roger.app').mkdir(parents=True)
+        for name in ['scripts/signing.swift', 'signing/setup.sh', 'Resources/Roger.entitlements.in',
                      'Resources/policy.json', 'Resources/Info.plist', 'build.sh']:
             shutil.copy2(ROOT / name, self.root / name)
         self.bin = self.root / 'stubs'
@@ -97,7 +97,7 @@ if '--entitlements' in sys.argv:
         }
         (self.root / 'cert.pem').write_bytes(self.cert_pem)
         (self.root / 'profile.mobileprovision').write_bytes(b'synthetic-cms-profile')
-        (self.root / 'build/Rogers.app/embedded.mobileprovision').write_bytes(b'synthetic-cms-profile')
+        (self.root / 'build/Roger.app/embedded.mobileprovision').write_bytes(b'synthetic-cms-profile')
         self.save_profile()
 
     def stub(self, name, text):
@@ -144,7 +144,7 @@ if '--entitlements' in sys.argv:
                 self.profile = original
 
     def test_changed_identity_refused_before_profile_access(self):
-        (self.root / 'signing/installed').write_text(json.dumps({DEVICE: {'TEAM_ID': TEAM, 'BUNDLE_ID': 'com.old.rogers'}}))
+        (self.root / 'signing/installed').write_text(json.dumps({DEVICE: {'TEAM_ID': TEAM, 'BUNDLE_ID': 'com.old.roger'}}))
         result = self.helper_call('preflight', '--install')
         self.assertFails(result, '--new-identity')
         self.assertFalse(self.marker.exists())
@@ -153,7 +153,7 @@ if '--entitlements' in sys.argv:
         self.assertIn('loses access', allowed.stdout)
 
     def test_multiple_groups_and_placeholders_rejected(self):
-        path = self.root / 'Resources/Rogers.entitlements.in'
+        path = self.root / 'Resources/Roger.entitlements.in'
         original = path.read_text()
         path.write_text(original.replace('</array>', '<string>another.group</string></array>'))
         self.assertFails(self.helper_call('preflight'), 'exactly the app')
@@ -169,7 +169,7 @@ if '--entitlements' in sys.argv:
 
     def test_environment_overrides_config_even_when_empty(self):
         config = self.root / 'signing/local.config'
-        config.write_text("BUNDLE_ID='com.file.rogers'\nAPNS_ENVIRONMENT='production'\n")
+        config.write_text("BUNDLE_ID='com.file.roger'\nAPNS_ENVIRONMENT='production'\n")
         # Stop at the SDK lookup after preflight has accepted environment values.
         self.stub('xcrun', 'import sys\nsys.exit(83)\n')
         result = self.call('/bin/bash', 'build.sh')
@@ -234,17 +234,17 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
 """)
         (self.root / 'build/AppLogo.png').write_bytes(b'synthetic-logo')
         (self.root / 'binary').write_bytes(b'synthetic-executable')
-        (self.root / 'build/Rogers.app/OnePasswordCore.wasm').write_bytes(b'stale')
+        (self.root / 'build/Roger.app/OnePasswordCore.wasm').write_bytes(b'stale')
         result = self.helper_call('prepare', str(self.root / 'binary'), '27.2')
         self.assertEqual(result.returncode, 0, result.stderr)
-        app = self.root / 'build/Rogers.app'
+        app = self.root / 'build/Roger.app'
         self.assertEqual((app / 'policy.json').read_bytes(), (self.root / 'Resources/policy.json').read_bytes())
         self.assertFalse((app / 'OnePasswordCore.wasm').exists())
         self.assertIn(hashlib.sha256((app / 'policy.json').read_bytes()).hexdigest(), result.stdout)
         info = plistlib.loads((app / 'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleDisplayName'], 'Roger')
         self.assertEqual(info['CFBundleIdentifier'], BUNDLE)
-        entitlements = plistlib.loads((self.root / 'build/Rogers.entitlements').read_bytes())
+        entitlements = plistlib.loads((self.root / 'build/Roger.entitlements').read_bytes())
         self.assertEqual(entitlements['keychain-access-groups'], [TEAM + '.' + BUNDLE])
 
     def test_signed_entitlements_and_install_record(self):

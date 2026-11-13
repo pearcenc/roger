@@ -16,7 +16,7 @@
     {
       "id": "test-agent",
       "label": "Synthetic requester",
-      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMz+K2g0PafWZNW+Hemzfb6aIRuqTGRCKkHvueARBTVT"
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEDH6rwAOmcSs1RCJxB5t8ybh8PrMzq/gf1lbu2ARmC"
     }
   ],
   "v": 1

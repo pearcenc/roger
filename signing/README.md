@@ -18,7 +18,7 @@ Run from the repository root:
 Setup reads Apple Development identities from the login keychain, asks which one
 to use if necessary, derives the team ID from the certificate's subject OU, asks
 for a reverse-DNS prefix, and selects a physical iPhone from `devicectl`.
-It derives `<prefix>.rogers` as the bundle ID. It uses the optional authenticated
+It derives `<prefix>.roger` as the bundle ID. It uses the optional authenticated
 `asc` CLI to register that ID with Push Notifications, register the phone and
 create/download a development profile. Otherwise it explains the corresponding
 steps at <https://developer.apple.com/account/resources/> and asks for the

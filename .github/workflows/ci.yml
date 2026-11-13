@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
 concurrency:
-  group: rogers-ci-${{ github.event_name }}-${{ github.ref }}
+  group: roger-ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read

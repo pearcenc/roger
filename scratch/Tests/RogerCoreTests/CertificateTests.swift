@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
-@testable import RogersCore
+@testable import RogerCore
 
 @Test func mpintEncoding() {
     var wire = SSHWire()

@@ -1,6 +1,6 @@
-# Go best practices for Rogers
+# Go best practices for Roger
 
-This is the engineering standard for all Go code in the repository: `rogers-broker`, `mint`, and their shared packages. It applies general Go practice to a small security-sensitive service. Reviewers hold changes to it. Where a rule here conflicts with a requirement in the [specification](spec/00-overview.md), the requirement governs.
+This is the engineering standard for all Go code in the repository: `roger-broker`, `mint`, and their shared packages. It applies general Go practice to a small security-sensitive service. Reviewers hold changes to it. Where a rule here conflicts with a requirement in the [specification](spec/00-overview.md), the requirement governs.
 
 ## 1. Toolchain and module
 

@@ -11,15 +11,15 @@ Run locally:
 
 ```sh
 swift test
-ssh-keygen -q -t ed25519 -N '' -f /tmp/rogers-leaf
-swift run certificate-spike /tmp/rogers-leaf.pub spike@test 127.0.0.1/32 /tmp/rogers-cert
-ssh-keygen -Lf /tmp/rogers-cert/leaf-cert.pub
+ssh-keygen -q -t ed25519 -N '' -f /tmp/roger-leaf
+swift run certificate-spike /tmp/roger-leaf.pub spike@test 127.0.0.1/32 /tmp/roger-cert
+ssh-keygen -Lf /tmp/roger-cert/leaf-cert.pub
 ```
 
 In a restricted workspace, the tested build command was:
 
 ```sh
-CLANG_MODULE_CACHE_PATH=/tmp/rogers-clang-cache swift test --disable-sandbox --scratch-path /tmp/rogers-spike-build
+CLANG_MODULE_CACHE_PATH=/tmp/roger-clang-cache swift test --disable-sandbox --scratch-path /tmp/roger-spike-build
 ```
 
 Verified: Swift build, two Swift Testing tests (mpint sign padding and signature

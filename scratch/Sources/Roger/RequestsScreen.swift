@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 import CryptoKit
-import RogersCore
+import RogerCore
 
 struct RogerLogo: View {
     var body: some View {
@@ -97,7 +97,7 @@ struct RequestsScreen: View {
                     }.padding(20).background(.regularMaterial)
                 }
             }
-            .sheet(isPresented: $settings) { RogersSettings(model: model) }
+            .sheet(isPresented: $settings) { RogerSettings(model: model) }
             .task {
                 model.load()
                 while !Task.isCancelled {
@@ -140,7 +140,7 @@ struct RequestReview: View {
                             .frame(width: 72, height: 72).background(.teal.opacity(0.1), in: RoundedRectangle(cornerRadius: 22))
                         Text(request.isSecretSimulation ? "Release 1Password\nsecret" : "Allow SSH\naccess?").font(.system(.largeTitle, design: .rounded, weight: .bold))
                         Text(request.isSecretSimulation ? (request.itemName ?? "Demo item") : "Docker test host").font(.title2.weight(.semibold))
-                        Text(request.isSecretSimulation ? "Rogers Demo vault" : "Sign in as \(request.requestedAccount)").font(.title3).foregroundStyle(.secondary)
+                        Text(request.isSecretSimulation ? "Roger Demo vault" : "Sign in as \(request.requestedAccount)").font(.title3).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Requested SSH user").font(.caption).foregroundStyle(.secondary)
@@ -272,7 +272,7 @@ struct DenialDialog: View {
     }
 }
 
-struct RogersSettings: View {
+struct RogerSettings: View {
     @Bindable var model: SpikeModel
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false

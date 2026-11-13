@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import CryptoKit
 import LocalAuthentication
 import Security
-import RogersCore
+import RogerCore
 
 struct SpikeError: LocalizedError {
     let message: String
@@ -13,7 +13,7 @@ struct SpikeError: LocalizedError {
 
 // Permanent enclave key; a fresh authentication context is used for every signature.
 enum PhoneCA {
-    static var tag: Data { Data(((Bundle.main.bundleIdentifier ?? "Rogers") + ".ssh-ca.v1").utf8) }
+    static var tag: Data { Data(((Bundle.main.bundleIdentifier ?? "Roger") + ".ssh-ca.v1").utf8) }
     static func lookup(context: LAContext? = nil) throws -> SecKey? {
         var query: [String: Any] = [kSecClass as String: kSecClassKey,
             kSecAttrApplicationTag as String: tag, kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
@@ -163,7 +163,7 @@ struct DockerTestResult: Codable {
     func show(_ key: SecKey) throws {
         let point = try PhoneCA.point(key)
         caPoint = point
-        caURL = try save("ecdsa-sha2-nistp256 " + PhoneCA.publicBlob(point).base64EncodedString() + "\n", name: "rogers-ca.pub")
+        caURL = try save("ecdsa-sha2-nistp256 " + PhoneCA.publicBlob(point).base64EncodedString() + "\n", name: "roger-ca.pub")
     }
     func save(_ text: String, name: String) throws -> URL {
         let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -273,13 +273,13 @@ struct DockerTestResult: Codable {
 
 }
 
-@main struct RogersApp: App {
+@main struct RogerApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var delegate
     var body: some Scene { WindowGroup { RequestsScreen(model: SpikeModel.shared) } }
 }
 
 #else
-@main enum RogersApp {
-    static func main() { print("Rogers is an iPhone app. Use build.sh to build for iOS.") }
+@main enum RogerApp {
+    static func main() { print("Roger is an iPhone app. Use build.sh to build for iOS.") }
 }
 #endif

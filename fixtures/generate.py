@@ -43,7 +43,7 @@ def parts(blob):
 
 
 def cert_text(blob):
-    return (ALGORITHM + ' ' + base64.b64encode(blob).decode() + ' rogers-public-test-fixture\n').encode()
+    return (ALGORITHM + ' ' + base64.b64encode(blob).decode() + ' roger-public-test-fixture\n').encode()
 
 
 def bootstrap(refresh):
@@ -66,7 +66,7 @@ def bootstrap(refresh):
         ('one-source', '192.0.2.10/32'),
         ('several-sources', '192.0.2.10/32,198.51.100.0/24'),
     ], start=1):
-        ssh('-q', '-s', ca, '-I', 'rogers:' + REQUEST_ID,
+        ssh('-q', '-s', ca, '-I', 'roger:' + REQUEST_ID,
             '-n', 'example:test-host:agent', '-z', str(serial),
             '-V', '20260101000000Z:20260101000500Z',
             '-O', 'clear', '-O', 'permit-pty', '-O', 'source-address=' + addresses,
@@ -175,15 +175,15 @@ def generated():
         elif name == 'unknown-requester':
             value['hosts'][0]['requesters'][0]['id'] = 'unknown'
         elif name == 'token-member':
-            value['token'] = 'ROGERS-CANARY-synthetic-token-not-a-credential'
+            value['token'] = 'ROGER-CANARY-synthetic-token-not-a-credential'
         emit('policy/invalid/' + name + '.json', value)
     emit('onepassword/item.json', {
         'id': 'synthetic-item', 'title': 'Synthetic fixture', 'category': 'Login',
         'vaultId': 'synthetic-vault', 'sections': [], 'tags': [], 'websites': [], 'files': [],
         'version': 1, 'createdAt': '2026-01-01T00:00:00Z', 'updatedAt': '2026-01-01T00:00:00Z',
-        'notes': 'ROGERS-CANARY-synthetic-notes',
+        'notes': 'ROGER-CANARY-synthetic-notes',
         'fields': [{'id': 'password', 'title': 'password', 'fieldType': 'Concealed',
-                    'value': 'ROGERS-CANARY-synthetic-password'}],
+                    'value': 'ROGER-CANARY-synthetic-password'}],
     })
     emit('inventory.json', {'stage': 'M0', 'generated': sorted(output),
                            'pending': ['M1: canonical signed messages from Go and Swift',

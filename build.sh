@@ -36,7 +36,7 @@ if [ "$NEW_IDENTITY" = 1 ]; then PREFLIGHT+=(--new-identity); fi
 swift scripts/signing.swift "${PREFLIGHT[@]}"
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
-FLAGS=(--scratch-path "$PWD/build/swift-ios" --product Rogers --configuration release
+FLAGS=(--scratch-path "$PWD/build/swift-ios" --product Roger --configuration release
   --triple arm64-apple-ios18.0 --sdk "$SDK"
   -Xlinker -platform_version -Xlinker ios -Xlinker 18.0 -Xlinker "$SDK_VERSION")
 swift build "${FLAGS[@]}"
@@ -44,11 +44,11 @@ BIN="$(swift build "${FLAGS[@]}" --show-bin-path)"
 mkdir -p build/logo-preview
 qlmanage -t -s 1024 -o "$PWD/build/logo-preview" "$PWD/Resources/Logo.svg" >/dev/null
 swift scripts/icons.swift build/logo-preview/Logo.svg.png
-swift scripts/signing.swift prepare "$BIN/Rogers" "$SDK_VERSION"
-codesign --force --timestamp=none --sign "$DEV_IDENTITY" --entitlements build/Rogers.entitlements build/Rogers.app
+swift scripts/signing.swift prepare "$BIN/Roger" "$SDK_VERSION"
+codesign --force --timestamp=none --sign "$DEV_IDENTITY" --entitlements build/Roger.entitlements build/Roger.app
 swift scripts/signing.swift verify "${PREFLIGHT[@]:1}"
 if [ "$INSTALL" = 1 ]; then
-  xcrun devicectl device install app --device "$DEVICE_ID" build/Rogers.app
+  xcrun devicectl device install app --device "$DEVICE_ID" build/Roger.app
   swift scripts/signing.swift record
 fi
-printf 'Built and verified build/Rogers.app\n'
+printf 'Built and verified build/Roger.app\n'
