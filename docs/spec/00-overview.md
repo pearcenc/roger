@@ -2,7 +2,7 @@
 
 Rogers lets one operator approve short-lived SSH access and 1Password secret releases from an iPhone. It is built for a single homelab: one operator, one phone, a handful of hosts and agents. The phone is the SSH certificate authority: its Secure Enclave key signs OpenSSH user certificates for keys that agents generate and keep. A self-hosted broker queues requests and relays results; it never holds the privileged CA key. A secret release is one more certificate: it lets the requester log in to a vault gate and run a single command that prints one named 1Password item.
 
-This specification replaces the design notebook of 2026-11-10 to 2026-11-12. Nothing described here has been built or deployed. The repository contains no Swift or Go code yet; these documents define what to build.
+This specification replaces the design notebook of 2026-11-10 to 2026-11-12 and incorporates the findings of the iPhone spike that closed on 2026-11-12. These documents define the target system. Nothing in the repository implements it yet. The spike's throwaway code is kept under [`scratch/`](../../scratch/README.md) for reference; it is not the implementation and not a starting point for one (see [Spike findings](#spike-findings)).
 
 ## Documents
 
@@ -10,7 +10,7 @@ This specification replaces the design notebook of 2026-11-10 to 2026-11-12. Not
 | --- | --- |
 | [Architecture](../architecture.md) | Components, trust boundaries, deployment, UML sequence, state, and class diagrams |
 | [01 Protocol](01-protocol.md) | Byte formats, signatures, HTTP API, state machines, file formats |
-| [02 iOS app](02-ios-app.md) | SwiftUI app and `RogersCore` library |
+| [02 iOS app](02-ios-app.md) | SwiftUI app, shown to the operator as Roger, and `RogersCore` library |
 | [03 Broker and mint](03-broker.md) | Go broker service and `mint` requester CLI |
 | [04 SSH policy and hosts](04-ssh-policy-and-hosts.md) | Certificate shapes, real enforcement limits, host enrollment, rotation |
 | [05 Secret release](05-secret-release.md) | Optional vault gate: phone-approved release of 1Password items over SSH |
@@ -34,13 +34,15 @@ The words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY carry their RFC 2119 meani
 
 Every requirement is covered by at least one test case in the [test specification](../testing/test-spec.md). A change to a requirement MUST update the covering tests in the same change. IDs are never reused: when a requirement is removed its ID is retired, so the numbering has gaps.
 
+The project, its repository, its SwiftPM targets, its binaries, its bundle and keychain identifiers, and its protocol domain tags are named Rogers. The iPhone app's visible name is **Roger**. These documents say “the app” or “Roger” for what the operator sees and keep `Rogers` for identifiers. Nothing here renames a target, a binary, or an identifier.
+
 Examples use placeholder identities (`broker.example`, `storage-01`, `agent-host-03`). No requirement depends on the author's infrastructure, Apple account, or other repositories. Bundle identifiers, Apple teams, APNs credentials, broker addresses, requester identities, and inventory are deployment configuration.
 
 ## Scope
 
 In scope for v1:
 
-- An iPhone app that holds a Secure Enclave P-256 SSH user CA, reviews typed requests, and constructs and signs OpenSSH user certificates for Ed25519 leaf keys.
+- An iPhone app, shown to the operator as Roger, that holds a Secure Enclave P-256 SSH user CA, presents pending requests as its main screen, reviews typed requests, and constructs and signs OpenSSH user certificates for Ed25519 leaf keys.
 - A Go broker that authenticates phones and requesters, stores a durable request queue, relays results, sends optional APNs wake-ups, and emits audit events as JSON Lines on stdout for the system logger.
 - A Go CLI, `mint`, that generates an ephemeral key, requests a certificate, and runs `ssh`.
 - An offline path: request and certificate exchanged as files, with no broker.
@@ -57,7 +59,8 @@ Out of scope for v1:
 - YubiKey PIV signing over NFC. It remains an unverified future track and blocks nothing.
 - Profiles, and any certificate limited to one named command on an ordinary host. That needs a dispatcher on every host, which v1 does not define.
 - Port, agent, and X11 forwarding. The codec cannot encode those permissions.
-- Importing phone policy at run time. Policy changes by rebuilding the app.
+- Importing or editing phone policy at run time. Policy, guardrails included, changes by rebuilding the app.
+- Automatic and bulk approval. A policy that restricts nothing means the operator decides each request, never that a request is approved without review.
 - Any CA held by the broker, including an automatic read-only diagnostics issuer.
 - Cancelling a pending request. A request ends when it is decided or expires.
 - Audit files, rotation, retention, and direct export to a logging service. The operator pipes the JSON Lines stream wherever it should go.
@@ -80,17 +83,21 @@ Secret release is not a fifth flow. It is issuance and authentication against on
 | Term | Meaning |
 | --- | --- |
 | Operator | The person who runs the broker, owns the phone, and configures hosts |
-| Phone | The iPhone running the Rogers app |
+| Phone | The iPhone running the app, which the operator sees as Roger |
 | Broker | The `rogers-broker` service |
 | Requester | An enrolled machine identity that submits requests, usually an agent running `mint` |
+| Account | The SSH login user that a request names; one per request |
 | Leaf key | The ephemeral Ed25519 key pair `mint` generates for one request |
 | CA key | The phone's Secure Enclave P-256 key that signs SSH user certificates |
 | Transport key | The phone's Secure Enclave P-256 key that authenticates HTTP requests |
 | Requester identity key | A requester's long-lived Ed25519 key for HTTP authentication and intent signatures |
 | Intent | The requester-signed canonical statement of what is requested |
 | Certificate shape | One of three fixed sets of certificate options and validity, chosen by the kind of host and by whether the request names an item |
-| Host manifest | The broker's operator-edited list of hosts, their accounts, and the phone CA that serves each, used for discovery and routing |
-| Phone policy | The phone's own trusted list of requester keys and its mapping from host, account, and requester to a principal and source addresses; bundled into the app at build time |
+| Host manifest | The broker's operator-edited list of hosts, the accounts that may be requested on each where it restricts them, and the phone CA that serves each, used for discovery and routing |
+| Phone policy | The phone's own trusted list of requester keys, the requesters that may ask for each host, each host's principal prefix, and optional guardrails; bundled into the app at build time |
+| Principal prefix | The operator-chosen string in phone policy, unique to one host, from which the phone derives a certificate's principal: the prefix, a colon, and the account |
+| Guardrail | An optional phone-policy list, `allowedAccounts` or `allowedSourceCIDRs`, that bounds what a requester may ask for on a host. Absent, it restricts nothing and the operator decides; empty, it permits nothing |
+| Denial note | Optional text the operator types when denying, returned to the requester as `denialReason` |
 | Vault gate | The `rogers-vault` process, with the `sshd` in front of it, that holds a 1Password token for one vault and releases items |
 | Vault host | The manifest and policy entry for a vault gate |
 | Item | One 1Password vault item, the unit of release; identified by ID and shown to the operator by name |
@@ -129,7 +136,14 @@ The notebook left several choices open. This specification fixes them so impleme
 | D24 | Who verifies a certificate before use | The phone after signing, the broker on upload, and `sshd` at login; `mint` pins no CA | Only `sshd` is a security boundary. The broker's check feeds the audit record; a pinned CA in `mint` would be a second copy of trust to rotate |
 | D25 | Replay protection for HTTP requests | A 90-second timestamp window and no nonce cache | Every route is read-only or idempotent, so a replay changes nothing |
 | D26 | Audit delivery | Running services emit JSON Lines directly on stdout for the system logger; diagnostics go to stderr | Collection, rotation, retention, and processing belong to the system logger; Rogers has no audit spool or replay cursor and does not promise crash-atomic log delivery |
-| D27 | Source addresses | One list per host, account, and requester in phone policy | The requester does not choose among routes, and one requester's certificate is not usable from another's address |
+| D27 | Source addresses | Named by the requester in the signed request, shown in full on the review, and always encoded as `source-address`; phone policy may bound them with an optional guardrail | The operator reviews the actual values instead of trusting a list written in advance, and a guardrail remains where a fixed bound is wanted |
+| D28 | Account and source guardrails | Optional `allowedAccounts` and `allowedSourceCIDRs` per host and requester in phone policy; absent means unrestricted and operator-decided, empty means nothing | A restriction is a guardrail, not a prerequisite for every approval; requester enrollment and intent verification stay mandatory |
+| D29 | Principal | Derived by the phone as the host's `principalPrefix`, a colon, and the reviewed account; never taken from the request | A certificate carries principals, not login names; derivation keeps principals host-qualified when accounts are not listed in advance |
+| D30 | Denial | Deny opens a dialog with an optional note of up to 4096 bytes, returned to the owning requester as `denialReason` beside the denial code | The agent learns why and can change course, through the one existing decision lifecycle |
+| D31 | Main screen | The pending queue: an empty state for none, the review itself for one, a list for several; no result screen and no history there | The app is an approval surface, and one pending request should cost no extra tap |
+| D32 | App name | The app's visible name is Roger; identifiers, targets, binaries, and domain tags stay Rogers | A display name must never replace the CA or invalidate pairing |
+
+D27 through D29 came from the spike as agreed behavior. Their exact schemas are defaults that still need agreement; see [Open specification choices](#open-specification-choices).
 
 ## What approval does and does not mean
 
@@ -138,6 +152,11 @@ These boundaries shape every screen and document. Implementations MUST NOT claim
 - The Secure Enclave protects key extraction. App code still decides what bytes to sign. The design trusts the installed app and its build path.
 - A compromised broker can lie about inventory and can drop, delay, or withhold requests. It cannot alter a request, because the requester's signature covers every field the phone shows, and phone-side construction prevents hidden certificate fields. Neither makes a requester's own claims true.
 - An intent signature authenticates a machine identity. It does not prove an uncompromised agent or a truthful reason.
+- The login user and the source addresses on the review are what the requester asked for, covered by its signature. The phone shows them and can bound them with guardrails; it does not choose them. A broad source range restricts little, and `0.0.0.0/0` restricts nothing.
+- A certificate names a principal, not a login user. Approval creates no account and overrides neither `sshd` nor operating-system permissions: the target host decides which accounts accept which principals.
+- A policy dimension with no guardrail is not automatic approval. Every request needs the operator's decision and a biometric authorization.
+- The broker's acknowledgment of a decision is not evidence of a login or a release. The app never claims that a host accepted a certificate or that a secret was released.
+- A denial note is text for the requester to read. It carries no authority: no tool executes it, evaluates it, or infers privileged instructions from it.
 - A certificate approval is not a per-command or single-login approval. A valid certificate can authenticate repeatedly until it expires.
 - A shell certificate grants whatever its account can do, including any `sudo` the account has. Rogers restricts where and when the login can happen, not what it does.
 - Certificate expiry does not end sessions or running jobs.
@@ -148,7 +167,7 @@ These boundaries shape every screen and document. Implementations MUST NOT claim
 
 ## Accepted known limitations
 
-In addition to the approval limits above, v1 accepts shell-created persistent access, mistakes in manually configured principal mappings, and broker redirection to another already-known SSH host. Rogers does not prevent an approved account from installing alternate access, and does not derive or enforce uniqueness of policy principals, and does not independently bind a broker-supplied destination to the requested host ID. A redirected attacker-controlled host whose key is already trusted can fabricate output; it cannot thereby authenticate to the intended host or obtain the real vault item. See [04, Known limitations](04-ssh-policy-and-hosts.md#3-known-limitations). These are documented boundaries, not planned additions to v1 enforcement.
+In addition to the approval limits above, v1 accepts shell-created persistent access, requester-chosen source addresses bounded only by review and optional guardrails, mistakes in operator-supplied principal prefixes and host principals files, and broker redirection to another already-known SSH host. Rogers does not prevent an approved account from installing alternate access, does not pin a requester to a source address, cannot check that each host admits only its own principals, and does not independently bind a broker-supplied destination to the requested host ID. A redirected attacker-controlled host whose key is already trusted can fabricate output; it cannot thereby authenticate to the intended host or obtain the real vault item. See [04, Known limitations](04-ssh-policy-and-hosts.md#3-known-limitations). These are documented boundaries, not planned additions to v1 enforcement.
 
 ## Milestones
 
@@ -166,6 +185,10 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 
 Do not start M3 until a certificate built in M1 and M2 authenticates to a real `sshd`. Inspection with `ssh-keygen -L` is not verification.
 
+Within M1, the request and intent fields for the account and the source addresses come first, with their shared vectors, after the [open specification choices](#open-specification-choices) are agreed. The denial schema, the main screen, and Settings all build on them.
+
+The iPhone spike ran ahead of this order to try the app's design on a real phone. It satisfies no milestone exit: its requests carried no signed intent, and its helper was not the broker. What it did show is recorded under [Spike findings](#spike-findings).
+
 The first host is a disposable Linux `sshd`. Move to an operator-selected host, and migrate any access-path infrastructure, only after the recovery drill (E2E-503) has passed.
 
 ## Open validation items
@@ -182,4 +205,44 @@ The specification cannot settle these on paper. Each has a test that settles it.
 | `sshd` applies a certificate's forced command so that a release certificate for one item cannot read another | IOP-011, E2E-403 |
 | The source address that the vault host's `sshd` observes under the chosen packaging | E2E-402 |
 | Behavior on macOS and Windows `sshd` | Not covered in v1; Linux only |
+| Notification banners show the Roger icon on a delivered notification | E2E-307 |
+| The CA fingerprint and the policy digest survive display-name, icon, and provisioning-profile changes | E2E-112 |
 | Release-signing posture | Decision required before M6 exit |
+
+The spike gave one observation each for the first and fourth items, and for the CA fingerprint surviving a provisioning change ([Spike findings](#spike-findings)). One observation with throwaway code settles nothing; the listed cases still do.
+
+## Open specification choices
+
+The spike settled behavior, not every schema. The specification writes a default for each choice below so that the documents are complete and consistent. Each default needs the operator's agreement before the M1 vectors are generated, and changing one means changing the listed requirements and their tests in the same change.
+
+| Choice | Default written here | Requirements |
+| --- | --- | --- |
+| Schema and scope of the guardrails | `allowedAccounts` and `allowedSourceCIDRs` on each host's requester entry in phone policy | PRO-040, SSH-016 |
+| How the principal is derived | One `principalPrefix` per host in phone policy, then a colon and the account | PRO-040, SSH-017 |
+| Where the broker restricts accounts | Optional `accounts` lists in the manifest and in each registry access entry | PRO-038, PRO-039, BRK-009 |
+| IPv6 source addresses | Not specified, and rejected until a canonical form is chosen. The spike implemented IPv4 only; that was a limit of the spike, not a decision to exclude IPv6 | PRO-004, PRO-047 |
+| Cap on source CIDRs | 32 per request, as in the spike, with no size cap beyond the certificate limit | PRO-047 |
+| Where history is viewed | A History view reached from Settings | IOS-031 |
+| Machine-readable `mint` status | None in v1; a denial note goes to standard error | MNT-013 |
+
+## Spike findings
+
+A spike on 2026-11-12 built a throwaway iPhone app, a Python push helper, and a disposable Docker `sshd` to try the app's design on a physical phone. Its code and notes are under [`scratch/`](../../scratch/README.md). The behavior the operator settled on there is now in these documents as requirements. The observations:
+
+- SwiftPM cross-compilation and command-line signing produced an app that installed and ran on the phone.
+- A Secure Enclave P-256 key on a physical iPhone signed OpenSSH user certificates that the Docker `sshd` accepted, including one run from push to approval to certificate to login. A repeat login succeeded. A missing certificate, a wrong leaf key, and a tampered signature were rejected.
+- The CA fingerprint stayed the same across an app update that changed the provisioning profile and added push.
+- Approvals and denial notes for simulated 1Password requests reached the helper. The simulation contacted no vault and shows nothing about secret release.
+- Notification banners showed a generic placeholder icon although icon lookups returned the right image. A phone restart was tried, and no correct banner has been observed since. The issue is open until E2E-307 passes.
+- Not exercised: biometric cancellation, lockout, rejection of an expired certificate, and everything that depends on signed intents, the broker, or `mint`.
+
+The spike took shortcuts that are not part of this specification and MUST NOT be carried into the implementation:
+
+- a Python helper in place of the broker, with its `/responses` routes, CLI strings, and file layouts;
+- a bearer token baked into the app, and hard-coded Docker hosts, identities, and addresses;
+- requests with no requester intent signature, and uploads with no phone transport signature;
+- a default account when a request named none;
+- a principal taken from the request or built as the account plus `@test`;
+- the response member name `reason` for what this specification calls `denialReason`;
+- a success message or a broker response treated as proof that a host accepted a certificate;
+- a simulated secret approval standing in for the vault gate.

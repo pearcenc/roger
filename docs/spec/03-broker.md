@@ -2,7 +2,7 @@
 
 The broker is a durable, authenticated queue between requesters and phones. It validates and stores requests, routes them to the right phone, verifies and stores results, sends optional wake-up pushes, and records audit events. `mint` is the requester CLI. Both are Go programs in one module and follow the [Go best practices](../go-best-practices.md). The same module builds a third program, the vault gate `rogers-vault`, which is specified in [05 Secret release](05-secret-release.md). Formats are defined in [01 Protocol](01-protocol.md).
 
-The broker never holds the privileged SSH CA private key, any requester's ephemeral private key, or a 1Password credential, and it never signs a privileged certificate. It holds no certificate policy either: principals and options exist only in phone policy and on the hosts.
+The broker never holds the privileged SSH CA private key, any requester's ephemeral private key, or a 1Password credential, and it never signs a privileged certificate. It holds no certificate policy either: principals, options, and guardrails on accounts or source addresses exist only in phone policy and on the hosts.
 
 ## 1. Layout
 
@@ -73,7 +73,7 @@ State lives in `<stateDir>/rogers.db`, a SQLite database in WAL mode, and in pro
 | `setup_windows` | Open pairing windows: expiry, consumed flag |
 | `phones` | Transport key, CA key, fingerprints, label, revoked flag, registration body hash |
 | `push_tokens` | Phone, token, environment, topic, validity |
-| `requests` | Request ID, requester, body bytes, body hash, state, timestamps, target phone |
+| `requests` | Request ID, requester, body bytes, body hash, state, timestamps, target phone, denial code, denial note |
 | `artifacts` | Request ID, artifact bytes, artifact hash, CA fingerprint, serial, leaf fingerprint |
 
 | ID | Requirement |
@@ -86,7 +86,7 @@ State lives in `<stateDir>/rogers.db`, a SQLite database in WAL mode, and in pro
 | ID | Requirement |
 | --- | --- |
 | BRK-008 | Every `/v1` route except `POST /v1/phones` passes through one middleware that verifies the request signature under PRO-017 and attaches a typed caller identity, either requester or phone, to the request context. Handlers read identity only from that context. The middleware writes nothing to the database for a request that authenticates. Authentication failures are audited under the bounds of AUD-015. |
-| BRK-009 | Authorization is checked in the handler's service call, not only at the route. A requester's access comes from `requesters.json`. A phone's work comes from the manifest entries that name its CA. A phone can never call requester routes, and a requester can never call phone routes. |
+| BRK-009 | Authorization is checked in the handler's service call, not only at the route. A requester's access comes from `requesters.json` and the manifest under PRO-039. An `accounts` list that is absent at either layer restricts nothing at that layer, and the broker MUST NOT turn an absent list into a denial: on an enrolled host that restricts no account, any valid account may be requested and still needs the phone's approval. A phone's work comes from the manifest entries that name its CA. A phone can never call requester routes, and a requester can never call phone routes. |
 
 ## 5. Manifest and requester registry
 
@@ -131,10 +131,11 @@ To send this phone requests for a host, set that host's caFingerprint in
 
 | ID | Requirement |
 | --- | --- |
-| BRK-014 | On `POST /v1/requests` the broker validates the body under PRO-021, verifies the intent under PRO-024, checks that the requester's registry entry lists the host and account, and resolves the target phone from the host's `caFingerprint`. If no registered, unrevoked phone has that CA, it answers `forbidden`. It applies the item rule of PRO-043 from the host's `kind`. The broker does not contact the vault gate and does not check the item's name. It then stores the exact body bytes in a transaction, then emits `request.created` on stdout and schedules a push. |
+| BRK-014 | On `POST /v1/requests` the broker validates the body under PRO-021, including the account and the source addresses, verifies the intent under PRO-024, checks that the manifest and the requester's registry entry permit the host and account, and resolves the target phone from the host's `caFingerprint`. If no registered, unrevoked phone has that CA, it answers `forbidden`. It applies the item rule of PRO-043 from the host's `kind`. The broker checks the source addresses for form only: whether the requested account and CIDRs are acceptable is decided on the phone. The broker does not contact the vault gate and does not check the item's name. It then stores the exact body bytes in a transaction, then emits `request.created` on stdout and schedules a push. |
 | BRK-015 | State transitions use a single `UPDATE … WHERE state = ?` compare-and-set and treat zero affected rows as a lost race. A sweeper moves requests past their deadline to `expired`; handlers also apply expiry lazily on read so that a late sweeper cannot extend a deadline. |
-| BRK-016 | On a result upload the broker parses the certificate with the strict checks of PRO-011 and verifies: the leaf key equals the request's key; the signature key fingerprint equals both the uploading phone's registered CA fingerprint and the manifest's `caFingerprint` for the host; the signature is valid; the key ID is `rogers:<requestId>`; and `validBefore` is in the future. It compares the principal, the options, and the forced command with nothing: the broker holds no policy, and `sshd` and the vault gate are what enforce those fields. An artifact that fails is rejected, audited as `request.result.invalid`, and leaves the request `pending`. A valid artifact and the transition to `issued` are stored in one transaction. After commit, the broker attempts to emit `ssh.certificate.stored`, including the serial, before writing the response (AUD-007). |
-| BRK-017 | Long polls wait on an in-process notification keyed by request ID, with the request's context and the `wait` bound, and always re-read state from the database before answering. The certificate is returned only to the authenticated owner. The broker records nothing about whether or when the owner fetched it. |
+| BRK-016 | On an approval upload the broker parses the certificate with the strict checks of PRO-011 and verifies: the leaf key equals the request's key; the signature key fingerprint equals both the uploading phone's registered CA fingerprint and the manifest's `caFingerprint` for the host; the signature is valid; the key ID is `rogers:<requestId>`; and `validBefore` is in the future. It compares the principal, the options, and the forced command with nothing: the broker holds no policy, and `sshd` and the vault gate are what enforce those fields. An artifact that fails is rejected, audited as `request.result.invalid`, and leaves the request `pending`. A valid artifact and the transition to `issued` are stored in one transaction. After commit, the broker attempts to emit `ssh.certificate.stored`, including the serial, before writing the response (AUD-007). |
+| BRK-027 | On a denial upload the broker validates the denial code and the optional note under PRO-048, and stores the code, the note, and the transition to `denied` in one transaction before it answers `200`. Idempotency follows PRO-029 over the code and the exact note. After commit it emits `request.denied` with the denial code and without the note. The note is returned only to the owning requester, through `GET /v1/requests/{id}` and its long poll. The broker adds no route, state, or lifecycle for it. |
+| BRK-017 | Long polls wait on an in-process notification keyed by request ID, with the request's context and the `wait` bound, and always re-read state from the database before answering. The certificate, or a denial's code and note, is returned only to the authenticated owner. The broker records nothing about whether or when the owner fetched it. |
 | BRK-018 | The broker has no code path that generates, imports, or uses an SSH CA private key of any kind, and it never receives a requester's ephemeral private key. A request whose `publicKey` member is not a bare `ssh-ed25519` public key is rejected. |
 | BRK-019 | The broker enforces the per-requester pending bound, the total pending bound, and the per-requester creation rate from configuration, answering `rate_limited`. It collapses pushes so that one phone receives at most one push per 5 seconds. It offers no bulk-approval facility. |
 
@@ -151,7 +152,7 @@ To send this phone requests for a host, set that host's caFingerprint in
 | --- | --- |
 | BRK-022 | On `SIGINT` or `SIGTERM` the broker stops accepting connections, lets in-flight requests finish within a bounded grace period, and closes the database. On startup it runs migrations and expires overdue requests. No acknowledged result is lost across a crash. Audit output has the delivery limits of AUD-005 through AUD-008. |
 | BRK-023 | `GET /healthz` returns only `ok` or `degraded`. It returns `degraded` when the state database cannot be read. It reveals nothing else. |
-| BRK-024 | Operational logs are structured JSON, one object per line, written with `log/slog` to stdout for the system logger. Plain-text diagnostics go to stderr. They cover startup, configuration validation, latency, and push errors. Request and response bodies, `Authorization` headers, tokens, and secret values are never logged. Types that can hold sensitive data implement redacting log values. |
+| BRK-024 | Operational logs are structured JSON, one object per line, written with `log/slog` to stdout for the system logger. Plain-text diagnostics go to stderr. They cover startup, configuration validation, latency, and push errors. Request and response bodies, `Authorization` headers, tokens, denial notes, and secret values are never logged. Types that can hold sensitive data implement redacting log values. |
 | BRK-025 | Deterministic fault points for tests exist only in binaries built with the `faultinject` build tag. A release build contains no fault-injection code and ignores the related environment variable. |
 
 ## 10. mint
@@ -163,11 +164,12 @@ To send this phone requests for a host, set that host's caFingerprint in
   "brokerUrl": "https://broker.example",
   "requesterId": "agent-host-03",
   "identityFile": "~/.config/rogers/identity_ed25519",
+  "sourceAddresses": {"storage-01": ["100.64.0.10/32"]},
   "offlineManifest": "~/.config/rogers/hosts.json"
 }
 ```
 
-`offlineManifest` is optional. It names a local file in the host manifest format of PRO-038 that offline mode uses in place of `GET /v1/hosts`.
+`offlineManifest` is optional. It names a local file in the host manifest format of PRO-038 that offline mode uses in place of `GET /v1/hosts`. `sourceAddresses` is optional. It maps a host ID to the CIDRs that `mint` requests for that host when the command line gives none (MNT-012).
 
 | Command | Effect |
 | --- | --- |
@@ -180,7 +182,7 @@ To send this phone requests for a host, set that host's caFingerprint in
 | `mint secrets list [--host HOST] [--reason TEXT]` | Request a list certificate, wait for approval, log in to the vault host, and print item IDs, names, and categories |
 | `mint secrets get ITEM-ID --name NAME [--host HOST] [--reason TEXT] [--show]` | Request a release certificate, wait for approval, log in to the vault host, and print the item |
 
-`--account` may be omitted when the host has exactly one account the requester may use.
+`--account` may be omitted when discovery lists exactly one account for the host. Every command that creates a request also accepts `--source CIDR`, which may be repeated (MNT-012). `mint` fills in nothing else: every request it sends names its account and its source addresses.
 
 | ID | Requirement |
 | --- | --- |
@@ -194,3 +196,5 @@ To send this phone requests for a host, set that host's caFingerprint in
 | MNT-008 | Offline mode writes a request file under PRO-041 with audience `offline`, keeps the leaf key in the private runtime directory, and on `complete` applies the checks of MNT-005 and takes the address and port from `offlineManifest`. It contacts no broker. |
 | MNT-009 | `mint secrets list` requests a certificate for a vault host with no item, checks it under MNT-005, runs `ssh` under MNT-006 with no remote command, and prints the item IDs, names, and categories from the gate's output. `mint secrets get` takes the item ID and the item name from its arguments, requests a certificate for the vault host with both, and runs `ssh` the same way. It passes the vault gate's standard output through unchanged, writes values only to standard output, never to standard error or logs, and refuses to write them to a terminal unless `--show` is given. It exits non-zero and prints no value when the release fails. `mint` keeps no copy of a list. When the manifest lists more than one vault host, `--host` is required. |
 | MNT-011 | Exit codes are stable: `0` success; `1` usage or configuration error; `2` denied; `3` expired; `4` certificate check failure; `5` broker or network failure; and for `mint ssh`, the exit status of `ssh` once it has started. |
+| MNT-012 | Every request names the source addresses its certificate is limited to: the CIDRs that the target's `sshd` observes for this requester. `mint` takes them from `--source`, or else from the `sourceAddresses` entry for the host in its configuration, and exits `1` without contacting the broker when neither gives one. It validates each CIDR under PRO-004 and rejects a non-canonical one instead of correcting it. Before signing, it puts the set in the order PRO-047 requires and drops exact repeats. It requests `0.0.0.0/0` only when that CIDR was given explicitly. |
+| MNT-013 | When a request is denied, `mint` exits `2` and writes nothing to standard output. It reports the denial code on standard error and, when the approver supplied a note, the note as well, labeled as text from the approver. The note is untrusted (PRO-048): `mint` replaces control characters other than line feed and tab with a visible placeholder before printing, never passes the text to a shell or interprets it, and never writes it to a certificate file, to secret output, or to a log. `mint` has no machine-readable status output in v1; one added later MUST carry the note as a JSON string member named `denialReason`. |

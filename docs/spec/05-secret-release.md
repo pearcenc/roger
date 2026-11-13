@@ -8,7 +8,7 @@ A release is an ordinary certificate request. There is no second approval protoc
 
 1. The requester knows the item's ID and name, from its own configuration or from an earlier list.
 2. The requester asks the broker for a certificate for the vault host and names one item by ID and name. Its signed intent covers both.
-3. The phone resolves the request in its own policy and shows the operator the item name, the requester, and the reason. The phone does not contact the vault gate.
+3. The phone resolves the request in its own policy and shows the operator the item name, the requester, the requested login user and source addresses, and the reason. The phone does not contact the vault gate.
 4. On approval the phone signs a certificate whose forced command is the gate's `release` command followed by the item ID and the encoded item name.
 5. The requester logs in to the vault host with that certificate. `sshd` runs the forced command. The vault gate reads the item, confirms that it has the approved name, and writes it to the SSH channel.
 
@@ -44,7 +44,7 @@ The security properties come from OS account separation (SEC-002), the `sshd` co
 
 A vault gate has its own host ID in the manifest and in phone policy, even when it shares an address with another entry. Its principal is qualified with that host ID (SSH-008).
 
-The source address in a vault gate certificate is the address that the vault host's `sshd` observes (SSH-003). Over loopback that is the loopback address. Behind container or NAT networking it is often a gateway address, and the operator confirms it before writing the policy.
+The source address in a vault gate certificate is the address that the vault host's `sshd` observes (SSH-003). Over loopback that is the loopback address. Behind container or NAT networking it is often a gateway address. The requester names it in its request, and the operator confirms it before approving or writing a guardrail for it.
 
 ## 4. Configuration and startup
 
@@ -100,7 +100,7 @@ Item names can themselves be sensitive, so the list is released the way an item 
 | ID | Requirement |
 | --- | --- |
 | SEC-008 | A request for a vault host is a certificate request that either carries an item ID and the item's name, or carries neither and asks for the list (PRO-043). The broker handles it as it handles any certificate request: it does not contact the vault gate, does not check the name, and stores no secret-specific state. Every requester with access to the vault host's release account can ask for the list and for any item in that vault. Per-item control is the operator's approval and nothing else. |
-| SEC-009 | The phone shows the item name that the request carries and contacts no one to check it (IOS-024). The name is a claim by the requester. It becomes trustworthy at release, not at review: the phone binds the name it displayed into the certificate, and the vault gate releases the item only if the item's name equals it (PRO-046). A requester that asks for one item under another item's name obtains a certificate that releases nothing. The app renders the name as bounded plain text with the item ID inspectable (IOS-022). Secret values never appear in a push, a request, or a review screen. Denial releases nothing. |
+| SEC-009 | The phone shows the item name that the request carries and contacts no one to check it (IOS-024). The name is a claim by the requester. It becomes trustworthy at release, not at review: the phone binds the name it displayed into the certificate, and the vault gate releases the item only if the item's name equals it (PRO-046). A requester that asks for one item under another item's name obtains a certificate that releases nothing. The app renders the name as bounded plain text with the item ID inspectable (IOS-022). Secret values never appear in a push, a request, or a review screen. Denial, with or without a note (IOS-041), releases nothing and issues no certificate. |
 | SEC-010 | The phone signs a vault gate certificate with its CA key through the unchanged pipeline of [02 section 4](02-ios-app.md). The certificate carries the forced command of PRO-044, no extension, and a validity of 60 seconds. For a release, approval covers the item ID and the item name. An item renamed after approval is not released. The item's contents at the time of the read may differ from what they were at approval. |
 | SEC-011 | Rogers does not make a release single-use, and does not rotate, expire, or revoke the secret itself. A release certificate can log in repeatedly until it expires, and each login returns the same item. A requester that receives a value can keep and reuse it until the upstream credential is rotated or revoked. Every user-facing surface that shows the expiry uses the wording of IOS-023 and none implies a limit on secret use. Operator documentation recommends narrowly scoped, short-lived source credentials, and one item per set of values that may be released together. |
 

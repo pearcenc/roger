@@ -77,8 +77,8 @@ A crash, blocked or unavailable logger, or downstream retention policy can lose 
 
 | ID | Requirement |
 | --- | --- |
-| AUD-013 | Events are built from an allowlist of typed fields, never by serializing request or provider objects. They MUST NOT contain private keys, tokens, `Authorization` headers, secret values or fragments, hashes of values, HTTP bodies, or complete signed artifacts. Errors appear as sanitized categories. Untrusted strings are JSON-escaped and length-bounded. |
-| AUD-014 | Events carry stable IDs only. They never contain host display names, requester labels, item names, or requester reasons, and no setting adds them. Someone who needs the reason for a request reads it from the phone's history. |
+| AUD-013 | Events are built from an allowlist of typed fields, never by serializing request or provider objects. They MUST NOT contain private keys, tokens, `Authorization` headers, secret values or fragments, hashes of values, denial notes, HTTP bodies, or complete signed artifacts. Errors appear as sanitized categories. Untrusted strings are JSON-escaped and length-bounded. |
+| AUD-014 | Events carry stable IDs only. They never contain host display names, requester labels, item names, requester reasons, or denial notes, and no setting adds them. A denial event carries the denial code and IDs. Someone who needs the reason for a request, or the note on a denial, reads it from the phone's history. |
 | AUD-015 | Events for rejected, unauthenticated, and rate-limited requests are bounded: at most one `auth.failed` event in any 10-second window, and at most one `ratelimit.rejected` event per requester in any 10-second window, each carrying a count of suppressed repeats. These bounds limit log volume during unauthenticated flooding. |
 
 ## 8. Correlation

@@ -4,13 +4,13 @@ Rogers is an open-source, self-hosted system for approving short-lived SSH acces
 
 An optional vault gate lets agents request a whole item from one 1Password vault, or the list of its item names, with phone approval. Each is one more certificate: it lets the agent log in to the vault gate over SSH and run a single command that prints the approved item or the names. The vault gate has direct vault access and no network listener; the broker has neither.
 
-**Status: specification only.** No app, broker, or host configuration has been built or deployed. The repository holds the specification to implement; it contains no Swift or Go code yet. Target OS and version compatibility is unvalidated until the device tests pass.
+**Status: specification only, plus a closed spike.** No app, broker, or host configuration that implements the specification has been built or deployed. A throwaway iPhone spike tried the approval design on a physical phone. Its findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and its proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
 
 ## Components
 
 | Component | Stack | Role |
 | --- | --- | --- |
-| Rogers app | Swift, SwiftUI, SwiftPM | Holds the CA key, reviews requests, constructs and signs certificates |
+| Roger, the iPhone app (target `Rogers`) | Swift, SwiftUI, SwiftPM | Holds the CA key, shows pending requests, reviews them, constructs and signs certificates |
 | `rogers-broker` | Go | Authenticated durable queue between requesters and phones; optional push; audit events emitted as JSON Lines on stdout |
 | `mint` | Go | Requester CLI: ephemeral key, request, `ssh` |
 | `rogers-vault` | Go | Optional vault gate: holds the 1Password token for one vault and releases an item, or the item names, to a certificate for that action |
@@ -23,7 +23,7 @@ Start with the [specification overview](docs/spec/00-overview.md), then the [arc
 
 | Document | Contents |
 | --- | --- |
-| [Specification overview](docs/spec/00-overview.md) | Scope, glossary, resolved decisions, milestones |
+| [Specification overview](docs/spec/00-overview.md) | Scope, glossary, resolved decisions, milestones, open choices, spike findings |
 | [Architecture](docs/architecture.md) | Components, trust boundaries, UML flow and state diagrams |
 | [01 Protocol](docs/spec/01-protocol.md) | Byte formats, signatures, HTTP API, file formats |
 | [02 iOS app](docs/spec/02-ios-app.md) | SwiftUI app and `RogersCore` |
