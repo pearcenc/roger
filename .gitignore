@@ -11,3 +11,6 @@ fixtures/.keys/
 
 # macOS
 .DS_Store
+
+# Python helper caches
+__pycache__/

@@ -10,16 +10,20 @@ This document defines every byte format, signature, API route, state machine, an
 | PRO-002 | Binary values in JSON are standard base64 with padding. A key fingerprint is `SHA256:` followed by the unpadded standard base64 of the SHA-256 of the SSH public-key blob, as OpenSSH prints it. |
 | PRO-003 | Times are integer Unix seconds in UTC. Other 64-bit unsigned values, including certificate serials and audit sequences, are decimal strings in JSON. |
 | PRO-004 | Identifiers MUST match the grammars in the table below. A receiver MUST validate them before using them in a lookup, path, command argument, or signature. |
-| PRO-005 | `reason` is 0 to 256 bytes of UTF-8 and MUST NOT contain Unicode control characters (category Cc), U+2028, or U+2029. `itemName` is 1 to 256 bytes of UTF-8 under the same character rule. Both are bound into signed messages as exact bytes and sanitized only when rendered. |
+| PRO-005 | `reason` is 0 to 256 bytes of UTF-8 and MUST NOT contain Unicode control characters (category Cc), U+2028, or U+2029. `itemName` is 1 to 256 bytes of UTF-8 under the same character rule. Both are bound into signed messages as exact bytes and sanitized only when rendered. `denialReason` is 1 to 4096 bytes of UTF-8 that is not made only of whitespace. It may contain line breaks and any other Unicode text, is stored and returned byte for byte, enters no Rogers signed message other than the HTTP authentication of the upload that carries it, and is untrusted text to whoever renders it (PRO-048). |
 
 | Identifier | Grammar |
 | --- | --- |
 | `requestId` | 32 lowercase hexadecimal characters encoding 16 random bytes |
 | `hostId`, `requesterId`, `brokerId` | `[a-z0-9][a-z0-9._-]{0,62}` |
 | `account` | `[a-z_][a-z0-9_-]{0,31}` |
+| CIDR | An IPv4 network in canonical text: four decimal octets without leading zeros, `/`, and a prefix length from 0 to 32 without leading zeros, with every host bit zero; for example `100.64.0.10/32` or `10.0.0.0/8` |
 | Principal | 1 to 255 bytes in the range `0x21` to `0x7E`, excluding `,` |
+| `principalPrefix` | 1 to 222 bytes in the range `0x21` to `0x7E`, excluding `,` |
 | `itemId` | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
 | `gateCommand` | An absolute path: `/` followed by 1 to 254 characters from `A` to `Z`, `a` to `z`, `0` to `9`, `/`, `.`, `_`, and `-` |
+
+IPv6 CIDRs have no specified form yet. That is an [open choice](00-overview.md#open-specification-choices), not a decision to exclude IPv6. Until it is settled, a receiver rejects an IPv6 CIDR instead of guessing a canonical form.
 
 ## 2. Wire primitives
 
@@ -86,7 +90,7 @@ Rogers issues one certificate format: an Ed25519 user certificate signed by a P-
 | Name | Kind | `data` |
 | --- | --- | --- |
 | `force-command` | Critical option | A `string` holding the command (section 9.2) |
-| `source-address` | Critical option | A `string` holding comma-separated CIDR blocks |
+| `source-address` | Critical option | A `string` holding comma-separated CIDR blocks: the request's `sourceAddresses`, in order (PRO-047) |
 | `permit-pty` | Extension | Empty |
 
 These three are the only options Rogers can encode or decode. An option with a value nests its encoding: `data` is itself a `string` whose content is another `string` holding the value.
@@ -247,11 +251,12 @@ These are the only network routes in Rogers. The vault gate has no HTTP API.
   "publicKey": "ssh-ed25519 AAAA...",
   "hostId": "storage-01",
   "account": "agent-ops",
+  "sourceAddresses": ["100.64.0.10/32"],
   "intentSignature": "<base64, 64 bytes>"
 }
 ```
 
-A request to release a vault item adds `itemId` and `itemName` (section 9.1). Every request asks for one SSH user certificate; there is no other kind.
+A request to release a vault item adds `itemId` and `itemName` (section 9.1). Every request asks for one SSH user certificate; there is no other kind. Every request names the login account and the source addresses it wants that certificate limited to; neither has a default.
 
 `GET /v1/requests/{id}` returns the state and, when issued, the certificate:
 
@@ -269,13 +274,27 @@ A request to release a vault item adds `itemId` and `itemName` (section 9.1). Ev
 }
 ```
 
-A denied request carries `"denialCode"` instead of the three certificate members.
+A denied request carries `denialCode` in place of the three certificate members, and `denialReason` when the approver supplied a note (PRO-048):
+
+```json
+{
+  "v": 1,
+  "requestId": "9f2c4e5a0b1d4c7e8f3a6b9c0d1e2f34",
+  "state": "denied",
+  "createdAt": 1794480000,
+  "expiresAt": 1794480300,
+  "decidedAt": 1794480042,
+  "denialCode": "user_denied",
+  "denialReason": "Not during the backup window.\nAsk again after 02:00."
+}
+```
 
 | ID | Requirement |
 | --- | --- |
-| PRO-020 | `GET /v1/hosts` returns only the hosts and accounts that the caller's registry entry lists, with the members shown, plus the manifest digest. It MUST NOT return entries for other requesters or any phone policy. |
-| PRO-021 | `POST /v1/requests` MUST validate: `requesterId` equals the authenticated requester; `createdAt` is within 90 seconds of broker time; `expiresAt − createdAt` is between 30 and 300 seconds; `publicKey` is a bare `ssh-ed25519` public key; the requester's registry entry lists the host and account; the item rule of PRO-043 holds; and `intentSignature` verifies. The request ID is the idempotency key. Replaying a byte-identical body returns `200` with the current state. A different body under an existing ID returns `conflict`. A new request returns `201` and state `pending`. |
-| PRO-022 | `GET /v1/requests/{id}` returns state and decision metadata to the owning requester only. With `?wait=N`, where N is 0 to 30, the broker holds the response until the state is no longer `pending` or N seconds pass. |
+| PRO-020 | `GET /v1/hosts` returns only the hosts that the caller's registry entry lists, with the members shown, plus the manifest digest. `accounts` is the list of accounts the caller may request on that host under PRO-039, and is omitted when neither the manifest nor the registry restricts them. It MUST NOT return entries for other requesters or any phone policy. |
+| PRO-021 | `POST /v1/requests` MUST validate: `requesterId` equals the authenticated requester; `createdAt` is within 90 seconds of broker time; `expiresAt − createdAt` is between 30 and 300 seconds; `publicKey` is a bare `ssh-ed25519` public key; `account` is present and valid under PRO-004; `sourceAddresses` satisfies PRO-047; the manifest and the requester's registry entry permit the host and account (PRO-039); the item rule of PRO-043 holds; and `intentSignature` verifies. No member has a default: a body that lacks `account` or `sourceAddresses` is rejected with `bad_request` and never completed by the broker. The request ID is the idempotency key. Replaying a byte-identical body returns `200` with the current state. A different body under an existing ID returns `conflict`. A new request returns `201` and state `pending`. |
+| PRO-022 | `GET /v1/requests/{id}` returns state and decision metadata, including a denial's code and note, to the owning requester only. With `?wait=N`, where N is 0 to 30, the broker holds the response until the state is no longer `pending` or N seconds pass. |
+| PRO-047 | `sourceAddresses` is an array of 1 to 32 CIDRs (PRO-004): the source addresses the requester asks its certificate to be limited to. The array MUST be in canonical order, ascending by network address as an unsigned 32-bit integer and then by prefix length, and MUST NOT repeat an entry. A receiver validates the array and rejects one that is missing, empty, too long, out of order, or repeated, or that holds a non-canonical CIDR; it never sorts, deduplicates, or repairs it. Overlapping entries are permitted. The same array, joined with `,`, is the value signed in the intent (section 7.2) and the value of the certificate's `source-address` option (section 4.2). |
 
 ### 7.2 Intent
 
@@ -292,15 +311,18 @@ string  reason
 string  leaf public-key blob
 string  hostId
 string  account
+string  sourceAddresses  the request's CIDRs joined with ",", in the order sent
 string  itemId           empty unless the request releases a vault item
 string  itemName         empty unless the request releases a vault item
 ```
+
+The intent covers every member of the request body except `v` and the signature itself. Everything that authorizes something, the account, the source addresses, and the item, exists only inside it.
 
 Offline requests exchanged as files use the audience `offline`.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-024 | The requester MUST sign the intent message above. The broker and the phone MUST each rebuild it from the typed request fields and verify it against their own independently enrolled copy of the requester's public key. The phone's check is the one that authority rests on. |
+| PRO-024 | The requester MUST sign the intent message above. The broker and the phone MUST each rebuild it from the typed request fields and verify it against their own independently enrolled copy of the requester's public key. The phone's check is the one that authority rests on. A request member that the intent does not cover MUST NOT influence what is displayed, encoded, or authorized. A protocol revision that adds an authorizing member adds it to the intent, under a new domain tag. |
 
 ## 8. Phone routes
 
@@ -359,12 +381,19 @@ The broker adds nothing of its own to the request. Everything the phone acts on 
 {"v": 1, "decision": "denied", "denialCode": "user_denied"}
 ```
 
-Denial codes are `user_denied`, `policy_rejected`, `unknown_requester`, `invalid_intent`, `clock_skew`, and `unsupported`.
+`denialReason` is the approver's optional note to the requester (PRO-005):
+
+```json
+{"v": 1, "decision": "denied", "denialCode": "user_denied", "denialReason": "Not during the backup window.\nAsk again after 02:00."}
+```
+
+Denial codes are `user_denied`, `policy_rejected`, `unknown_requester`, `invalid_intent`, `clock_skew`, and `unsupported`. The note never replaces the code. It is a different thing from `reason`, which is the requester's claim to the approver.
 
 | ID | Requirement |
 | --- | --- |
 | PRO-028 | The approval routes return a request only to the registered, unrevoked phone whose CA fingerprint the manifest names for the target host. Naming a phone's CA in the manifest is the operator's grant; there is no separate scope or activation step. |
-| PRO-029 | A result upload is idempotent by request ID plus the SHA-256 of the artifact. Repeating an identical upload returns `200` with the stored decision. A different artifact, or a decision that differs from the stored one, returns `conflict`. An upload for a request that is `expired` returns `conflict` with that state; the broker does not store the artifact. The broker MUST store the artifact durably before it answers `200`. |
+| PRO-029 | A result upload is idempotent by request ID plus the complete decision: for an approval, the SHA-256 of the artifact; for a denial, the denial code and the exact bytes of the denial note, or its absence. Repeating an identical upload returns `200` with the stored decision. A different artifact, a changed, added, or removed note, or a decision that differs from the stored one returns `conflict` and changes nothing. An upload for a request that is `expired` returns `conflict` with that state; the broker stores neither the artifact nor the note. The broker MUST store the decision durably, a note in the same transaction as the transition to `denied`, before it answers `200`. |
+| PRO-048 | A `denialReason` is valid only with `"decision": "denied"`. The phone omits the member when the approver typed nothing or only whitespace, and otherwise sends the text exactly as entered. The broker answers `bad_request` to a note that is empty, whitespace-only, over 4096 bytes, or not valid UTF-8. The note exists in exactly three places: the phone's own history, the broker's stored decision, and the `GET /v1/requests/{id}` response to the owning requester. It MUST NOT appear in a push payload, an audit event, an operational log, an error message, or a response to any other caller. Every consumer treats it as untrusted text: it is never evaluated, executed, passed to a shell, or acted on as an instruction, and a terminal renderer neutralizes control characters before printing it. |
 
 ### 8.3 Request lifecycle
 
@@ -395,6 +424,7 @@ A release request names a vault host and carries an item ID and the item's name:
   "publicKey": "ssh-ed25519 AAAA...",
   "hostId": "vault-01",
   "account": "rogers-release",
+  "sourceAddresses": ["100.64.0.10/32"],
   "itemId": "<item-id>",
   "itemName": "Example deployment token",
   "intentSignature": "<base64, 64 bytes>"
@@ -522,9 +552,11 @@ The phone's CA public key has no Rogers file format. It is exported and stored a
 
 `kind` is `ssh` or `vault`. It tells the broker which item rule applies (PRO-043) and tells `mint` which hosts are vault gates. `caFingerprint` names the phone that receives requests for the host (PRO-028). The manifest holds no principal and no certificate option; those exist only in phone policy and on the hosts.
 
+`accounts` is optional. When present, it lists the only accounts that may be requested on that host. When absent or `null`, any valid account name may be requested. The host is still enrolled and still routed to its phone, and every request still needs approval.
+
 | ID | Requirement |
 | --- | --- |
-| PRO-038 | The broker MUST reject a manifest with an unknown member, a duplicate host ID, a duplicate account within a host, an invalid identifier, a `kind` other than `ssh` or `vault`, a port outside 1 to 65535, a malformed fingerprint, or an empty `accounts` list. The manifest digest is the SHA-256 fingerprint of the file's exact bytes. |
+| PRO-038 | The broker MUST reject a manifest with an unknown member, a duplicate host ID, a duplicate account within a host, an invalid identifier, a `kind` other than `ssh` or `vault`, a port outside 1 to 65535, or a malformed fingerprint. An `accounts` list that is present restricts requests to those accounts; an empty list permits none and is never read as unrestricted. The manifest digest is the SHA-256 fingerprint of the file's exact bytes. |
 
 ### 10.3 Requester registry
 
@@ -538,8 +570,8 @@ The phone's CA public key has no Rogers file format. It is exported and stored a
       "id": "agent-host-03",
       "publicKey": "ssh-ed25519 AAAA...",
       "access": [
-        {"host": "storage-01", "account": "agent-ops"},
-        {"host": "vault-01", "account": "rogers-release"}
+        {"host": "storage-01", "accounts": ["agent-ops"]},
+        {"host": "vault-01", "accounts": ["rogers-release"]}
       ]
     }
   ]
@@ -548,7 +580,7 @@ The phone's CA public key has no Rogers file format. It is exported and stored a
 
 | ID | Requirement |
 | --- | --- |
-| PRO-039 | Requester IDs and public keys MUST each be unique. `access` lists the (host, account) pairs the requester may request, and the requester can discover exactly those. An absent or empty list grants nothing. An entry that names a host or account the manifest does not define is rejected. Access to a vault host's account covers the list and every item in that vault; the registry has no per-item permission. The file never contains private keys or shared secrets. |
+| PRO-039 | Requester IDs and public keys MUST each be unique. `access` lists the hosts the requester may request, each at most once, and the requester can discover exactly those. An entry's optional `accounts` list restricts the requester to those accounts on that host; absent or `null` adds no restriction beyond the manifest's, and an empty list permits none. The requester may request an account only when both the manifest entry and the registry entry permit it. An absent or empty `access` list grants nothing. An entry that names a host the manifest does not define, or an account that the manifest's own `accounts` list excludes, is rejected. Access to a vault host covers the list and every item in that vault; the registry has no per-item permission. The file never contains private keys or shared secrets. |
 
 ### 10.4 Phone policy
 
@@ -556,49 +588,49 @@ The phone's CA public key has no Rogers file format. It is exported and stored a
 {
   "schemaVersion": 1,
   "requesters": [
-    {"id": "agent-host-03", "label": "Agent on host 03", "publicKey": "ssh-ed25519 AAAA..."}
+    {"id": "agent-host-03", "label": "Agent on host 03", "publicKey": "ssh-ed25519 AAAA..."},
+    {"id": "agent-host-04", "label": "Agent on host 04", "publicKey": "ssh-ed25519 AAAA..."}
   ],
   "hosts": [
     {
       "id": "storage-01",
       "name": "Example storage host",
       "kind": "ssh",
-      "access": [
+      "principalPrefix": "example:storage-01",
+      "requesters": [
         {
-          "account": "agent-ops",
-          "principal": "example:storage-01:agent-ops",
-          "requesters": [
-            {"id": "agent-host-03", "sourceAddresses": ["100.64.0.10/32"]}
-          ]
-        }
+          "id": "agent-host-03",
+          "allowedAccounts": ["agent-ops", "deploy"],
+          "allowedSourceCIDRs": ["100.64.0.0/10", "192.168.1.0/24"]
+        },
+        {"id": "agent-host-04"}
       ]
     },
     {
       "id": "vault-01",
       "name": "Example vault gate",
       "kind": "vault",
+      "principalPrefix": "example:vault-01",
       "gateCommand": "/usr/local/bin/rogers-vault",
-      "access": [
-        {
-          "account": "rogers-release",
-          "principal": "example:vault-01:rogers-release",
-          "requesters": [
-            {"id": "agent-host-03", "sourceAddresses": ["100.64.0.10/32"]}
-          ]
-        }
+      "requesters": [
+        {"id": "agent-host-03", "allowedAccounts": ["rogers-release"]}
       ]
     }
   ]
 }
 ```
 
-The policy answers three questions and nothing else: which requester keys the phone trusts, which principal a (host, account) pair maps to, and which source addresses each requester's certificate for that pair is limited to. What a certificate permits is fixed by the host's `kind` ([04 section 2](04-ssh-policy-and-hosts.md)); the policy has no profiles, validity settings, or option lists. It lists no items and holds no host address; the phone never contacts a target host or the vault gate.
+The policy answers four questions and nothing else: which requester keys the phone trusts, which requesters may ask for which host, which principal prefix each host's certificates carry, and which optional guardrails bound the account and the source addresses a requester may ask for. What a certificate permits is fixed by the host's `kind` ([04 section 2](04-ssh-policy-and-hosts.md)); the policy has no profiles, validity settings, or option lists. It lists no items and holds no host address; the phone never contacts a target host or the vault gate.
 
-`sourceAddresses` are the CIDRs that the host's `sshd` observes for that requester, across every network path the requester uses.
+In the example, `agent-host-03` may ask `storage-01` only for `agent-ops` or `deploy`, from inside either range. `agent-host-04` has no guardrail: it may ask for any account from any source addresses, and the operator decides each request.
+
+The policy names no account and no source address of its own. The request carries both, inside the signed intent. The phone derives the principal as the host's `principalPrefix`, a colon, and the requested account (SSH-017).
+
+`allowedAccounts` and `allowedSourceCIDRs` are optional guardrails (SSH-016). Absent or `null`, a guardrail adds no restriction on that dimension and the operator decides each request. An empty array permits nothing. A guardrail can only refuse a request: it adds no account and no address to a certificate, and nothing in the policy changes a certificate's options or validity.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate requester or host ID, a duplicate account within a host, a duplicate requester within an access entry, an access entry naming an undefined requester, an empty `sourceAddresses` list, an invalid CIDR, a `kind` other than `ssh` or `vault`, a `vault` host without a valid `gateCommand`, or an `ssh` host with one. The policy digest is the SHA-256 fingerprint of the file's exact bytes. |
+| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate requester or host ID, a duplicate requester within a host, a host entry naming an undefined requester, a missing or invalid `principalPrefix`, a `principalPrefix` that two hosts share, an `allowedAccounts` entry that is not a valid account or is repeated, an `allowedSourceCIDRs` entry that is not a canonical CIDR or is repeated, a `kind` other than `ssh` or `vault`, a `vault` host without a valid `gateCommand`, or an `ssh` host with one. An absent or `null` guardrail and an empty one are both valid, and the two are never treated alike (SSH-016). The policy digest is the SHA-256 fingerprint of the file's exact bytes. |
 
 ### 10.5 Offline exchange files
 
@@ -610,14 +642,14 @@ The policy answers three questions and nothing else: which requester keys the ph
 
 ```json
 {
-  "aps": {"alert": {"title": "Rogers", "body": "An approval is waiting."}, "sound": "default"},
+  "aps": {"alert": {"title": "Roger", "body": "An approval is waiting."}, "sound": "default"},
   "rogers": {"v": 1, "requestId": "<request-id>"}
 }
 ```
 
 | ID | Requirement |
 | --- | --- |
-| PRO-042 | The push payload contains only generic text and the opaque request ID. It MUST NOT contain host names, requester labels, reasons, item names or IDs, or any value. A push is a wake-up hint and carries no authority. |
+| PRO-042 | The push payload contains only the app's display name, generic text, and the opaque request ID. It MUST NOT contain host names, requester labels, accounts, source addresses, reasons, denial notes, item names or IDs, or any value. A push is a wake-up hint and carries no authority. |
 
 ## 11. Limits and constants
 
@@ -630,6 +662,8 @@ These values are fixed by the protocol. None is a policy or configuration settin
 | Certificate blob | 4096 bytes |
 | `reason` | 256 bytes |
 | `itemName` | 256 bytes |
+| `denialReason` | 4096 bytes |
+| Source CIDRs per request | 32 (provisional; see [open choices](00-overview.md#open-specification-choices)) |
 | Shell certificate validity | 300 seconds from approval |
 | Vault gate certificate validity | 60 seconds from approval |
 | Certificate backdating | 60 seconds |

@@ -7,7 +7,7 @@ This document shows how the parts of Rogers fit together: the components, who tr
 ```mermaid
 flowchart LR
     subgraph phone ["iPhone"]
-        APP["Rogers app"]
+        APP["Roger app"]
         SE["Secure Enclave: CA key, transport key"]
         APP --- SE
     end
@@ -58,8 +58,8 @@ The phone always initiates its connections, and only to the broker. Nothing conn
 | Component | Holds | If compromised, an attacker can | Cannot |
 | --- | --- | --- | --- |
 | Phone app and enclave | CA key, transport key, policy, history | Misrepresent a request to the operator and obtain signatures the operator did not intend | Extract private keys |
-| Broker | Queue, public keys, artifacts, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address; host-key checking rejects unknown or mismatched keys but does not bind an already-known destination to the requested host ID | Sign an SSH certificate; forge or alter a requester's intent; add fields to a certificate the phone builds; read the vault; change the item name the operator sees |
-| Requester machine | Identity key, ephemeral leaf keys | Request access as that requester; reuse a valid certificate until expiry; ask for an item under a false name | Approve its own request; obtain an item whose real name the operator did not approve |
+| Broker | Queue, public keys, artifacts, denial notes, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address; host-key checking rejects unknown or mismatched keys but does not bind an already-known destination to the requested host ID | Sign an SSH certificate; forge or alter a requester's intent, including the account and source addresses it names; add fields to a certificate the phone builds; read the vault; change the item name the operator sees |
+| Requester machine | Identity key, ephemeral leaf keys | Request access as that requester, for any account and source addresses that the phone's guardrails do not refuse; reuse a valid certificate until expiry; ask for an item under a false name | Approve its own request; hide the account or source addresses from the review; obtain an item whose real name the operator did not approve |
 | Vault host | 1Password service-account token for one vault | Read every item in that vault without approval | Sign an SSH certificate; read vaults the token cannot reach |
 | Target host | CA public keys, principals, KRL | Whatever its own accounts allow | Affect other hosts, given host-qualified principals |
 | Configuration deployment path | Ability to change `sshd` trust | Bypass the CA entirely | Nothing here limits it; protect this path independently |
@@ -68,8 +68,8 @@ The phone always initiates its connections, and only to the broker. Nothing conn
 
 Three consequences shape the design:
 
-- The phone constructs certificates from its own policy and three fixed shapes, so a compromised broker cannot hide a field or widen a permission.
-- Requests carry a requester-signed intent that the phone verifies against keys in its own policy, so a compromised broker cannot attribute a request to a known machine or change what it asks for. The broker adds nothing to what the phone reviews.
+- The phone constructs certificates from the verified request, its own policy, and three fixed shapes, so a compromised broker cannot hide a field or widen a permission.
+- Requests carry a requester-signed intent that the phone verifies against keys in its own policy, so a compromised broker cannot attribute a request to a known machine or change what it asks for. The account and the source addresses are inside that intent and in full view on the review. The broker adds nothing to what the phone reviews.
 - Secret release reuses the same certificate path, so the broker cannot release an item or relabel one. Its weak point is the vault host: the vault gate can read the vault without the phone, so approval is only as strong as that host's `sshd` configuration and the secrecy of its token.
 
 ## 3. Key inventory
@@ -126,8 +126,8 @@ The broker holds no key that can sign an SSH certificate. One CA key signs both 
 ```mermaid
 flowchart TB
     subgraph app ["Rogers executable target (SwiftUI)"]
-        VIEWS["Views: Setup, Queue, Shell Review, Vault Review, Result, History, Settings"]
-        MODELS["Observable models: AppModel, QueueModel, ReviewModel"]
+        VIEWS["Views: Setup, Main (empty state, single review, or list), Shell Review, Vault Review, Denial dialog, History, Settings"]
+        MODELS["Observable models: AppModel, QueueModel, ReviewModel, SettingsModel"]
         CLIENT["BrokerClient actor"]
         KEYS["KeyStore actor and EnclaveSigner"]
         HIST["HistoryStore actor"]
@@ -144,7 +144,7 @@ flowchart TB
         WIRE["Wire codec"]
         CERT["Certificate encoder and strict decoder"]
         MSG["Canonical messages"]
-        POLICY["Policy model, resolver, and certificate shapes"]
+        POLICY["Policy model, guardrails, principal derivation, and certificate shapes"]
         VALID["Request validation"]
         FSM["Review state machine"]
         SIGNER["P256MessageSigner protocol"]
@@ -267,10 +267,13 @@ classDiagram
         leafPublicKey
         hostId
         account
+        sourceAddresses
         itemId
         itemName
         intentSignature
         state
+        denialCode
+        denialReason
     }
     class Certificate {
         serial
@@ -303,15 +306,13 @@ classDiagram
     class PolicyHost {
         hostId
         kind
+        principalPrefix
         gateCommand
-    }
-    class PolicyAccess {
-        account
-        principal
     }
     class PolicyRequester {
         requesterId
-        sourceAddresses
+        allowedAccounts
+        allowedSourceCIDRs
     }
     class AuditEvent {
         sequence
@@ -322,12 +323,11 @@ classDiagram
     Request "1" --> "0..1" Certificate : issued as
     Phone "1" --> "*" Certificate : signs
     Request --> HostEntry : targets
-    PolicyHost "1" *-- "*" PolicyAccess
-    PolicyAccess "1" *-- "*" PolicyRequester
+    PolicyHost "1" *-- "*" PolicyRequester
     Request "1" --> "*" AuditEvent : produces
 ```
 
-A host appears twice on purpose, and the two copies hold different things. `HostEntry` in the broker's manifest holds what discovery and routing need: the address, the accounts, and the phone CA. `PolicyHost` in the phone's policy holds what authority needs: the principal and each requester's source addresses. Only the phone's copy decides what gets signed. The options and validity of a certificate are not in either; they are fixed by the host's `kind`.
+A host appears twice on purpose, and the two copies hold different things. `HostEntry` in the broker's manifest holds what discovery and routing need: the address, the phone CA, and the accounts when the operator restricts them. `PolicyHost` in the phone's policy holds what authority needs: the principal prefix, the requesters that may ask for the host, and their optional guardrails. Only the phone's copy decides what gets signed. The account and the source addresses of a certificate come from the request, inside its signed intent. The options and validity are in neither copy; they are fixed by the host's `kind`.
 
 ## 7. Flows
 
@@ -428,7 +428,7 @@ sequenceDiagram
     Op->>P: Open app
     P->>B: GET /v1/approvals then GET /v1/approvals/ID
     P->>P: Verify intent with policy key
-    P->>P: Resolve principal and source addresses from policy, options from the shape
+    P->>P: Check host, requester, and guardrails in policy, derive the principal, take options from the shape
     P->>P: Render review from the resolved values
     Op->>P: Approve
     P->>P: Encode prefix with validity from now, decode it, compare with the review
@@ -505,7 +505,7 @@ sequenceDiagram
     B-->>M: 201 pending
     P->>B: GET /v1/approvals/ID
     P->>P: Verify intent, resolve the vault host in policy
-    P-->>Op: Item name, item ID, requester, reason, Expires with cert-only note
+    P-->>Op: Item name, item ID, requester, login user, source addresses, reason, Expires with cert-only note
     Op->>P: Approve
     P->>P: Encode with forced command: release, item ID, encoded name; compare with the review
     P->>SE: Sign certificate with CA key, biometric authorization
@@ -544,7 +544,33 @@ sequenceDiagram
     Op->>Op: Compare the two digests
 ```
 
-The app has no policy import. The broker is never a source of phone policy, and neither is a file, the share sheet, or a QR code. Reinstalling the app keeps the enclave keys and the history.
+The app has no policy import and no policy editor. The broker is never a source of phone policy, and neither is a file, the share sheet, a QR code, or a settings screen. Guardrails change the same way as the rest of the policy. Reinstalling the app keeps the enclave keys and the history.
+
+### 7.9 Denial
+
+```mermaid
+sequenceDiagram
+    actor Op as Operator
+    participant M as mint
+    participant B as Broker
+    participant P as Phone app
+    M->>B: GET /v1/requests/ID?wait=30
+    Op->>P: Tap Deny
+    P-->>Op: Dialog with optional note, Cancel, and confirm
+    alt Cancel
+        P->>P: Request stays pending and approvable
+    else Confirm
+        P->>P: Persist decision and note, no biometric prompt
+        P->>B: POST /v1/approvals/ID/result with denialCode and optional denialReason
+        B->>B: Commit denied state and note, then emit request.denied without the note
+        B-->>P: 200
+        P->>P: Remove the request from the queue
+        B-->>M: 200 denied with denialCode and denialReason
+        M->>M: Exit 2, note on standard error as untrusted text
+    end
+```
+
+A denial issues nothing. The note travels only from the phone to the broker's stored decision to the owning requester; it enters no push, log, or audit event.
 
 ## 8. State machines
 
@@ -574,6 +600,24 @@ stateDiagram-v2
 
 A registered phone has no separate active state. It receives requests for exactly the hosts whose manifest entry names its CA.
 
+### 8.3 Main screen on the phone
+
+```mermaid
+stateDiagram-v2
+    [*] --> AllClear
+    AllClear --> SingleReview: one request pending
+    AllClear --> List: several pending
+    SingleReview --> List: another request arrives
+    SingleReview --> AllClear: decided, expired, or withdrawn
+    List --> SelectedReview: tap a request
+    SelectedReview --> List: back, or completed with several remaining
+    SelectedReview --> SingleReview: completed with one remaining
+    List --> SingleReview: one remains
+    List --> AllClear: none remain
+```
+
+The main screen is the pending queue and nothing else. It shows no history, and there is no result screen between a decision and the remaining queue. The review state machine for one request is in [02 section 12](spec/02-ios-app.md).
+
 ## 9. Failure behavior
 
 | Failure | Effect |
@@ -583,6 +627,8 @@ A registered phone has no separate active state. It receives requests for exactl
 | Broker down | No new online issuance; existing certificates keep working; the offline path remains |
 | Upload response lost | The phone retries with the same stored artifact; the broker accepts it idempotently |
 | Request expires during review | The phone refuses to sign; if it already signed, the broker rejects the upload and the phone reports a signed, undelivered certificate |
+| Request decided or expired while its review is open | The phone leaves the review, says why, and returns to the remaining queue; a refresh never swaps the request under an active biometric prompt or denial dialog |
+| Denial upload fails | The request stays visible as denied and undelivered, with its note; a retry sends the same decision, and the request cannot be approved afterwards |
 | `mint` interrupted while a request is pending | `mint` deletes its key and sends nothing; the request waits until it is decided or expires, and a certificate approved afterwards is unusable |
 | Vault gate or `op` fails during a release | The requester gets an error category and no value; it may retry with the same certificate until it expires |
 | Item renamed between request and release | The vault gate refuses with `name-mismatch`; a new request with the new name is required |
@@ -598,7 +644,7 @@ A registered phone has no separate active state. It receives requests for exactl
 | Phone public keys and enrollment records | Authenticate phones; verify results | State database and `phone-ca/` files |
 | Requester public keys and permissions | Authenticate and authorize requesters | `requesters.json` |
 | Host manifest | Discovery, routing to the phone, and result checks | `hosts.json` |
-| Requests, certificates, decision state | Queue and delivery | State database |
+| Requests, certificates, decision state, denial notes | Queue and delivery | State database |
 | APNs provider key | Send wake-ups when push is enabled | Private file from the operator's Apple account |
 | Audit events | Correlation and operator investigation | Emitted on stdout; stored only by the system logger |
 

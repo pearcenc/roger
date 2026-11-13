@@ -6,11 +6,11 @@ This document defines what a Rogers certificate contains, what each field really
 
 | Field or option | Use in v1 | What it does not do |
 | --- | --- | --- |
-| Principal | One host-qualified name, such as `example:storage-01:agent-ops` | Restricts the destination only because each host admits only its own principal |
+| Principal | One host-qualified name, derived as the host's `principalPrefix`, a colon, and the requested account, such as `example:storage-01:agent-ops` | It is not a login user name. It restricts the destination and the account only because each host admits only its own principal for each account |
 | Validity | 300 seconds from approval for a shell, 60 seconds for a vault gate | Bounds the authentication window, not session length |
 | Key ID | `rogers:<requestId>` | Correlates audit records; grants nothing |
 | Serial | Random nonzero `uint64` | Identifies a certificate for revocation; does not make it single-use |
-| `source-address` | Always present: the CIDRs the target sees for that requester | Restricts source, not destination; NAT and jump hosts change the observed source |
+| `source-address` | Always present: the CIDRs the requester asked for and the operator reviewed | Restricts source, not destination; NAT and jump hosts change the observed source; `0.0.0.0/0` restricts nothing |
 | `force-command` | Vault gate certificates only: the gate's release command for one item, or its list command | The gate and the release account's permissions decide the real scope |
 | `permit-pty` | Shell certificates only | An interactive shell is as powerful as its account |
 
@@ -35,9 +35,11 @@ There are no profiles: phone policy cannot define a new shape, add an option, or
 
 | ID | Requirement |
 | --- | --- |
-| SSH-002 | The app builds each certificate from one of the three shapes above and from nothing else. Phone policy supplies only the principal and the source addresses. The review help text for a shell certificate states that it grants whatever the account can do, including any `sudo` the account has. |
-| SSH-003 | Every certificate carries `source-address`. Phone policy maps each (host, account, requester) to the CIDRs that host's `sshd` observes for that requester, across every network path the requester uses. A policy entry with no source address is invalid (PRO-040), and the phone never issues a certificate that any source can use. The requester does not choose among source sets. |
+| SSH-002 | The app builds each certificate from one of the three shapes above and from nothing else. The verified request supplies the account and the source addresses. Phone policy supplies the principal prefix and, for a vault host, the gate command. An optional guardrail (SSH-016) can refuse a request and can add nothing to a certificate. The review help text for a shell certificate states that it grants whatever the account can do, including any `sudo` the account has. |
+| SSH-003 | Every certificate carries `source-address`, holding exactly the CIDRs that the request named, the intent covered, and the review displayed. The requester names the CIDRs that the host's `sshd` observes for it, across every network path it uses. A request without source addresses is rejected (PRO-047), so the phone never issues a certificate that omits the option. A requester may ask for a broad range, up to `0.0.0.0/0`. The phone encodes such a range only as requested and reviewed, never as a default, and the review labels it as any source address (IOS-019). The phone never adds, drops, widens, or narrows a CIDR. |
 | SSH-004 | Only vault gate certificates carry a forced command. It names the gate executable from phone policy and a fixed action word. It MUST NOT interpolate the reason or any other requester-supplied text, with one exception: a release appends the requested item ID and the encoded item name in the form of PRO-044. Both appended words are restricted to letters, digits, `_`, and `-`, and the phone validates them before use. The gate receives them as data, validates them before acting, and never passes them to a shell. |
+| SSH-016 | Phone policy MAY bound what a requester can ask for on a host with two optional guardrails, `allowedAccounts` and `allowedSourceCIDRs` (PRO-040). A guardrail that is absent or `null` adds no restriction on that dimension: every valid request is shown to the operator, who decides. It never means automatic approval. A guardrail that is an empty array permits nothing and MUST NOT be read as unrestricted. An account passes when it equals an `allowedAccounts` entry exactly. A requested CIDR passes when it lies entirely inside at least one `allowedSourceCIDRs` entry, and every requested CIDR must pass. A request that fails either guardrail is rejected whole with `policy_rejected`, before the review offers Approve. Guardrails are independent of requester enrollment and intent verification, which stay mandatory with or without them. They cannot broaden a certificate, change its shape, or change its validity. |
+| SSH-017 | An SSH certificate carries principals, not a login user name. The phone derives the one principal of a certificate as the host's `principalPrefix` from phone policy, a colon, and the requested account. A request cannot supply a principal, and the phone has no other mapping. Two hosts never share a `principalPrefix` (PRO-040), so a principal names one host and one account. Which accounts accept which principals is decided on the target host: approval creates no account and overrides neither `sshd` nor operating-system permissions. An account for which the host lists no principal cannot be logged in to, whatever the phone approved. |
 
 ## 3. Known limitations
 
@@ -52,10 +54,11 @@ An `AuthorizedPrincipalsCommand` lookup alone does not give single use: one auth
 
 These limits are consequences of the access model. They are not penetration-test findings; the scope tests in the [test specification](../testing/test-spec.md) are what confirm them.
 
-Three further limitations are accepted for v1; this design does not add enforcement for them:
+Four further limitations are accepted for v1; this design does not add enforcement for them:
 
 - **Persistent access after shell approval.** An approved shell can establish access that outlives its certificate, wherever the account's permissions allow: writing `authorized_keys`, creating jobs or background services, or retaining application credentials. An account with root-equivalent access can change SSH trust itself. Rogers does not disable alternate login methods or prevent persistence. Approval grants the account's authority; it does not contain an untrusted agent for five minutes.
-- **Manual principal configuration.** Principals are operator-supplied strings. The phone does not derive them from host and account IDs or check their uniqueness across access entries. Reusing a principal across accounts or hosts can make a certificate valid beyond the destination shown at approval. The operator is responsible for the mapping and the deployed principals files under SSH-008; syntactically valid policy does not prove that isolation.
+- **Principal prefixes and host files.** Principal prefixes are operator-supplied strings. The phone derives each principal from the prefix and the account, and rejects a policy in which two hosts share a prefix, but it cannot see a host's principals files. A host that admits another host's principal, or lists a principal under the wrong account, makes a certificate valid beyond the destination shown at approval. The operator is responsible for the prefixes and for the deployed principals files under SSH-008; syntactically valid policy does not prove that isolation.
+- **Requester-chosen source addresses.** The requester names the CIDRs its certificate is limited to. The operator sees every one before approving, and an optional guardrail can bound them, but nothing else does: phone policy does not pin a requester to an address. A broad range approved by mistake is usable from anywhere inside it until the certificate expires.
 - **Broker-supplied destinations.** Host-key checking authenticates the address supplied by the broker; it does not independently bind that address to the requested host ID. A compromised broker can redirect a connection to another already-known host without a host-key error. An honestly configured host rejects a certificate whose principal it does not admit. If the substituted host is also attacker-controlled and its host key is already trusted by the requester, it can accept the connection and return fabricated command output or secret values, and receive commands or input sent to that connection. This does not grant access to the intended host or let the impostor replay the login to obtain the real vault item. Unknown or mismatched host keys still fail, and host keys must still be provisioned before first use (MNT-006). For a single homelab this risk is accepted: v1 adds no independent destination mapping or host-ID-based key pinning.
 
 
@@ -77,10 +80,12 @@ example:storage-01:agent-ops
 
 `sshd` accepts a certificate when one of its principals appears in the account's principals file. It does not interpret the principal's syntax. `AuthorizedPrincipalsFile` applies to keys trusted through `TrustedUserCAKeys`, not to `cert-authority` lines in `authorized_keys`. See [`sshd_config`](https://man.openbsd.org/sshd_config).
 
+The host decides which accounts can be reached. Where phone policy sets no `allowedAccounts` guardrail, a request may name any account, but a login succeeds only for an account whose principals file lists the principal the phone derives for it.
+
 | ID | Requirement |
 | --- | --- |
 | SSH-007 | Every file that `sshd_config` references MUST exist before the directive is enabled. Trust and policy files are owned by root and not writable by any login user. `RevokedKeys` points to a valid KRL generated by `ssh-keygen -k`, never to an empty file. |
-| SSH-008 | Each host admits only principals qualified with its own host ID. A generic principal such as `agent-ops` MUST NOT be accepted on more than one host, because approval promises one destination. The phone policy principal and the host's principals file MUST agree for each access entry. The broker holds no principal. |
+| SSH-008 | Each host admits only principals qualified with its own host ID. A generic principal such as `agent-ops` MUST NOT be accepted on more than one host, because approval promises one destination. The principal the phone derives (SSH-017) and the host's principals file MUST agree for each account the host admits. The broker holds no principal. |
 
 ## 5. Enrollment
 
