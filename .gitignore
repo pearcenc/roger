@@ -17,4 +17,5 @@ __pycache__/
 
 # tm threat-model database and daemon runtime
 .tm/
+.tm-scanner
 .tm-scanner-runtime/
