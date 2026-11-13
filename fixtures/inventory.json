@@ -31,12 +31,14 @@
     "vectors/certificate-go.json",
     "vectors/certificate-inputs.json",
     "vectors/certificate-swift.json",
+    "vectors/messages-go.json",
+    "vectors/messages-inputs.json",
+    "vectors/messages-swift.json",
     "vectors/source-addresses.json"
   ],
   "pending": [
-    "M1: HTTP and secret-intent signed messages; complete OpenSSH scope matrix",
     "M3: manifest and registry fixture catalog",
     "M5: HPKE vectors and full synthetic SDK item catalog"
   ],
-  "stage": "M1 in progress"
+  "stage": "M1 complete"
 }

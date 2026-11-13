@@ -7,5 +7,6 @@ printf '%s\n' 'example:test-host:agent' > /etc/ssh/roger/principals/agent
 ssh-keygen -q -t ed25519 -N '' -f /run/revoked
 ssh-keygen -q -k -f /etc/ssh/roger/revoked.krl /run/revoked.pub
 rm /run/revoked /run/revoked.pub
+ssh-keygen -Q -l -f /etc/ssh/roger/revoked.krl >/dev/null
 /usr/sbin/sshd -t
 exec /usr/sbin/sshd -D -e

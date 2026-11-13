@@ -1,0 +1,160 @@
+[
+  {
+    "algorithm": "ssh-ed25519",
+    "info": "AAAAF3JvZ2VyLnNlY3JldC1yZWxlYXNlLnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAACnRlc3QtdmF1bHQAAAAPU3ludGhldGljSXRlbV8xAAAAEURlcGxveSBjYWbDqSDwn5SR",
+    "message": "AAAAFnJvZ2VyLnNlY3JldC1pbnRlbnQudjEAAAAgMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYAAAAWaHR0cHM6Ly9icm9rZXIuZXhhbXBsZQAAAAp0ZXN0LWFnZW50AAAAAGr1l4AAAAAAavWYrAAAABJTeW50aGV0aWMgYXBwcm92YWwAAAAKdGVzdC12YXVsdAAAACAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAAA9TeW50aGV0aWNJdGVtXzEAAAARRGVwbG95IGNhZsOpIPCflJE=",
+    "name": "release",
+    "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAIIdj0oLjkicN5PHeDpyEV2FkEkOYCO8VTyUul0aui5WX",
+    "secret": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "itemId": "SyntheticItem_1",
+      "itemName": "Deploy café 🔑",
+      "reason": "Synthetic approval",
+      "recipientKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    },
+    "signature": "+UnhSqtXfNL75EHP3JDxuSdHyqUZ2SsIMxWv1lYjuK7mm704hEuJB9jF49d8Jhq10PbPXMFy3ZvOhInztID8Bw=="
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "info": "AAAAF3JvZ2VyLnNlY3JldC1yZWxlYXNlLnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAACnRlc3QtdmF1bHQAAAAAAAAAAA==",
+    "message": "AAAAFnJvZ2VyLnNlY3JldC1pbnRlbnQudjEAAAAgMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYAAAAWaHR0cHM6Ly9icm9rZXIuZXhhbXBsZQAAAAp0ZXN0LWFnZW50AAAAAGr1l4AAAAAAavWYrAAAABJTeW50aGV0aWMgYXBwcm92YWwAAAAKdGVzdC12YXVsdAAAACAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAAAAAAAAA",
+    "name": "list",
+    "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAIIdj0oLjkicN5PHeDpyEV2FkEkOYCO8VTyUul0aui5WX",
+    "secret": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "reason": "Synthetic approval",
+      "recipientKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    },
+    "signature": "CJpX+psPtRSLGfI1vCdUcP+1JiuRp5tKDu2b3v6mRiCBNVq4DcpAbqGC3Gumr+cShTtJAogDUyDaEDNpEWH8Aw=="
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:OyFgWh2ZhfFtJlCUzSIFArjR3a7HDIPMe4t1Qu0FjUY",
+      "method": "GET",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ok95RmdXaDJaaGZGdEpsQ1V6U0lGQXJqUjNhN0hESVBNZTR0MVF1MEZqVVkAAAADR0VUAAAADC92MS9yZXF1ZXN0cwAAAABq9ZeAAAAAIOOwxEKY/BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",
+    "name": "ssh-ed25519-empty-path",
+    "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAIIdj0oLjkicN5PHeDpyEV2FkEkOYCO8VTyUul0aui5WX",
+    "signature": "dJLoXLeOjZQCPmTBU+wDdWjwEXgVX+yjD8xxwAp+OBVnHx+wfkpqZr10ytKKbNmZ54tSHiP4nn/CYSPbIZpiDg=="
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:OyFgWh2ZhfFtJlCUzSIFArjR3a7HDIPMe4t1Qu0FjUY",
+      "method": "GET",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ok95RmdXaDJaaGZGdEpsQ1V6U0lGQXJqUjNhN0hESVBNZTR0MVF1MEZqVVkAAAADR0VUAAAAKi92MS9yZXF1ZXN0cz93YWl0PTMwJm9wYXF1ZT0lMmYlMkYrJndhaXQ9MAAAAABq9ZeAAAAAIOOwxEKY/BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",
+    "name": "ssh-ed25519-empty-query",
+    "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAIIdj0oLjkicN5PHeDpyEV2FkEkOYCO8VTyUul0aui5WX",
+    "signature": "z7QAK/8k+xUB0Q0OhtxBDY5XWEhU2v53Erhg4Jccd8ZFLHujMW1RgNACiP3om600wf9ayBSGAnNDNWLWTdGZDQ=="
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:OyFgWh2ZhfFtJlCUzSIFArjR3a7HDIPMe4t1Qu0FjUY",
+      "method": "POST",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ok95RmdXaDJaaGZGdEpsQ1V6U0lGQXJqUjNhN0hESVBNZTR0MVF1MEZqVVkAAAAEUE9TVAAAAAwvdjEvcmVxdWVzdHMAAAAAavWXgAAAACCSyulZ/0MW8OSY1LTkrEofxcYzlKtIAGY0eP/hxhOzrA==",
+    "name": "ssh-ed25519-body-path",
+    "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAIIdj0oLjkicN5PHeDpyEV2FkEkOYCO8VTyUul0aui5WX",
+    "signature": "CPoRlj5mntGCE2pHrHgOIfuMGYTvOSju5VtjJg/CD+2icivEe50gyzw7XeffhJyUAo9LtMuSdRgohbRuiUPXAg=="
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:OyFgWh2ZhfFtJlCUzSIFArjR3a7HDIPMe4t1Qu0FjUY",
+      "method": "POST",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ok95RmdXaDJaaGZGdEpsQ1V6U0lGQXJqUjNhN0hESVBNZTR0MVF1MEZqVVkAAAAEUE9TVAAAACovdjEvcmVxdWVzdHM/d2FpdD0zMCZvcGFxdWU9JTJmJTJGKyZ3YWl0PTAAAAAAavWXgAAAACCSyulZ/0MW8OSY1LTkrEofxcYzlKtIAGY0eP/hxhOzrA==",
+    "name": "ssh-ed25519-body-query",
+    "publicKey": "AAAAC3NzaC1lZDI1NTE5AAAAIIdj0oLjkicN5PHeDpyEV2FkEkOYCO8VTyUul0aui5WX",
+    "signature": "VKw9hu27bVqk9Mj+l3cpcU3uI7ZqS2pZkzlDUMjAoAdB1S+e00emR5njwFuD1mDwEU/PhbMUwnktdayteMHXDw=="
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:97cQLd/gCngLtQNOWzzhxKrU+Hq8avhI1Grzt79RvKs",
+      "method": "GET",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ojk3Y1FMZC9nQ25nTHRRTk9XenpoeEtyVStIcThhdmhJMUdyenQ3OVJ2S3MAAAADR0VUAAAADC92MS9yZXF1ZXN0cwAAAABq9ZeAAAAAIOOwxEKY/BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",
+    "name": "ecdsa-sha2-nistp256-empty-path",
+    "publicKey": "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGR2FKbKgF3WrGjWH2IJ8s7ZzO9rV9oK2qkRrf+A3TwLZtVwqdHxZSNOVQICw7KBqQFLTZnNLYmpq+9KYqX52qA=",
+    "signature": "pNfy/NlJmumeYVYfbfRnVD46rtwnKHcpnWjPZR/xsFReopNBFPlkd1IMkitZSuwlrWSdGfDm6i/nwvXPQ/2DOA=="
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:97cQLd/gCngLtQNOWzzhxKrU+Hq8avhI1Grzt79RvKs",
+      "method": "GET",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ojk3Y1FMZC9nQ25nTHRRTk9XenpoeEtyVStIcThhdmhJMUdyenQ3OVJ2S3MAAAADR0VUAAAAKi92MS9yZXF1ZXN0cz93YWl0PTMwJm9wYXF1ZT0lMmYlMkYrJndhaXQ9MAAAAABq9ZeAAAAAIOOwxEKY/BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",
+    "name": "ecdsa-sha2-nistp256-empty-query",
+    "publicKey": "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGR2FKbKgF3WrGjWH2IJ8s7ZzO9rV9oK2qkRrf+A3TwLZtVwqdHxZSNOVQICw7KBqQFLTZnNLYmpq+9KYqX52qA=",
+    "signature": "NF/8Anobld4k/QLi17EmfI+dw84bYBiGeSX6QoS6K8hgg9IQ1/ClPEDFl54CbdcAVUBB0hm0bTXSvZHXvY73MQ=="
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:97cQLd/gCngLtQNOWzzhxKrU+Hq8avhI1Grzt79RvKs",
+      "method": "POST",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ojk3Y1FMZC9nQ25nTHRRTk9XenpoeEtyVStIcThhdmhJMUdyenQ3OVJ2S3MAAAAEUE9TVAAAAAwvdjEvcmVxdWVzdHMAAAAAavWXgAAAACCSyulZ/0MW8OSY1LTkrEofxcYzlKtIAGY0eP/hxhOzrA==",
+    "name": "ecdsa-sha2-nistp256-body-path",
+    "publicKey": "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGR2FKbKgF3WrGjWH2IJ8s7ZzO9rV9oK2qkRrf+A3TwLZtVwqdHxZSNOVQICw7KBqQFLTZnNLYmpq+9KYqX52qA=",
+    "signature": "jFwoE8RWSvDJ1Q4xEG2bTggAM+LBQ/zhKEmLhYqq23CtlfffUTVG+pv79xtKSsKqzjptKaicVSJc1DPwOsa8tQ=="
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:97cQLd/gCngLtQNOWzzhxKrU+Hq8avhI1Grzt79RvKs",
+      "method": "POST",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "message": "AAAAEnJvZ2VyLmh0dHAtYXV0aC52MQAAABtodHRwczovL2Jyb2tlci5leGFtcGxlOjg0NDMAAAAyU0hBMjU2Ojk3Y1FMZC9nQ25nTHRRTk9XenpoeEtyVStIcThhdmhJMUdyenQ3OVJ2S3MAAAAEUE9TVAAAACovdjEvcmVxdWVzdHM/d2FpdD0zMCZvcGFxdWU9JTJmJTJGKyZ3YWl0PTAAAAAAavWXgAAAACCSyulZ/0MW8OSY1LTkrEofxcYzlKtIAGY0eP/hxhOzrA==",
+    "name": "ecdsa-sha2-nistp256-body-query",
+    "publicKey": "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGR2FKbKgF3WrGjWH2IJ8s7ZzO9rV9oK2qkRrf+A3TwLZtVwqdHxZSNOVQICw7KBqQFLTZnNLYmpq+9KYqX52qA=",
+    "signature": "TUTRg9Y5oGLeuweta0a33U/hDGeGU1qXl345LHAIoMd54MvQM9w0bmNcrm4FS7I7l4D4N2b4EAB7qEC/71A/3g=="
+  }
+]

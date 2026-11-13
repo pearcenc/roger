@@ -82,10 +82,7 @@ public struct CertificateIntent: Sendable {
               Self.audience(fields.audience), fields.leafKey.count == 32,
               fields.expiresAt >= fields.createdAt,
               (30...300).contains(fields.expiresAt - fields.createdAt),
-              fields.reason.utf8.count <= 256,
-              fields.reason.unicodeScalars.allSatisfy({
-                  $0.properties.generalCategory != .control && $0.value != 0x2028 && $0.value != 0x2029
-              }) else { throw WireError.invalid }
+              Self.reason(fields.reason) else { throw WireError.invalid }
         let account = try SSHAccount(fields.account)
         let sources = try SourceAddresses(fields.sourceAddresses)
         var key = SSHWireEncoder()
@@ -102,10 +99,15 @@ public struct CertificateIntent: Sendable {
         for value in [fields.hostId, account.value, sources.joined] { try wire.string(value) }
         message = wire.data
     }
-    private static func identifier(_ value: String) -> Bool {
+    static func reason(_ value: String) -> Bool {
+        value.utf8.count <= 256 && value.unicodeScalars.allSatisfy {
+            $0.properties.generalCategory != .control && $0.value != 0x2028 && $0.value != 0x2029
+        }
+    }
+    static func identifier(_ value: String) -> Bool {
         value.wholeMatch(of: /[a-z0-9][a-z0-9._-]{0,62}/) != nil
     }
-    private static func audience(_ value: String) -> Bool {
+    static func audience(_ value: String) -> Bool {
         if value == "offline" { return true }
         guard let url = URLComponents(string: value), url.scheme == "https",
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,

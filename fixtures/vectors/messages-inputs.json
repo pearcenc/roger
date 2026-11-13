@@ -1,0 +1,128 @@
+[
+  {
+    "algorithm": "ssh-ed25519",
+    "name": "release",
+    "secret": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "itemId": "SyntheticItem_1",
+      "itemName": "Deploy café 🔑",
+      "reason": "Synthetic approval",
+      "recipientKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    }
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "name": "list",
+    "secret": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "reason": "Synthetic approval",
+      "recipientKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    }
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "GET",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "name": "ssh-ed25519-empty-path"
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "GET",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "name": "ssh-ed25519-empty-query"
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "POST",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "name": "ssh-ed25519-body-path"
+  },
+  {
+    "algorithm": "ssh-ed25519",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "POST",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "name": "ssh-ed25519-body-query"
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "GET",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "name": "ecdsa-sha2-nistp256-empty-path"
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "GET",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "name": "ecdsa-sha2-nistp256-empty-query"
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "POST",
+      "target": "/v1/requests",
+      "ts": 1794480000
+    },
+    "name": "ecdsa-sha2-nistp256-body-path"
+  },
+  {
+    "algorithm": "ecdsa-sha2-nistp256",
+    "http": {
+      "audience": "https://broker.example:8443",
+      "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
+      "key": "SHA256:nhSungzThrFcXWDlk4IFLlj9nChxecARpnyE0ij0Z44",
+      "method": "POST",
+      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "ts": 1794480000
+    },
+    "name": "ecdsa-sha2-nistp256-body-query"
+  }
+]

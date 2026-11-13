@@ -199,12 +199,70 @@ func fingerprintsMatchOpenSSH() throws {
             try (certificate.text + "\n").write(to: output.appendingPathComponent(name + ".pub"), atomically: true, encoding: .utf8)
         }
     }
+    if let output {
+        let sources = try JSONDecoder().decode([String].self, from: Data((environment["ROGER_INTEROP_SOURCES"] ?? "[\"198.18.0.10/32\",\"198.18.0.11/32\"]").utf8))
+        let scope = try freshPrefix(ca: ca.publicKey, leaf: leaf, sources: sources).sign(usingDER: ca.sign)
+        try (scope.text + "\n").write(to: output.appendingPathComponent("scope.pub"), atomically: true, encoding: .utf8)
+        // Test-only signing of deliberately non-Roger prefixes. No production
+        // encoder exposes unknown options or caller-chosen validity windows.
+        var decoder = try SSHWireDecoder(prefix.data, maximum: 4096)
+        var fields: [Data] = []
+        for width in [0,0,0,8,4,0,0,8,8,0,0,0,0] {
+            let start = decoder.position
+            switch width {
+            case 8: _ = try decoder.uint64()
+            case 4: _ = try decoder.uint32()
+            default: _ = try decoder.string(maximum: 4096)
+            }
+            fields.append(prefix.data.subdata(in: start..<decoder.position))
+        }
+        func export(_ name: String, _ changed: [Data]) throws {
+            let bytes = changed.reduce(Data(), +)
+            let signature = try P256Signature(der: ca.sign(bytes))
+            var envelope = SSHWireEncoder()
+            try envelope.string("ecdsa-sha2-nistp256"); try envelope.string(signature.sshBlob)
+            var tail = SSHWireEncoder(); try tail.string(envelope.data)
+            let text = SSHCertificate.algorithm + " " + (bytes + tail.data).base64EncodedString() + "\n"
+            try text.write(to: output.appendingPathComponent(name + ".pub"), atomically: true, encoding: .utf8)
+        }
+        var unknown = fields
+        var option = SSHWireEncoder(); try option.string("roger-unknown"); try option.string(Data())
+        var critical = SSHWireEncoder(); try critical.string(option.data + fields[9].dropFirst(4))
+        unknown[9] = critical.data
+        try export("unknown-critical", unknown)
+    }
+    var highBit = 0
+    var short = 0
     for index in 0..<1000 {
-        let certificate = try prefix.sign(usingDER: ca.sign)
+        var certificate = try prefix.sign(usingDER: ca.sign)
+        func shape(_ certificate: SSHCertificate) throws -> (Bool, Bool) {
+            var tail = try SSHWireDecoder(Data(certificate.blob.dropFirst(prefix.data.count)), maximum: 256)
+            var envelope = try SSHWireDecoder(tail.string(maximum: 128), maximum: 128)
+            _ = try envelope.string(maximum: 32)
+            let raw = try P256Signature(sshBlob: envelope.string(maximum: 74)).rawRepresentation
+            return (raw[0] >= 128 || raw[32] >= 128, raw[0] == 0 || raw[32] == 0)
+        }
+        var flags = try shape(certificate)
+        // Bound retries while ensuring the live set actually exercises both
+        // conversion edges. Most runs already have both well before index 999.
+        if index == 999 {
+            for _ in 0..<4096 {
+                if (highBit > 0 || flags.0) && (short > 0 || flags.1) { break }
+                certificate = try prefix.sign(usingDER: ca.sign)
+                flags = try shape(certificate)
+            }
+        }
+        if flags.0 { highBit += 1 }
+        if flags.1 { short += 1 }
         #expect(certificate.contents == prefix.contents)
         if let output {
             try (certificate.text + "\n").write(to: output.appendingPathComponent("cert-\(index).pub"), atomically: true, encoding: .utf8)
         }
+    }
+    #expect(highBit > 0 && short > 0)
+    if let output {
+        try JSONEncoder().encode(["highBit": highBit, "short": short, "total": 1000])
+            .write(to: output.appendingPathComponent("signature-shapes.json"))
     }
 }
 
@@ -292,4 +350,33 @@ func fingerprintsMatchOpenSSH() throws {
         try tail.string(envelope.data)
         #expect(throws: (any Error).self) { try SSHCertificate(blob: badPrefix + tail.data) }
     }
+}
+
+/// Test-only short lifetime for IOP-009. Production issuance always uses the
+/// fixed 300-second forward window. Run immediately before the live expiry test.
+@Test func writeExpiryCertificate() throws {
+    let env = ProcessInfo.processInfo.environment
+    guard let directory = env["ROGER_INTEROP_OUTPUT"], let path = env["ROGER_INTEROP_LEAF"] else { return }
+    let output = URL(fileURLWithPath: directory)
+    let ca = try SoftwareCA()
+    let leaf = try SSHPublicKey(text: String(contentsOfFile: path, encoding: .utf8))
+    let prefix = try freshPrefix(ca: ca.publicKey, leaf: leaf)
+    var decoder = try SSHWireDecoder(prefix.data, maximum: 4096)
+    for width in [0,0,0,8,4,0,0,8] {
+        switch width {
+        case 8: _ = try decoder.uint64()
+        case 4: _ = try decoder.uint32()
+        default: _ = try decoder.string(maximum: 4096)
+        }
+    }
+    let start = decoder.position
+    _ = try decoder.uint64()
+    var time = SSHWireEncoder(); time.uint64(UInt64(Date().timeIntervalSince1970) + 10)
+    let bytes = prefix.data.prefix(start) + time.data + prefix.data.dropFirst(decoder.position)
+    let signature = try P256Signature(der: ca.sign(bytes))
+    var envelope = SSHWireEncoder(); try envelope.string("ecdsa-sha2-nistp256"); try envelope.string(signature.sshBlob)
+    var tail = SSHWireEncoder(); try tail.string(envelope.data)
+    let cert = try SSHCertificate(blob: bytes + tail.data)
+    try (cert.text + "\n").write(to: output.appendingPathComponent("short-lived.pub"), atomically: true, encoding: .utf8)
+    try (ca.publicKey.text + "\n").write(to: output.appendingPathComponent("short-ca.pub"), atomically: true, encoding: .utf8)
 }

@@ -202,6 +202,11 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 
 Do not start M3 until a certificate built in M1 and M2 authenticates to a real `sshd`. Inspection with `ssh-keygen -L` is not verification.
 
+M1 completed on 2026-11-13. The [exit report](../testing/m1-evidence-2026-11-13.md)
+and [coverage table](../testing/m1-interop.md#coverage-boundaries) record the
+wire-format/software-CA cases and distinguish later phone, broker and HPKE cases
+in the full SWT/IOP catalogs. M2 is next.
+
 Within M1, the request and intent fields for the account and the source addresses come first, with their shared vectors, as fixed by the [agreed specification choices](#agreed-specification-choices). The denial schema, the main screen, and Settings all build on them.
 
 The two spikes ran ahead of this order, the first to try the app's design on a real phone and the second to find out whether a phone can read 1Password at all. Neither satisfies a milestone exit: the first spike's requests carried no signed intent and its helper was not the broker, and the second read a secret that nobody had requested and sealed nothing. What it did show is recorded under [Spike findings](#spike-findings).

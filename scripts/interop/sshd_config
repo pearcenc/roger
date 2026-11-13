@@ -14,3 +14,8 @@ PermitRootLogin no
 StrictModes yes
 AllowUsers agent other
 LogLevel VERBOSE
+
+# Permit these at the daemon level; the certificate must independently refuse them.
+AllowTcpForwarding yes
+AllowAgentForwarding yes
+X11Forwarding yes

@@ -46,13 +46,21 @@ files. On Linux, use `./fixtures/generate.sh --check --producer go`: it regenera
 the Go set and preserves the committed Swift set; Go tests still verify both.
 `--producer swift` is also available. The macOS CI job regenerates both sets.
 
-[inventory.json](inventory.json) records remaining work. M1 still needs HTTP and
-secret-intent vectors and the complete OpenSSH scope matrix. The certificate
-codec and manual software-CA interoperability harness are now implemented. M3
-adds the manifest/registry catalog; M5 adds HPKE vectors and the full SDK item
-catalog. The current tests cover SWT-001, the certificate-intent subset of
-SWT-009/SWT-011/GOT-008/IOP-005, and account/source-address validation. They do
-not satisfy the complete SWT, GOT, or IOP groups or the M1 exit criteria.
+M1 also adds `messages-inputs.json`, `messages-go.json` and
+`messages-swift.json`: release/list secret intents and sealing `info`, plus every
+combination of HTTP body/query present or absent, using Ed25519 requester keys
+and P-256 transport keys. Each producer derives synthetic signing keys and puts
+its actual public-key fingerprint in the HTTP fields before signing. Both
+languages reproduce and verify the other producer's bytes and signatures.
+P-256 signatures are preserved only after verifying them against the freshly
+rebuilt message and derived key, so `--check` remains reproducible.
+
+[inventory.json](inventory.json) records generated artifacts and later work.
+M1 is complete; its [exit report](../docs/testing/m1-evidence-2026-11-13.md) and
+[coverage table](../docs/testing/m1-interop.md#coverage-boundaries) distinguish
+the wire/software-CA gate from later phone, broker and release cases. M3 adds
+the manifest/registry catalog; M5 adds HPKE ciphertext vectors and the full SDK
+item catalog. Sealing context vectors here do not claim HPKE encryption.
 
 `certs/prefix/` contains independently generated unsigned prefixes for the fixed
 issuance shape. They preserve the reference nonce, leaf, serial, key ID,

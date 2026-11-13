@@ -192,6 +192,44 @@ def generated(producer='all'):
             subprocess.run(command, cwd=ROOT.parent, env=environment, check=True)
             emit('vectors/certificate-' + language + '.json', json.loads(destination.read_bytes()))
 
+    # Remaining M1 signed messages: both kinds of secret intent and HTTP
+    # with/without body and query, signed by requester and phone key algorithms.
+    message_inputs = []
+    for name, item in [('release', {'itemId': 'SyntheticItem_1', 'itemName': 'Deploy café 🔑'}), ('list', {})]:
+        message_inputs.append({'name': name, 'algorithm': 'ssh-ed25519', 'secret': {
+            'requestId': REQUEST_ID, 'audience': 'https://broker.example', 'requesterId': 'test-agent',
+            'createdAt': 1794480000, 'expiresAt': 1794480300, 'reason': 'Synthetic approval',
+            'hostId': 'test-vault', 'recipientKey': base64.b64encode(bytes(range(32))).decode(), **item,
+        }})
+    fingerprint = 'SHA256:' + base64.b64encode(hashlib.sha256(leaf_blob).digest()).decode().rstrip('=')
+    for algorithm in ['ssh-ed25519', 'ecdsa-sha2-nistp256']:
+        for body in [b'', b'{"v":1,"reason":"caf\xc3\xa9"}']:
+            for target in ['/v1/requests', '/v1/requests?wait=30&opaque=%2f%2F+&wait=0']:
+                message_inputs.append({'name': algorithm + ('-body' if body else '-empty') + ('-query' if '?' in target else '-path'),
+                                       'algorithm': algorithm, 'http': {
+                    'audience': 'https://broker.example:8443', 'key': fingerprint,
+                    'method': 'POST' if body else 'GET', 'target': target, 'ts': 1794480000,
+                    'body': base64.b64encode(body).decode(),
+                }})
+    emit('vectors/messages-inputs.json', message_inputs)
+    with tempfile.TemporaryDirectory(prefix='roger-signed-vectors-') as temporary:
+        directory = Path(temporary)
+        input_path = directory / 'inputs.json'
+        input_path.write_bytes(output['vectors/messages-inputs.json'])
+        for language, command in {
+            'go': ['go', 'test', './internal/wire', '-run', '^TestWriteMessageVectors$', '-count=1'],
+            'swift': ['swift', 'test', '--filter', 'writeMessageVectors'],
+        }.items():
+            path = 'vectors/messages-' + language + '.json'
+            if producer not in ('all', language):
+                emit(path, json.loads((ROOT / path).read_bytes()))
+                continue
+            destination = directory / (language + '.json')
+            environment = dict(os.environ, ROGER_MESSAGE_INPUT=str(input_path),
+                               ROGER_MESSAGE_OUTPUT=str(destination), ROGER_MESSAGE_REFERENCE=str(ROOT / path))
+            subprocess.run(command, cwd=ROOT.parent, env=environment, check=True)
+            emit(path, json.loads(destination.read_bytes()))
+
     requester = {'id': 'test-agent', 'label': 'Synthetic requester',
                  'publicKey': ' '.join((ROOT / 'leaf.pub').read_text().split()[:2])}
     host = {'id': 'test-host', 'name': 'Synthetic host', 'kind': 'ssh',
@@ -233,9 +271,8 @@ def generated(producer='all'):
         'fields': [{'id': 'password', 'title': 'password', 'fieldType': 'Concealed',
                     'value': 'ROGER-CANARY-synthetic-password'}],
     })
-    emit('inventory.json', {'stage': 'M1 in progress', 'generated': sorted(output),
-                           'pending': ['M1: HTTP and secret-intent signed messages; complete OpenSSH scope matrix',
-                                       'M3: manifest and registry fixture catalog',
+    emit('inventory.json', {'stage': 'M1 complete', 'generated': sorted(output),
+                           'pending': ['M3: manifest and registry fixture catalog',
                                        'M5: HPKE vectors and full synthetic SDK item catalog']})
     return output
 

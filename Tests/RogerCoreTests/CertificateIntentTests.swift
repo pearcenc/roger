@@ -87,12 +87,12 @@ private func vectors(_ name: String) throws -> [IntentVector] {
                 mutate(&fields)
                 #expect(try !key.isValidSignature(signature, for: CertificateIntent(fields).message))
             }
-            var wrongTag = SSHWireEncoder()
-            try wrongTag.string("roger.secret-intent.v1")
-            var originalTag = SSHWireEncoder()
-            try originalTag.string("roger.request-intent.v1")
-            let changed = wrongTag.data + intent.message.dropFirst(originalTag.data.count)
-            #expect(!key.isValidSignature(signature, for: changed))
+            for tag in ["roger.secret-intent.v1", "roger.http-auth.v1", "unknown"] {
+                var wrongTag = SSHWireEncoder(); try wrongTag.string(tag)
+                var originalTag = SSHWireEncoder(); try originalTag.string("roger.request-intent.v1")
+                let changed = wrongTag.data + intent.message.dropFirst(originalTag.data.count)
+                #expect(!key.isValidSignature(signature, for: changed))
+            }
         }
     }
 }

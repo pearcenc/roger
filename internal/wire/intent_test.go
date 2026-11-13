@@ -129,9 +129,11 @@ func TestCertificateVectors(t *testing.T) {
 						t.Fatal("changed field verified")
 					}
 				}
-				wrongDomain := bytes.Replace(intent.Message(), []byte("roger.request-intent.v1"), []byte("roger.secret-intent.v1"), 1)
-				if ed25519.Verify(public, wrongDomain, vector.Signature) {
-					t.Fatal("changed domain verified")
+				for _, tag := range []string{"roger.secret-intent.v1", "roger.http-auth.v1", "unknown"} {
+					wrongDomain := bytes.Replace(intent.Message(), []byte("roger.request-intent.v1"), []byte(tag), 1)
+					if ed25519.Verify(public, wrongDomain, vector.Signature) {
+						t.Fatal("changed domain verified")
+					}
 				}
 			})
 		}

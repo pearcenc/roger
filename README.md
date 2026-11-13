@@ -4,9 +4,9 @@ Roger is an open-source, self-hosted system for approving short-lived SSH access
 
 Optional secret release lets agents request a whole item from one 1Password vault, or the list of its item names, with phone approval. The phone holds the 1Password service-account token under a Secure Enclave key. After an approval it reads the item itself, with 1Password's own SDK core, and returns it sealed to the agent that asked. The broker relays the sealed result and cannot open it; no host holds a 1Password credential.
 
-**Status: M1 started; M0 scaffold complete, plus two closed spikes.** The root Swift and Go packages build, the development-signing workflow and initial fixture generator are present, and CI targets the self-hosted NAS and Tart runners. The app and Go commands are explicitly nonfunctional scaffolds; no end-to-end app issuance, broker service, or host configuration has been deployed. One throwaway iPhone spike tried the approval design on a physical phone, and a second showed that the phone can read a 1Password secret by itself. Their findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and their proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
+**Status: M1 complete; M2 is next, plus two closed spikes.** The root Swift and Go packages build, the development-signing workflow and initial fixture generator are present, and CI targets the self-hosted NAS and Tart runners. The app and Go commands are explicitly nonfunctional scaffolds; no end-to-end app issuance, broker service, or host configuration has been deployed. One throwaway iPhone spike tried the approval design on a physical phone, and a second showed that the phone can read a 1Password secret by itself. Their findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and their proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
 
-The specification is settled for implementation. Every decision needed before the first milestones is made, including the [agreed specification choices](docs/spec/00-overview.md#agreed-specification-choices), and every requirement is covered by at least one test case. The [threat model](docs/threat-model-2026-11-13.md) assessed this specification, and an external review checked the requirements added from its findings. M1 now includes bounded SSH wire primitives, certificate-intent encoders, Swift public-key and DER conversion, a fixed-shape certificate encoder and strict decoder, and independent Go certificate verification. A manual Docker proof authenticated 1,000 software-CA signatures to Linux OpenSSH; the full milestone remains in progress. See [First slice](#first-slice).
+The specification is settled for implementation. Every decision needed before the first milestones is made, including the [agreed specification choices](docs/spec/00-overview.md#agreed-specification-choices), and every requirement is covered by at least one test case. The [threat model](docs/threat-model-2026-11-13.md) assessed this specification, and an external review checked the requirements added from its findings. M1 includes bounded SSH wire primitives, all three canonical signed-message builders, shared Swift/Go vectors and signature verification, strict certificate codecs, and a software P-256 CA. The expanded Docker proof passed 1,000 stress-certificate logins plus source, PTY, forwarding, revocation and expiry controls; see the [M1 exit evidence](docs/testing/m1-evidence-2026-11-13.md). See [First slice](#first-slice).
 
 ## Components
 
@@ -39,7 +39,7 @@ Start with the [specification overview](docs/spec/00-overview.md), then the [arc
 
 ## First slice
 
-M0 provides the SwiftPM package, Go module, build and signing scripts, CI commands, and initial fixture generator. M1 includes canonical certificate intents, account/source validation, Swift public-key and DER conversion, certificate encoding and strict decoding, and independent Go verification through the specification-approved `golang.org/x/crypto/ssh`. The [manual interoperability proof](docs/testing/m1-interop.md) authenticates 1,000 Security.framework software-CA signatures to a disposable Linux `sshd` and checks rejection cases. HTTP/secret-intent vectors and the broader interoperability matrix remain. Physical-phone signing and manual file exchange follow in M2. Add the broker and push after those certificates authenticate. The [milestones](docs/spec/00-overview.md#milestones) define the exit criteria; M1 is not complete yet.
+M0 provides the SwiftPM package, Go module, build and signing scripts, CI commands, and initial fixture generator. M1 completes canonical certificate/secret intents, HTTP authentication, sealing context bytes, account/source validation, public-key and DER conversion, fixed-shape certificate encoding and strict decoding, and independent Go verification through the specification-approved `golang.org/x/crypto/ssh`. The [interoperability harness](docs/testing/m1-interop.md) verifies 1,000 software-CA signatures through real Linux SSH logins and exercises the scope, forwarding, revocation and expiry matrix. Physical-phone signing and manual file exchange are next in M2. Add the broker and push after those certificates authenticate. The [milestones](docs/spec/00-overview.md#milestones) define the exit criteria.
 
 ## Development
 
@@ -58,8 +58,9 @@ job runs formatting, module verification, vet, pinned static analysis and
 vulnerability checks, race/fault builds, and cross-compilation for Darwin arm64
 and Linux amd64/arm64. The Swift job verifies the vendored public SDK module,
 builds/tests on macOS, cross-compiles an unsigned iPhone release binary, and runs
-the synthetic signing tests and fixture checks. These include the first M1 wire and certificate-intent tests; later
-slices add certificate, interoperability and device coverage.
+the synthetic signing tests and fixture checks. These include the M1 wire, signed-message and certificate tests. The Docker
+interoperability harness is a separate manual milestone gate; later slices add
+phone, broker and secret-release coverage.
 
 CI uses the same pools as `pearce_home_money`: `[self-hosted, nas-ephemeral,
 trusted, linux, x64]` and `[self-hosted, gsabrinus-tart-macos-arm64, trusted]`.
