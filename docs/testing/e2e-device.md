@@ -10,7 +10,7 @@ The person at the phone should only have to open the notification, review, and a
 
 - Use only the disposable `sshd` container. Do not enroll the test CA on any real host.
 - Use a synthetic 1Password vault with canary values. Give each test service account read access to that vault and nothing else, with a short expiry, and delete it at teardown. Never enroll a token that can read a real vault.
-- Treat a test token as a real secret all the same: it never goes into `build.env`, `e2e/`, shell history, or a screenshot.
+- Treat a test token as a real secret all the same: it never goes into `signing/local.config`, `e2e/`, shell history, or a screenshot.
 - Keep the recovery login to the container working throughout (section 3.3).
 - On a developer Mac the broker and `mint` run as the same user. That is acceptable here and is not the isolation a deployment requires (BRK-005).
 - E2E-114 invalidates the CA key and every enrolled 1Password token. Run it last.
@@ -21,7 +21,7 @@ The person at the phone should only have to open the notification, review, and a
 | --- | --- |
 | Mac | Apple silicon, current Xcode command-line tools and iOS SDK, Swift 6, Go 1.26 or later, Docker, OpenSSH client, Tailscale |
 | iPhone | iOS 18 or later, Face ID or Touch ID enrolled, Developer Mode on, Tailscale installed and signed in to the same tailnet |
-| Apple developer team | A signing identity and a development provisioning profile for the chosen bundle ID. Stage 3 needs a paid membership, the Push Notifications capability in the profile, and an APNs key (`.p8`) |
+| Apple developer team | A paid Apple Developer Program membership, with an Apple Development identity in the login keychain (Xcode, Settings, Accounts, Manage Certificates). Optionally the `asc` command-line tool, authenticated, so that `signing/setup.sh` provisions the bundle ID, the phone, and the profile itself. Stage 3 also needs an APNs key (`.p8`) |
 | 1Password (stage 4) | An account in which you can create a vault and service accounts, the `op` CLI on the Mac to create them, and a terminal QR encoder such as `qrencode` for the QR enrollment path |
 | Cable or network pairing | The phone visible in `xcrun devicectl list devices` |
 
@@ -38,16 +38,17 @@ All scenario files live in a git-ignored `e2e/` directory at the repository root
 
 ### 3.1 Build inputs
 
-Create `build.env` (git-ignored) with your own values:
+With the phone connected, run:
 
 ```sh
-ROGERS_TEAM_ID=<apple-team-id>
-ROGERS_BUNDLE_ID=<your.bundle.id>
-ROGERS_SIGNING_IDENTITY="Apple Development: <name> (<id>)"
-ROGERS_PROVISIONING_PROFILE=<path-to>.mobileprovision
-ROGERS_POLICY_FILE=e2e/policy.json
-ROGERS_APNS_ENVIRONMENT=            # empty until stage 3, then "development"
-ROGERS_DEVICE_ID=<device identifier from devicectl>
+./signing/setup.sh --prefix <your.reverse.dns>
+```
+
+It writes `signing/local.config` (git-ignored) with your team ID, bundle ID, signing identity, device, and provisioning profile (IOS-050). Then set the two scenario keys in that file:
+
+```sh
+POLICY_FILE="e2e/policy.json"
+APNS_ENVIRONMENT=""                 # empty until stage 3, then "development"
 ```
 
 ### 3.2 Requester identity
@@ -118,7 +119,7 @@ No broker runs in this stage.
 
 | ID | Steps | Pass when | Covers |
 | --- | --- | --- | --- |
-| E2E-101 | Run `./build.sh --install`. Then run it with `ROGERS_TEAM_ID` unset. List the files in the built bundle and open Settings. | The app installs and launches on the phone. `codesign --verify` passes and the signed entitlements match the provisioning profile. The build prints the policy digest, and Settings shows the same digest. The second run fails with a message naming the missing input. With no vault entry in the policy, the bundle holds no 1Password core and Settings has no 1Password section. | IOS-002, IOS-003, IOS-032, SEC-001 |
+| E2E-101 | Run `./build.sh --install`. Then move `signing/local.config` aside, run `./build.sh` again, and restore it. Then run `./build.sh --install` with `BUNDLE_ID=<prefix>.rogers2` in the environment. List the files in the built bundle, run `codesign -d --entitlements - build/Rogers.app`, and open Settings. | The app installs and launches on the phone. `codesign --verify` passes and the signed entitlements match the provisioning profile and name exactly one keychain access group, `<TEAM_ID>.<BUNDLE_ID>`. The run without the config fails with a message naming each missing key and pointing to `signing/setup.sh`. The run with the changed bundle ID is refused before installing, and says that the CA, pairing, and token would be lost. The build prints the policy digest, and Settings shows the same digest. The second run fails with a message naming the missing input. With no vault entry in the policy, the bundle holds no 1Password core and Settings has no 1Password section. | IOS-002, IOS-003, IOS-032, IOS-050, IOS-051, SEC-001 |
 | E2E-102 | In Setup, create the CA key. Open Settings. | The key is created only when you tap the action. The CA fingerprint is shown in `SHA256:` form. There is no private-key export anywhere in the app. Put the fingerprint in `e2e/hosts.json`. | IOS-004, IOS-006 |
 | E2E-103 | Export the CA public key file by AirDrop to the Mac. Run `ssh-keygen -lf` on it and compare the printed fingerprint with the phone by eye. Copy it to `e2e/sshd/privileged-ca.pub`. Then follow the rollout order: `docker exec rogers-sshd sshd -t`; `docker exec rogers-sshd sshd -T -C user=agent-ops,host=e2e-sshd,addr=<observed-source>`; `docker kill -s HUP rogers-sshd`; confirm the recovery login still works. Also display the CA as a QR code on the phone. | Fingerprints match. `sshd -t` succeeds. The effective configuration shows the three directives. The recovery login works after reload. The QR code decodes to the same public key. | IOS-027, SSH-007, SSH-009, SSH-010 |
 | E2E-104 | `build/mint --config e2e/mint.json offline request e2e-sshd --account agent-ops --reason "E2E offline" --out e2e/req.json`. AirDrop the file to the phone and open it in Roger. Review, approve with Face ID, and share the certificate back. Run `ssh-keygen -L -f` on it. Then `build/mint --config e2e/mint.json offline complete <request-id> <cert-file> -- id`. | `ssh-keygen -L` shows a user certificate, key ID `rogers:<request-id>`, the one principal `example:e2e-sshd:agent-ops`, `source-address` with `<observed-source>/32`, `permit-pty` and no other extension, no forced command, and a window that began one minute before approval and ends five minutes after it. `id` prints `agent-ops`. The phone history shows the request as offline, with the same serial. The phone made no network request. | IOS-014, IOS-015, IOS-016, IOS-033, IOS-012, MNT-008, PRO-041, PRO-010, SSH-017 |
@@ -174,7 +175,7 @@ The `tee` above captures service JSONL for this device test; a deployed service 
 
 ## 6. Stage 3: push notifications (M4)
 
-Set `ROGERS_APNS_ENVIRONMENT=development`, rebuild and install, and enable APNs in `e2e/broker.json` with your own team ID, key ID, and `.p8` path. Allow notifications when the app asks.
+Set `APNS_ENVIRONMENT="development"` in `signing/local.config`, rebuild and install, and enable APNs in `e2e/broker.json` with your own team ID, key ID, and `.p8` path. Allow notifications when the app asks.
 
 | ID | Steps | Pass when | Covers |
 | --- | --- | --- | --- |

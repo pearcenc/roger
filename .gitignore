@@ -1,5 +1,7 @@
-# Build inputs and outputs
-build.env
+# Per-developer signing inputs (see signing/README.md) and build outputs
+signing/local.config
+signing/installed
+signing/*.mobileprovision
 build/
 .build/
 

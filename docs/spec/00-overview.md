@@ -145,18 +145,20 @@ The notebook left several choices open. This specification fixes them so impleme
 | D27 | Source addresses | Named by the requester in the signed request, shown in full on the review, and always encoded as `source-address`; phone policy may bound them with an optional guardrail | The operator reviews the actual values instead of trusting a list written in advance, and a guardrail remains where a fixed bound is wanted |
 | D28 | Account and source guardrails | Optional `allowedAccounts` and `allowedSourceCIDRs` per host and requester in phone policy; absent means unrestricted and operator-decided, empty means nothing | A restriction is a guardrail, not a prerequisite for every approval; requester enrollment and intent verification stay mandatory |
 | D29 | Principal | Derived by the phone as the host's `principalPrefix`, a colon, and the reviewed account; never taken from the request | A certificate carries principals, not login names; derivation keeps principals host-qualified when accounts are not listed in advance |
-| D30 | Denial | Deny opens a dialog with an optional note of up to 4096 bytes, returned to the owning requester as `denialReason` beside the denial code | The agent learns why and can change course, through the one existing decision lifecycle |
+| D30 | Denial | Deny opens a dialog with an optional note of up to 4096 bytes, returned to the owning requester as `denialReason` beside the denial code | The agent learns why and can change course, through the one existing decision lifecycle. The note guides; it grants nothing (PRO-048) |
 | D31 | Main screen | The pending queue: an empty state for none, the review itself for one, a list for several; no result screen and no history there | The app is an approval surface, and one pending request should cost no extra tap |
 | D32 | App name | The app's visible name is Roger; identifiers, targets, binaries, and domain tags stay Rogers | A display name must never replace the CA or invalidate pairing |
 | D33 | Where the 1Password token lives | On the phone only, encrypted to a Secure Enclave key that needs current biometrics for every use; entered at run time by paste or QR code, never built in | Decompiling the app yields no token, each install has its own revocable service account, and a read cannot happen without the operator. The cost is accepted: the token is in app memory during a read, and an extracted token works without the phone |
 | D34 | How a released item reaches the requester | Sealed by the phone with HPKE to an X25519 key that the requester made for that one request and bound into its signed intent; relayed by the broker | The broker and the network see ciphertext only; no second channel between phone and requester is needed |
-| D35 | Proof of who sealed a result | None in v1 | It would need a phone key enrolled on every requester, a second copy of trust to rotate, as with D24. A compromised broker can therefore fabricate a result, never read one |
+| D35 | Proof of who sealed a result or made a denial | None in v1: the phone signs neither a sealed result nor a denial decision, and `mint` holds no phone key. Reconsidered and kept on 2026-11-13 | A phone key enrolled on every requester would be a second copy of trust to rotate, as with D24. A compromised broker can therefore fabricate a result, a denial code, or a denial note, and can never read a real result |
 | D36 | 1Password session lifetime | A new sign-in for every read; nothing kept signed in | A held session would make a repeat read faster and would keep a live session and the token's derived keys in memory between approvals |
 | D37 | How released values reach the requester's work | Only into the environment or private files of the one command that `mint secrets exec` runs; no command prints a value, and the command's output is redacted | Requesters are LLM agents whose tool runners capture output into a model's context and the provider's logs. Nothing a person needs is lost: the operator reads items in 1Password itself |
 | D38 | How `mint` checks a host key | Against its own known-hosts file, keyed by Rogers host ID through `HostKeyAlias`, never by the broker-supplied address | Binds the key to the host the operator approved, so a broker cannot redirect a login to another known host; the cost is one line per host ID on each requester |
 | D39 | Authorization for Replace token and Forget token | Face ID, with no passcode fallback | Anyone holding the unlocked phone could otherwise remove the token, or swap in one of their own, without the operator |
+| D40 | Address family | IPv4 only in v1: CIDRs are IPv4, and `mint` connects to hosts over IPv4 | A homelab tailnet gives every node an IPv4 address; one canonical form keeps source addresses, intents and certificates byte-identical across Swift and Go. IPv6 would need its own canonical text form and test vectors |
+| D41 | App signing and distribution | Source only. Each operator builds with development signing under their own paid Apple Developer account and installs with `devicectl`; `signing/setup.sh` configures a fresh clone, and the app's keys live in one keychain access group, `<TEAM_ID>.<BUNDLE_ID>` | One operator and one phone need no distribution channel, and no binary is shared that someone else's account signed. The keys are bound to the team and bundle IDs, so those are fixed per installation and `build.sh` refuses an accidental change |
 
-D27 through D29 came from the first spike as agreed behavior. D17, D21, and D33 follow from the second. Their exact schemas are defaults that still need agreement; see [Open specification choices](#open-specification-choices).
+D27 through D29 came from the first spike as agreed behavior. D17, D21, and D33 follow from the second. Their exact schemas were defaults until the operator agreed them on 2026-11-13; see [Agreed specification choices](#agreed-specification-choices).
 
 ## What approval does and does not mean
 
@@ -170,7 +172,7 @@ These boundaries shape every screen and document. Implementations MUST NOT claim
 - A certificate names a principal, not a login user. Approval creates no account and overrides neither `sshd` nor operating-system permissions: the target host decides which accounts accept which principals.
 - A policy dimension with no guardrail is not automatic approval. Every request needs the operator's decision and a biometric authorization.
 - The broker's acknowledgment of a decision is not evidence of a login or of a secret received. The app never claims that a host accepted a certificate or that a requester opened a result.
-- A denial note is text for the requester to read. It carries no authority: no tool executes it, evaluates it, or infers privileged instructions from it.
+- A denial note is the approver's guidance to the requester, and an agent may act on it (D30). It carries no authority: it grants nothing, no tool executes or evaluates it, and it is not signed by the phone, so it is only as trustworthy as the broker that relays it.
 - A certificate approval is not a per-command or single-login approval. A valid certificate can authenticate repeatedly until it expires.
 - A shell certificate grants whatever its account can do, including any `sudo` the account has. Rogers restricts where and when the login can happen, not what it does.
 - Certificate expiry does not end sessions or running jobs.
@@ -182,7 +184,7 @@ These boundaries shape every screen and document. Implementations MUST NOT claim
 
 ## Accepted known limitations
 
-In addition to the approval limits above, v1 accepts shell-created persistent access, requester-chosen source addresses bounded only by review and optional guardrails, mistakes in operator-supplied principal prefixes and host principals files, and sealed results that do not prove their sender. Rogers does not prevent an approved account from installing alternate access, does not pin a requester to a source address, cannot check that each host admits only its own principals, and does not authenticate the phone to a requester. A compromised broker can fabricate a secret; it cannot read a real one. See [04, Known limitations](04-ssh-policy-and-hosts.md#3-known-limitations). These are documented boundaries, not planned additions to v1 enforcement.
+In addition to the approval limits above, v1 accepts shell-created persistent access, requester-chosen source addresses bounded only by review and optional guardrails, mistakes in operator-supplied principal prefixes and host principals files, and sealed results and denials that do not prove their sender. Rogers does not prevent an approved account from installing alternate access, does not pin a requester to a source address, cannot check that each host admits only its own principals, and does not authenticate the phone to a requester. A compromised broker can fabricate a secret or a denial note; it cannot read a real secret. See [04, Known limitations](04-ssh-policy-and-hosts.md#3-known-limitations). These are documented boundaries, not planned additions to v1 enforcement.
 
 ## Milestones
 
@@ -190,17 +192,17 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 
 | Milestone | Deliverable | Exit criteria |
 | --- | --- | --- |
-| M0 | Repository scaffold: `Package.swift`, `go.mod`, `build.sh`, CI commands, fixture generator | `swift build`, `go build ./...`, and fixture generation succeed |
+| M0 | Repository scaffold: `Package.swift`, `go.mod`, `build.sh`, `signing/setup.sh`, CI commands, fixture generator | `swift build`, `go build ./...`, and fixture generation succeed |
 | M1 | Wire-format spike: `RogersCore` codec, software P-256 CA, OpenSSH interoperability | Test-spec groups SWT and IOP pass on macOS; a Swift-built certificate authenticates to a disposable `sshd` |
 | M2 | Physical phone signing with manual exchange: enclave CA, file import and export, `mint` offline mode | [E2E stage 1](../testing/e2e-device.md) passes |
 | M3 | Broker core: storage, signed-request auth, pairing, manifest, queue, JSONL service logging, `mint` online, foreground polling | Groups GOT, INT, FLT pass; E2E stage 2 passes |
 | M4 | APNs wake-ups | E2E stage 3 passes |
 | M5 | Optional 1Password secret release: the `OnePasswordCore` host, token enrollment, the release pipeline and sealed results, `mint secrets` | Secret cases in SWT, GOT, IOP, INT, and FLT pass; E2E stage 4 passes |
-| M6 | Hardening: rotation and revocation drills, independent recovery path, release-signing posture | E2E stage 5 passes; open validation items below are closed or documented |
+| M6 | Hardening: rotation and revocation drills, independent recovery path | E2E stage 5 passes; open validation items below are closed or documented |
 
 Do not start M3 until a certificate built in M1 and M2 authenticates to a real `sshd`. Inspection with `ssh-keygen -L` is not verification.
 
-Within M1, the request and intent fields for the account and the source addresses come first, with their shared vectors, after the [open specification choices](#open-specification-choices) are agreed. The denial schema, the main screen, and Settings all build on them.
+Within M1, the request and intent fields for the account and the source addresses come first, with their shared vectors, as fixed by the [agreed specification choices](#agreed-specification-choices). The denial schema, the main screen, and Settings all build on them.
 
 The two spikes ran ahead of this order, the first to try the app's design on a real phone and the second to find out whether a phone can read 1Password at all. Neither satisfies a milestone exit: the first spike's requests carried no signed intent and its helper was not the broker, and the second read a secret that nobody had requested and sealed nothing. What it did show is recorded under [Spike findings](#spike-findings).
 
@@ -226,26 +228,23 @@ The specification cannot settle these on paper. Each has a test that settles it.
 | Behavior on macOS and Windows `sshd` | Not covered in v1; Linux only |
 | Notification banners show the Roger icon on a delivered notification | E2E-307 |
 | The CA fingerprint and the policy digest survive display-name, icon, and provisioning-profile changes | E2E-112 |
-| Release-signing posture | Decision required before M6 exit |
 
 The first spike gave one observation each for the first and fourth items, and for the CA fingerprint surviving a provisioning change. The second gave one observation that the 1Password core signs in and reads on a phone ([Spike findings](#spike-findings)). One observation with throwaway code settles nothing; the listed cases still do.
 
-## Open specification choices
+## Agreed specification choices
 
-The spikes settled behavior, not every schema. The specification writes a default for each choice below so that the documents are complete and consistent. Each default needs the operator's agreement before the M1 vectors are generated, and changing one means changing the listed requirements and their tests in the same change.
+The spikes settled behavior, not every schema. The specification wrote a default for each choice below so that the documents were complete and consistent, and the operator agreed every one of them on 2026-11-13, before the M1 vectors are generated. They are now part of the specification. Changing one means changing the listed requirements and their tests, and regenerating any affected vectors, in the same change.
 
-| Choice | Default written here | Requirements |
+| Choice | Agreed | Requirements |
 | --- | --- | --- |
 | Schema and scope of the guardrails | `allowedAccounts` and `allowedSourceCIDRs` on each host's requester entry in phone policy | PRO-040, SSH-016 |
 | How the principal is derived | One `principalPrefix` per host in phone policy, then a colon and the account | PRO-040, SSH-017 |
 | Where the broker restricts accounts | Optional `accounts` lists in the manifest and in each registry access entry | PRO-038, PRO-039, BRK-009 |
-| IPv6 source addresses | Not specified, and rejected until a canonical form is chosen. The spike implemented IPv4 only; that was a limit of the spike, not a decision to exclude IPv6 | PRO-004, PRO-047 |
 | Cap on source CIDRs | 32 per request, as in the spike, with no size cap beyond the certificate limit | PRO-047 |
 | Where history is viewed | A History view reached from Settings | IOS-031 |
 | Machine-readable `mint` status | None in v1; a denial note goes to standard error | MNT-013 |
 | What the phone reads through the core | A whole item by ID, with `ItemsGet`, and the names with `ItemsList`. The spike proved a secret-reference lookup of one field, not these calls | SEC-005, PRO-045, PRO-046 |
 | How a result is sealed | HPKE base mode with X25519, HKDF-SHA256, and ChaCha20-Poly1305, to a per-request key | PRO-049, PRO-050 |
-| Proof of who sealed a result | None; a compromised broker can fabricate a result | PRO-050, MNT-014 |
 | Tokens on one phone | One per vault entry, each under its own key, deleted when the entry leaves policy or its vault ID changes | SEC-003, IOS-045 |
 | A secret request with no token enrolled | Waits for the operator, who may enroll a token and approve, or deny; the phone does not deny it automatically | IOS-046 |
 | Checking a token at enrollment | Not checked; a bad token shows at the first read | SEC-020 |

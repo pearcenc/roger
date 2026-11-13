@@ -22,7 +22,7 @@ This document defines every byte format, signature, API route, state machine, an
 | `principalPrefix` | 1 to 222 bytes in the range `0x21` to `0x7E`, excluding `,` |
 | `itemId`, `vaultId` | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
 
-IPv6 CIDRs have no specified form yet. That is an [open choice](00-overview.md#open-specification-choices), not a decision to exclude IPv6. Until it is settled, a receiver rejects an IPv6 CIDR instead of guessing a canonical form.
+Rogers v1 is IPv4 only (D40). A receiver rejects an IPv6 CIDR, and `mint` makes every SSH connection over IPv4 (MNT-006), so that the source address a host's `sshd` observes can always be expressed in a certificate.
 
 ## 2. Wire primitives
 
@@ -431,7 +431,7 @@ Denial codes are `user_denied`, `policy_rejected`, `unknown_requester`, `invalid
 | PRO-028 | The approval routes return a request only to the registered, unrevoked phone whose CA fingerprint the manifest names for the target host. Naming a phone's CA in the manifest is the operator's grant; there is no separate scope or activation step. |
 | PRO-029 | A result upload is idempotent by request ID plus the complete decision: for an approval, the SHA-256 of the artifact, which is the certificate text or the sealed result; for a denial, the denial code and the exact bytes of the denial note, or its absence. Repeating an identical upload returns `200` with the stored decision. A different artifact, a changed, added, or removed note, or a decision that differs from the stored one returns `conflict` and changes nothing. An upload for a request that is `expired` returns `conflict` with that state; the broker stores neither the artifact nor the note. The broker MUST store the decision durably, a note in the same transaction as the transition to `denied`, before it answers `200`. |
 | PRO-051 | An approval for a certificate request carries `certificate` and no `sealedResult`. An approval for a secret request carries `sealedResult` and no `certificate`. The broker answers `bad_request` to the wrong member, to both, and to a `sealedResult` that is not the base64 of 49 to 32,816 bytes. The broker cannot open a sealed result and checks nothing else about it. A stored sealed result moves the request to `released`. `GET /v1/requests/{id}` returns it to the owning requester as `sealedResult` until the request's `expiresAt`. At that time the broker deletes the bytes and keeps their SHA-256; a later read returns the state without the member. |
-| PRO-048 | A `denialReason` is valid only with `"decision": "denied"`. The phone omits the member when the approver typed nothing or only whitespace, and otherwise sends the text exactly as entered. The broker answers `bad_request` to a note that is empty, whitespace-only, over 4096 bytes, or not valid UTF-8. The note exists in exactly three places: the phone's own history, the broker's stored decision, and the `GET /v1/requests/{id}` response to the owning requester. It MUST NOT appear in a push payload, an audit event, an operational log, an error message, or a response to any other caller. Every consumer treats it as untrusted text: it is never evaluated, executed, passed to a shell, or acted on as an instruction, and a terminal renderer neutralizes control characters before printing it. |
+| PRO-048 | A `denialReason` is valid only with `"decision": "denied"`. The phone omits the member when the approver typed nothing or only whitespace, and otherwise sends the text exactly as entered. The broker answers `bad_request` to a note that is empty, whitespace-only, over 4096 bytes, or not valid UTF-8. The note exists in exactly three places: the phone's own history, the broker's stored decision, and the `GET /v1/requests/{id}` response to the owning requester. It MUST NOT appear in a push payload, an audit event, an operational log, an error message, or a response to any other caller. The note is the approver's guidance to the requester, and an agent may change course because of it, for example by narrowing a request, giving a better reason, or stopping a task (D30). It grants nothing: an agent that acts on it stays within its own permissions and instructions, as with any other message it receives. The phone does not sign it and it reaches the requester through the broker, so every consumer treats it as untrusted input: it is never evaluated, executed, or passed to a shell, and a terminal renderer neutralizes control characters before printing it. |
 
 ### 8.3 Request lifecycle
 
@@ -700,7 +700,7 @@ These values are fixed by the protocol. None is a policy or configuration settin
 | `reason` | 256 bytes |
 | `itemName` | 256 bytes |
 | `denialReason` | 4096 bytes |
-| Source CIDRs per request | 32 (provisional; see [open choices](00-overview.md#open-specification-choices)) |
+| Source CIDRs per request | 32 ([agreed choice](00-overview.md#agreed-specification-choices)) |
 | Released plaintext | 32 KiB |
 | Sealed result | 32,816 bytes: the plaintext, a 32-byte encapsulated key, and a 16-byte tag |
 | 1Password read, from token unwrap to plaintext | 60 seconds |

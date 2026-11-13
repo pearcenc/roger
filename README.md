@@ -14,7 +14,7 @@ Optional secret release lets agents request a whole item from one 1Password vaul
 | `rogers-broker` | Go | Authenticated durable queue between requesters and phones; optional push; audit events emitted as JSON Lines on stdout |
 | `mint` | Go | Requester CLI: ephemeral key, request, `ssh`; or a secret request and the opening of its sealed result |
 
-Anyone can run Rogers for their own homelab. Deployment must not depend on the author's infrastructure, Apple account, or other repositories. It deliberately has no profiles, no policy import, and no audit file handling; the [overview](docs/spec/00-overview.md) lists what is out of scope. TLS termination is supplied by the operator; Tailscale Serve is the reference example.
+Anyone can run Rogers for their own homelab. Deployment must not depend on the author's infrastructure, Apple account, or other repositories. To build the app under your own paid Apple Developer account, clone the repository and run `./signing/setup.sh`, which writes your identifiers into a git-ignored `signing/local.config`, then `./build.sh --install` ([IOS-050](docs/spec/02-ios-app.md)). It deliberately has no profiles, no policy import, and no audit file handling; the [overview](docs/spec/00-overview.md) lists what is out of scope. TLS termination is supplied by the operator; Tailscale Serve is the reference example.
 
 ## Documentation
 
@@ -22,7 +22,7 @@ Start with the [specification overview](docs/spec/00-overview.md), then the [arc
 
 | Document | Contents |
 | --- | --- |
-| [Specification overview](docs/spec/00-overview.md) | Scope, glossary, resolved decisions, milestones, open choices, spike findings |
+| [Specification overview](docs/spec/00-overview.md) | Scope, glossary, resolved decisions, milestones, agreed specification choices, spike findings |
 | [Architecture](docs/architecture.md) | Components, trust boundaries, UML flow and state diagrams |
 | [01 Protocol](docs/spec/01-protocol.md) | Byte formats, signatures, HTTP API, file formats |
 | [02 iOS app](docs/spec/02-ios-app.md) | SwiftUI app and `RogersCore` |
