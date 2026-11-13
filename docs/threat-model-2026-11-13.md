@@ -6,7 +6,7 @@
 | Status | **Preliminary.** A design review of the specification only. No implementation exists, and nothing here has been tested against running code. |
 | Scope | [README](../README.md), [spec 00–06](spec/00-overview.md), [architecture](architecture.md), as of commit `dda9521` (secret release by the phone), plus the uncommitted spec changes of section 8 (`mint secrets exec`, host keys by host ID, Face ID for token management) |
 | Not in scope | `docs/testing/*`, `docs/go-best-practices.md`, `SPEC-CHANGES.tmp.txt`, and the spike code under `scratch/`. The spike code was excluded deliberately, so that only the design is assessed and no proof-of-concept code is. |
-| Source of record | `tm` project `a02a160a-d4a8-41ec-b867-b4048b8fae2e`, assessment 2 (project revision 503, model revision 880), database `.tm/project.sqlite` |
+| Source of record | `tm` project `a02a160a-d4a8-41ec-b867-b4048b8fae2e`, assessment 2 (project revision 585, model revision 883), database `.tm/project.sqlite` |
 | Supersedes | Revision 1 of this report (commit `af08e55`, assessment 1), which assessed the vault-gate design |
 | Diagram | [`threat-model-2026-11-13-dfd.png`](threat-model-2026-11-13-dfd.png), exported from the same model revision |
 
@@ -36,9 +36,8 @@ Highest-value next steps, cheapest first:
 3. Create the service account read-only, for one vault, with the shortest workable expiry, and rotate it. With no 1Password activity reporting, expiry is the only bound on a leaked token (T3, T4).
 4. Where practical, run commands started by `mint secrets exec` as a different OS user from the agent, so the agent cannot read their environment or value files (T1).
 5. Have `mint` print the digest of each sealed result it opened, so the operator can compare it with Roger's history. Then decide whether to authenticate the phone to `mint` (T5). (`exec` already prints the digest; `list` should too.)
-6. Decide the app-signing posture before M1 rather than at M6. It now protects the token as well as the CA key (T9).
 
-Already done in the spec: the release redesign (`mint secrets exec`), host-key lookup by host ID, and Face ID for Replace and Forget token (section 8).
+Already done in the spec: the release redesign (`mint secrets exec`), host-key lookup by host ID, Face ID for Replace and Forget token, IPv4 only, the denial note's purpose, and the signing posture with per-developer setup (sections 8 and 9).
 
 ## 2. What changed in this revision
 
@@ -152,7 +151,7 @@ Threat actors:
 | --- | --- | --- |
 | Operator compares the phone's fingerprint with the registration and with every installed key | **unknown** | Operator will install the broker-provided key; whether the comparison happens is unconfirmed |
 | Broker reachable only from the tailnet or the local host | expected | Operator statement; Tailscale ACLs not verified |
-| Denial notes treated as untrusted text by every consumer (PRO-048) | **contradicted** | An LLM consumes them, and D30 intends the note to change agent behavior |
+| An agent may act on a denial note but the note grants nothing (PRO-048, D30) | expected | Operator decision (tm 237) resolved the earlier contradiction in favour of D30; the note is still unsigned (T7) |
 | Released values reach only the command `mint secrets exec` runs; no command prints them (MNT-009, MNT-015) | expected (new) | Spec, after the operator's answer (tm 232) contradicted the earlier expectation that agents would keep printed values out of model context themselves |
 | 1Password's activity record is independent evidence of vault reads (SEC-019, AUD-017) | **contradicted** (new) | The operator believes the plan provides no service-account activity reporting (tm 232) |
 | Token leaves no copy on the workstation, clipboard or screen after enrollment (SEC-024) | **unknown** (new) | Documentation only; the app can clear only the phone's clipboard |
@@ -248,7 +247,8 @@ tm threat 227, CWE-345. Actor: compromised-broker-host. Rating inputs: likelihoo
 The broker sees each pending secret request's recipient key, vault entry, item ID and name. It can seal a plaintext of its own making with the same `info` string, and `mint`'s checks pass. The agent then uses attacker-chosen values: a database URL or endpoint pointing at an attacker host, or a deploy key the attacker holds. A fabricated list can steer which item the agent asks for next. The broker still cannot read the real item. The spec accepts this limitation (D35, PRO-050, spec 04 section 3). The phone's history and the broker's audit event both record the sealed result's digest, but nothing compares them.
 
 - **Existing controls:** `info` binds request, vault entry, item ID and name; `mint` checks strict decoding and the item ID and name (MNT-014); the broker cannot open real results.
-- **Suggested mitigations:**
+- **Operator decision:** accepted as a limitation; no pinned phone key in v1 (D35).
+- **Suggested mitigations, if revisited:**
   - Authenticate the phone to `mint`: HPKE Auth mode, or a signature by a dedicated phone release key, with the public key pinned in `mint.json` when the requester is enrolled. In a homelab with a handful of agents, that is one more line of configuration per agent, and it also gives a key that T7's denial signatures could reuse.
   - At minimum, have `mint` print the SHA-256 of the sealed result it opened, so it can be compared with Roger's history.
 
@@ -270,14 +270,14 @@ Registration is signed only by the key in its own body, and the pairing QR carri
 
 tm threat 169, CWE-345. Actor: compromised-broker-host. Rating inputs: likelihood low, internal, not sensitive, no mitigation. The rule gives low; raised to medium because an LLM consumes the note.
 
-Decisions travel from the phone through the broker to the requester with no phone signature, yet `mint` labels the note "text from the approver" (MNT-013). A compromised broker or TLS proxy can return a denial carrying instructions, and the operator confirmed that an LLM agent reads it. The revision adds two more unsigned denial codes, `name_mismatch` and `item_not_found`. The spec still contradicts itself: PRO-048 says the note is never acted on, while D30 says it exists so that the agent "can change course".
+Decisions travel from the phone through the broker to the requester with no phone signature, yet `mint` labels the note "text from the approver" (MNT-013). A compromised broker or TLS proxy can return a denial carrying instructions, and the operator confirmed that an LLM agent reads it. The revision adds two more unsigned denial codes, `name_mismatch` and `item_not_found`. The operator has resolved the spec's earlier contradiction in favour of D30: the agent is meant to change course because of the note, and the note grants nothing (PRO-048). That makes the missing signature matter more, because the agent is designed to follow a note that the broker could have written.
 
 - **Existing controls:** untrusted-text rules (PRO-048); control-character neutralization in `mint`; notes kept out of pushes and logs.
 - **Suggested mitigations:**
   - Have the phone sign decisions with a new domain tag over request ID, decision, code and note, and have `mint` verify them against a pinned phone key. The same key could authenticate sealed results (T5).
   - Otherwise, relabel the note as unauthenticated text relayed by the broker.
-  - Either way, the agent should present the note to its LLM inside a delimited untrusted-data block.
-  - Resolve the contradiction between PRO-048 and D30.
+  - Either way, the agent should present the note to its LLM inside a delimited block, as guidance bounded by its own instructions.
+  - **Operator decision:** no pinned phone key in v1; the limitation is accepted (D35, spec 04 section 3).
 
 ### T8 Low: Broker-supplied destination: residual redirection between host IDs on one machine, and denial of service
 
@@ -294,16 +294,20 @@ The operator-accepted change is now in the spec (MNT-006, MNT-008, D38). `mint` 
 
 ### T9 Medium: Build path or same-team app can drive the enclave keys; policy and core digests are self-reported
 
-tm threat 173, CWE-494. Actor: build-path-compromise. Rating inputs: likelihood low, internal, sensitive, no mitigation.
+tm threat 173, CWE-494. Actor: build-path-compromise. Rating inputs: likelihood low, internal, sensitive, no mitigation that addresses the main path.
 
-Secure Enclave keys are bound to a keychain access group, not to one binary. A modified Roger, or another app under the same team and access group, can show a normal review and have the CA key sign something else. Where secret release is configured, it can also keep the token after the next approved read. Rebuilds keep the keys and tokens (IOS-032). The policy and core digests in Settings are reported by the app itself, so they catch accidental drift, not a malicious build. The operator signs with a personal Apple developer team.
+Secure Enclave keys are bound to a keychain access group, not to one binary. A modified Roger, or another app under the same team that declares the same group, can show a normal review and have the CA key sign something else. Where secret release is configured, it can also keep the token after the next approved read. Rebuilds keep the keys and tokens (IOS-032).
 
-- **Existing controls:** biometric authorization for every signature and every unwrap; `build.sh` verifies code signing, entitlements and the pinned core digest; the digest displays.
+The operator has now decided the signing posture (D41, IOS-050, IOS-051):
+- Rogers is source only; each operator builds under their own paid Apple account and installs with `devicectl`.
+- All keys live in one keychain access group, `<TEAM_ID>.<BUNDLE_ID>`. `build.sh` refuses to sign with any other group, and refuses an install that would change the identifiers and orphan the keys.
+
+That stops Roger from sharing its group by accident. It does not stop a malicious build by someone who controls the operator's Mac or Apple account. Nor does it stop another app the operator signs under the same team from declaring the group, because the team's profiles admit any group under the team prefix. The policy and core digests in Settings are reported by the app itself, so they catch drift, not a malicious build.
+
+- **Existing controls:** biometric authorization for every signature and every unwrap; single checked access group; `build.sh` verifies code signing, entitlements and the pinned core digest.
 - **Suggested mitigations:**
-  - Decide the signing posture before M1.
-  - Use a dedicated keychain access group used by no other app.
-  - Protect the Apple ID with two-factor authentication.
-  - Record the app's code-signing hash in history with each signature and read.
+  - Don't sign other apps under the same team with a keychain access group naming Roger's bundle ID.
+  - Protect the Apple ID with two-factor authentication, and the Mac's login keychain, which holds the development identity.
   - State in the docs that the digest checks detect accidental drift only.
 
 ### T10 Medium: Compromised agent obtains approval through operator fatigue or persuasive requests
@@ -418,7 +422,7 @@ The state DB and its backups hold exact request bodies, with reasons and item na
 | Phone-signed decisions, or relabeled notes; reconcile PRO-048 with D30 | PRO-005, PRO-048, MNT-013, D30 | T7 |
 | **Applied 2026-11-13** (tm todo 185, closed): host keys looked up by host ID through `HostKeyAlias` in `mint`'s own known-hosts file (`knownHostsFile` in `mint.json`) | MNT-006, MNT-008, spec 04 sections 3 and 6, spec 00 limitations, architecture 2, D38; GOT-034, IOP-014, new IOP-016, STA-003, STA-004, E2E setup and E2E-214 | T8 |
 | Pairing secret in the QR; demote the broker-saved CA file to a convenience | D8, PRO-026, PRO-036, BRK-011, spec 04 section 5 | T6 |
-| Signing posture decided before M1 | Open validation items, IOS-002 | T9 |
+| **Applied 2026-11-13:** signing posture decided: source only, development signing per operator, one checked keychain access group, identifiers fixed per install, per-developer `signing/setup.sh` and `signing/local.config` | IOS-002, new IOS-050, new IOS-051, D41, M0 and M6 deliverables, open validation items; STA-002, new STA-008, E2E-101 | T9 |
 | Optional per-requester item allowlist for a vault entry | PRO-040, SEC-008 | T10 |
 | Reviewed procedure for refreshing the core pin | SEC-022, SEC-024 | T11 |
 | Item category in the secret intent and review | PRO-043, IOS-023, SEC-014 | T12 |
@@ -442,14 +446,20 @@ Two recommendations from revision 1 are retired with the vault gate: the dedicat
 | Authentication for Replace and Forget token (tm 223) | "Face ID" | Applied to the spec; T13 no longer covers token removal |
 | 1Password service-account activity reporting (tm 226) | "I don't think so" | Assumption contradicted; T3 and T17 now rely on token expiry, because a leaked token is undetectable |
 | What 1Password's sign-in sends inside TLS; trusted roots on the phone (tm 224) | "No." | Settled from 1Password's Security Design white paper instead (tm document 233): the check is not applicable |
+| IPv6 source addresses (tm 166) | "IPv4 only." | Applied as D40; `mint` connects with `AddressFamily=inet` (MNT-006) |
+| Denial note: never acted on (PRO-048) or change course (D30) | "agent gets the note to change course." | PRO-048 and spec 00 reworded: the note guides and grants nothing; T7 rationale updated, rating unchanged |
+| Keychain access group and signing posture | Paid account; the three parts accepted, plus a clone-and-build pattern for other developers like `~/code/casette` | D41, IOS-050, IOS-051: `signing/setup.sh` writes a git-ignored `signing/local.config`; one checked access group; identifier changes refused per device. T9 rationale updated, rating unchanged |
+| The remaining open specification choices in spec 00 | "agree all defaults" | Section renamed "Agreed specification choices"; no threat changes |
+| Pin a phone key in `mint` to authenticate sealed results and denials | "A" (accept) | D35 extended to denials; unsigned denials added to spec 04's accepted limitations; T5 and T7 stay medium, as accepted risks |
 
 ## 10. Open items
 
-The three spec changes from the operator's answers are applied (section 8) but not yet committed. Assessment 2 was re-recorded against the changed text; every decision is current.
+Assessment 2 was re-recorded against the current spec text; every decision is current.
+
+The four pre-M1 decisions are all made, and the operator agreed every remaining specification-choice default in spec 00. No operator decision is outstanding.
 
 Carried forward:
 
-- **IPv6 source addresses** (tm 166): on a tailnet, `sshd` may see IPv6 sources, which the spec cannot express yet.
 - **Review scope** (tm 167): testing docs, Go practices, the spec-changes draft and the spike code were not reviewed. The spike code was excluded on purpose.
 - **No formal model review round**, and no location notes.
 
