@@ -47,8 +47,17 @@ the Go set and preserves the committed Swift set; Go tests still verify both.
 `--producer swift` is also available. The macOS CI job regenerates both sets.
 
 [inventory.json](inventory.json) records remaining work. M1 still needs HTTP and
-secret-intent vectors, the certificate codec, and OpenSSH interoperability. M3
+secret-intent vectors and the complete OpenSSH scope matrix. The certificate
+codec and manual software-CA interoperability harness are now implemented. M3
 adds the manifest/registry catalog; M5 adds HPKE vectors and the full SDK item
 catalog. The current tests cover SWT-001, the certificate-intent subset of
 SWT-009/SWT-011/GOT-008/IOP-005, and account/source-address validation. They do
 not satisfy the complete SWT, GOT, or IOP groups or the M1 exit criteria.
+
+`certs/prefix/` contains independently generated unsigned prefixes for the fixed
+issuance shape. They preserve the reference nonce, leaf, serial, key ID,
+principals and options but extend the reference window to Roger's 60-second
+backdate plus 300-second forward validity. Swift compares exact encoded bytes
+against these prefixes. Fresh software-CA artifacts for live logins are generated
+by `scripts/interop.sh`, retained under ignored `build/interop/`, and never replace
+the historical parser fixtures.

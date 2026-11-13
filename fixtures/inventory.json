@@ -14,6 +14,8 @@
     "certs/malformed/unsorted-options.pub",
     "certs/malformed/wrong-ca-key-type.pub",
     "certs/malformed/zero-serial.pub",
+    "certs/prefix/one-source.bin",
+    "certs/prefix/several-sources.bin",
     "der/signatures.json",
     "onepassword/item.json",
     "policy/digests.json",
@@ -32,7 +34,7 @@
     "vectors/source-addresses.json"
   ],
   "pending": [
-    "M1: HTTP and secret-intent signed messages; certificate codec and OpenSSH interop",
+    "M1: HTTP and secret-intent signed messages; complete OpenSSH scope matrix",
     "M3: manifest and registry fixture catalog",
     "M5: HPKE vectors and full synthetic SDK item catalog"
   ],

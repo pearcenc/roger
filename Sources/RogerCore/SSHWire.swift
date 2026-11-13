@@ -35,6 +35,8 @@ public struct SSHWireEncoder {
 public struct SSHWireDecoder {
     private let bytes: [UInt8]
     private var offset = 0
+    /// Offset after the last complete field, used to identify signed prefixes.
+    public var position: Int { offset }
     public init(_ data: Data, maximum: Int) throws {
         guard maximum >= 0, data.count <= maximum else { throw WireError.invalid }
         bytes = Array(data)

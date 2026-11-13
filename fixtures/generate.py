@@ -103,6 +103,15 @@ def generated(producer='all'):
         edited[index] = value
         mutations[name] = b''.join(edited)
 
+    # Independently expected issuance prefixes: preserve the reference nonce,
+    # leaf, serial and options, but use Roger's 60-second backdate + 300-second
+    # forward validity instead of ssh-keygen's reference 300-second window.
+    for name in ['one-source', 'several-sources']:
+        reference = parts(base64.b64decode((ROOT / ('certs/valid/' + name + '.pub')).read_text().split()[1]))
+        after = struct.unpack('>Q', reference[7])[0]
+        reference[8] = struct.pack('>Q', after + 360)
+        emit('certs/prefix/' + name + '.bin', b''.join(reference[:13]))
+
     source = fields[9][4:]
     mutate('duplicate-options', 9, string(source + source))
     mutate('unsorted-options', 9, string(source + string('force-command') + string(string('true'))))
@@ -225,7 +234,7 @@ def generated(producer='all'):
                     'value': 'ROGER-CANARY-synthetic-password'}],
     })
     emit('inventory.json', {'stage': 'M1 in progress', 'generated': sorted(output),
-                           'pending': ['M1: HTTP and secret-intent signed messages; certificate codec and OpenSSH interop',
+                           'pending': ['M1: HTTP and secret-intent signed messages; complete OpenSSH scope matrix',
                                        'M3: manifest and registry fixture catalog',
                                        'M5: HPKE vectors and full synthetic SDK item catalog']})
     return output
