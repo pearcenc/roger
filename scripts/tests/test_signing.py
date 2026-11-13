@@ -226,7 +226,7 @@ print(json.dumps(value))
         self.assertTrue(any(c[:2] == ['profiles', 'download'] for c in calls))
         self.assertNotIn('SIMULATOR', (self.root / 'signing/local.config').read_text())
 
-    def test_bundle_copies_policy_exactly_and_removes_stale_core(self):
+    def prepare_bundle_inputs(self):
         self.stub('xcrun', """import plistlib, sys
 from pathlib import Path
 assert sys.argv[1] == 'actool'
@@ -234,6 +234,9 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
 """)
         (self.root / 'build/AppLogo.png').write_bytes(b'synthetic-logo')
         (self.root / 'binary').write_bytes(b'synthetic-executable')
+
+    def test_bundle_copies_policy_exactly_and_removes_stale_core(self):
+        self.prepare_bundle_inputs()
         (self.root / 'build/Roger.app/OnePasswordCore.wasm').write_bytes(b'stale')
         result = self.helper_call('prepare', str(self.root / 'binary'), '27.2')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -246,6 +249,18 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
         self.assertEqual(info['CFBundleIdentifier'], BUNDLE)
         entitlements = plistlib.loads((self.root / 'build/Roger.entitlements').read_bytes())
         self.assertEqual(entitlements['keychain-access-groups'], [TEAM + '.' + BUNDLE])
+
+    def test_vault_bundle_includes_verified_core_and_license(self):
+        self.prepare_bundle_inputs()
+        self.stage_vendored_core()
+        policy = {'v': 1, 'requesters': [], 'hosts': [{'id': 'synthetic-vault', 'kind': 'vault'}]}
+        (self.root / 'Resources/policy.json').write_text(json.dumps(policy))
+        result = self.helper_call('prepare', str(self.root / 'binary'), '27.2')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        app = self.root / 'build/Roger.app'
+        vendored = self.root / 'third_party/onepassword'
+        self.assertEqual((app / 'OnePasswordCore.wasm').read_bytes(), (vendored / 'core.wasm').read_bytes())
+        self.assertEqual((app / 'OnePasswordCore.LICENSE').read_bytes(), (vendored / 'LICENSE').read_bytes())
 
     def test_signed_entitlements_and_install_record(self):
         ent = copy.deepcopy(self.profile['Entitlements'])
@@ -260,8 +275,30 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
         self.assertEqual(json.loads((self.root / 'signing/installed').read_text()),
                          {DEVICE: {'TEAM_ID': TEAM, 'BUNDLE_ID': BUNDLE}})
 
-    def test_cached_core_digest_mismatch_fails(self):
+    def stage_vendored_core(self):
         shutil.copy2(ROOT / 'scripts/fetch-op-core.sh', self.root / 'scripts/fetch-op-core.sh')
+        shutil.copytree(ROOT / 'third_party/onepassword', self.root / 'third_party/onepassword')
+        self.stub('go', "raise SystemExit('network fetch forbidden in a vendored build')\n")
+
+    def test_vendored_core_stages_without_go(self):
+        self.stage_vendored_core()
+        result = self.call('/bin/bash', 'scripts/fetch-op-core.sh')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        source = self.root / 'third_party/onepassword/core.wasm'
+        staged = self.root / 'build/onepassword/core.wasm'
+        self.assertEqual(staged.read_bytes(), source.read_bytes())
+        self.assertEqual(self.call('/bin/bash', 'scripts/fetch-op-core.sh').returncode, 0)
+
+    def test_vendored_core_digest_mismatch_fails_even_with_good_cache(self):
+        self.stage_vendored_core()
+        self.assertEqual(self.call('/bin/bash', 'scripts/fetch-op-core.sh').returncode, 0)
+        source = self.root / 'third_party/onepassword/core.wasm'
+        source.write_bytes(b'corrupt')
+        self.assertFails(self.call('/bin/bash', 'scripts/fetch-op-core.sh'), 'checksum')
+        self.assertEqual(source.read_bytes(), b'corrupt')
+
+    def test_cached_core_digest_mismatch_fails(self):
+        self.stage_vendored_core()
         path = self.root / 'build/onepassword/core.wasm'
         path.parent.mkdir()
         path.write_bytes(b'corrupt')

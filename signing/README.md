@@ -6,7 +6,7 @@ pair with a broker, or read a vault yet. `scratch/` remains reference material.
 Use macOS with Xcode selected by `xcode-select`, Swift 6.3 or newer, and a paid
 Apple Developer membership. Enable Developer Mode on a physical iPhone running
 iOS 18 or newer and pair it with this Mac. Go (the toolchain in `go.mod`) is
-needed only when fetching the optional public 1Password core or running Go CI.
+needed for Go development and CI; the optional public 1Password core is vendored.
 
 Run from the repository root:
 
@@ -37,8 +37,9 @@ policy as implementation proceeds; it never contains a 1Password token.
 iPhone release binary, render `Resources/Logo.svg` with native macOS tools,
 assemble the icon catalog and bundle, embed the exact policy bytes and profile,
 and verify the signed entitlements. A vault policy causes the public SDK core
-to be fetched and digest-verified; without one, no core is bundled. A corrupt
-cached core fails verification. The full policy validator begins in M1.
+to be read from `third_party/onepassword/`, digest-verified, and bundled with its
+license; without one, no core is bundled. A corrupt vendored or staged core fails
+verification. The full policy validator begins in M1.
 
 A profile must have the exact application identifier `<TEAM_ID>.<BUNDLE_ID>` and
 use the team ID as its App ID prefix. A legacy prefix is refused: register a new

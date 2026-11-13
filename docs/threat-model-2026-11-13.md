@@ -129,7 +129,7 @@ Trust boundaries:
 | broker-host-service-account | restricted | TLS proxy (Tailscale Serve), `roger-broker`, admin CLI, state DB (now including sealed results until each deadline), config files, saved CA key files, APNs key, backups |
 | requester-machine-agent-account | corporate | Requester agent, `mint` (with in-memory recipient keys), `ssh` client, identity key, leaf key directory, `known_hosts` |
 | target-host | restricted | `sshd` and its trust files |
-| operator-workstation | corporate | `build.sh` pipeline (which now fetches and pins the 1Password core), host trust deployment |
+| operator-workstation | corporate | `build.sh` pipeline (which verifies and bundles the vendored 1Password core), host trust deployment |
 
 Outside every boundary: the 1Password service, which the phone now reaches directly over any network during an approved read; the Go module proxy; the operator clipboard; Apple Push Notification service; the system logger; the operator; and the offline exchange files.
 
@@ -329,7 +329,7 @@ tm threat 231, CWE-829. Actor: build-path-compromise (third-party supply chain).
 
 A tampered SDK release, a wrong pin, or a WasmKit bug changes the code that receives the token. The host's import allowlist stops the core from calling other hosts. But a malicious core can put the token or other items into the fields it returns, and those fields are sealed to the requester. Each refresh of the pin, which 1Password's SDK retirement forces (SEC-024), is the moment to watch.
 
-- **Existing controls:** pinned version and SHA-256 checked through the Go checksum database, never updated at run time (SEC-022); WasmKit pinned exactly with no JIT; no WASI, files or environment; HTTP only to 1Password hosts (SEC-023).
+- **Existing controls:** pinned version and SHA-256; the vendored core and upstream license are recorded in Git, refreshes check the upstream archive through the Go checksum database, and builds verify the local digest without a download; never updated at run time (SEC-022); WasmKit pinned exactly with no JIT; no WASI, files or environment; HTTP only to 1Password hosts (SEC-023).
 - **Suggested mitigations:**
   - Treat each pin refresh as a reviewed change: compare the module's import list and its digest against 1Password's published Go SDK tag.
   - Reject any released field value beginning `ops_` (shared with T4).

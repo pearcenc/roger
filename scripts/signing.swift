@@ -173,6 +173,7 @@ func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
     if (policyObject["hosts"] as? [[String: Any]] ?? []).contains(where: { $0["kind"] as? String == "vault" }) {
         _ = try run(["bash", "scripts/fetch-op-core.sh"])
         try fm.copyItem(atPath: "build/onepassword/core.wasm", toPath: app + "/OnePasswordCore.wasm")
+        try fm.copyItem(atPath: "third_party/onepassword/LICENSE", toPath: app + "/OnePasswordCore.LICENSE")
     }
     try fm.copyItem(atPath: config["PROVISIONING_PROFILE"], toPath: app + "/embedded.mobileprovision")
     try writePlist(requestedEntitlements(config), "build/Roger.entitlements")

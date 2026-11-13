@@ -56,7 +56,7 @@ CGO_ENABLED=0 go build ./...
 The CI entry points are `./scripts/ci-go.sh` and `./scripts/ci-swift.sh`. The Go
 job runs formatting, module verification, vet, pinned static analysis and
 vulnerability checks, race/fault builds, and cross-compilation for Darwin arm64
-and Linux amd64/arm64. The Swift job verifies the pinned public SDK module,
+and Linux amd64/arm64. The Swift job verifies the vendored public SDK module,
 builds/tests on macOS, cross-compiles an unsigned iPhone release binary, and runs
 the synthetic signing tests and fixture checks. These include the first M1 wire and certificate-intent tests; later
 slices add certificate, interoperability and device coverage.

@@ -246,7 +246,7 @@ Rules:
 | STA-004 | The operator guide covers fingerprint comparison with `ssh-keygen -lf`, rollout order, rotation, independent recovery using a protected key or console, the separation of host certificates, and host-key provisioning on requester machines: one line per host ID in `mint`'s known-hosts file, taken from the host itself | SSH-009, SSH-010, SSH-011, SSH-013, SSH-014, MNT-006 |
 | STA-005 | App sources export key material only from public keys; no logger call interpolates a reason, denial note, label, signature, body, item value, core output, or token type; no source writes a token, a release plaintext, or a trace of the core's HTTP exchanges to a file, the pasteboard, or the screen | IOS-006, IOS-034, SEC-018 |
 | STA-006 | The built bundle's display name is Roger with no suffix; its bundle identifier and the keychain tag constants equal the configured and specified values and contain no display-name text; every icon asset is generated from `Resources/Logo.svg`; `build.sh` and the scripts it calls invoke no third-party renderer | IOS-037, IOS-002 |
-| STA-007 | The repository contains no 1Password core module and no token. `build.sh` pins the SDK version and the module's SHA-256, fails when the fetched module's digest differs, bundles the core only when the policy has a `vault` entry, builds in the release configuration, prints the core's version and digest, and reads no token from its inputs. The app has no code that downloads or replaces the core at run time | SEC-022, SEC-002, SEC-001, IOS-002 |
+| STA-007 | The repository contains the pinned public 1Password core module, its upstream license and provenance under `third_party/onepassword/`, and no token. `build.sh` pins the SDK version and the module's SHA-256, fails when the vendored or staged module's digest differs, performs no SDK download, bundles the core and its license only when the policy has a `vault` entry, builds in the release configuration, prints the core's version and digest, and reads no token from its inputs. The app has no code that downloads or replaces the core at run time | SEC-022, SEC-002, SEC-001, IOS-002 |
 
 ## 10. Device tests (E2E)
 
@@ -274,7 +274,7 @@ before GitHub can dispatch these jobs.
 
 | Job | Runs | Blocks merge |
 | --- | --- | --- |
-| Swift | `swift build`, `swift test`, with the pinned 1Password core fetched and verified first | Yes |
+| Swift | `swift build`, `swift test`, with the vendored 1Password core verified first | Yes |
 | Go | Format check, `go vet`, static analysis, vulnerability check, `go test -race -shuffle=on ./...` | Yes |
 | Fault | `go test -race -tags faultinject ./...` | Yes |
 | Interop | Fixture regeneration with no diff; IOP group with Docker | Yes |
