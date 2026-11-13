@@ -1,6 +1,6 @@
 # Device E2E scenario
 
-This runbook exercises Rogers end to end with the developer's own iPhone, a broker on the developer's Mac, and a disposable `sshd` in Docker. It proves what unit and integration tests cannot: Secure Enclave signing, biometric behavior, real OpenSSH authentication, push delivery, and the whole path together.
+This runbook exercises Rogers end to end with the developer's own iPhone, a broker on the developer's Mac, and a disposable `sshd` in Docker. It proves what unit and integration tests cannot: Secure Enclave signing, biometric behavior, real OpenSSH authentication, push delivery, a real 1Password read made by the phone, and the whole path together.
 
 The scenario has five stages that follow the [milestones](../spec/00-overview.md). Run each stage when its milestone is built. Phone policy is bundled into the app, so every policy change in this runbook means editing `e2e/policy.json` and running `./build.sh --install` again. Each case names the requirements it covers.
 
@@ -9,10 +9,11 @@ The person at the phone should only have to open the notification, review, and a
 ## 1. Safety rules
 
 - Use only the disposable `sshd` container. Do not enroll the test CA on any real host.
-- Use a synthetic 1Password vault with canary values. Do not point the vault gate at a real vault.
+- Use a synthetic 1Password vault with canary values. Give each test service account read access to that vault and nothing else, with a short expiry, and delete it at teardown. Never enroll a token that can read a real vault.
+- Treat a test token as a real secret all the same: it never goes into `build.env`, `e2e/`, shell history, or a screenshot.
 - Keep the recovery login to the container working throughout (section 3.3).
-- On a developer Mac the broker and `mint` run as the same user. That is acceptable here and is not the isolation a deployment requires (SEC-002). The vault gate runs in its own Docker container in this scenario, which keeps its token away from that user's processes for the test. A deployment may package it differently ([05 section 3](../spec/05-secret-release.md)).
-- E2E-114 invalidates the CA key. Run it last.
+- On a developer Mac the broker and `mint` run as the same user. That is acceptable here and is not the isolation a deployment requires (BRK-005).
+- E2E-114 invalidates the CA key and every enrolled 1Password token. Run it last.
 
 ## 2. What you need
 
@@ -21,7 +22,7 @@ The person at the phone should only have to open the notification, review, and a
 | Mac | Apple silicon, current Xcode command-line tools and iOS SDK, Swift 6, Go 1.26 or later, Docker, OpenSSH client, Tailscale |
 | iPhone | iOS 18 or later, Face ID or Touch ID enrolled, Developer Mode on, Tailscale installed and signed in to the same tailnet |
 | Apple developer team | A signing identity and a development provisioning profile for the chosen bundle ID. Stage 3 needs a paid membership, the Push Notifications capability in the profile, and an APNs key (`.p8`) |
-| 1Password (stage 4) | A service account with read access to one test vault. The `op` CLI is installed in the vault host image |
+| 1Password (stage 4) | An account in which you can create a vault and service accounts, the `op` CLI on the Mac to create them, and a terminal QR encoder such as `qrencode` for the QR enrollment path |
 | Cable or network pairing | The phone visible in `xcrun devicectl list devices` |
 
 Record tool versions before starting:
@@ -102,7 +103,7 @@ Write `e2e/policy.json` in the format of [PRO-040](../spec/01-protocol.md) with:
 - the requester `e2e-agent` and the public key from 3.2;
 - the host `e2e-sshd`, kind `ssh`, with `principalPrefix` `example:e2e-sshd`, listing `e2e-agent` with the guardrails `allowedAccounts` `["agent-ops"]` and `allowedSourceCIDRs` `["<observed-source>/32"]`;
 - a second host `e2e-other`, kind `ssh`, with `principalPrefix` `example:e2e-other` and the same requester and guardrails, used for wrong-host tests;
-- no vault host until stage 4. The account `other-user` is outside the `allowedAccounts` guardrail.
+- no vault entry until stage 4. The account `other-user` is outside the `allowedAccounts` guardrail.
 
 Write `e2e/hosts.json` in the manifest format with the same two hosts, kind `ssh`, address `127.0.0.1`, port `2222`, and accounts `agent-ops` and `other-user` on `e2e-sshd`. Leave `caFingerprint` as a placeholder until E2E-102. Point `offlineManifest` in `e2e/mint.json` at it, and set `sourceAddresses` there to `<observed-source>/32` for both hosts, so that the commands below need no `--source` unless a case gives one.
 
@@ -116,7 +117,7 @@ No broker runs in this stage.
 
 | ID | Steps | Pass when | Covers |
 | --- | --- | --- | --- |
-| E2E-101 | Run `./build.sh --install`. Then run it with `ROGERS_TEAM_ID` unset. | The app installs and launches on the phone. `codesign --verify` passes and the signed entitlements match the provisioning profile. The build prints the policy digest, and Settings shows the same digest. The second run fails with a message naming the missing input. | IOS-002, IOS-003, IOS-032 |
+| E2E-101 | Run `./build.sh --install`. Then run it with `ROGERS_TEAM_ID` unset. List the files in the built bundle and open Settings. | The app installs and launches on the phone. `codesign --verify` passes and the signed entitlements match the provisioning profile. The build prints the policy digest, and Settings shows the same digest. The second run fails with a message naming the missing input. With no vault entry in the policy, the bundle holds no 1Password core and Settings has no 1Password section. | IOS-002, IOS-003, IOS-032, SEC-001 |
 | E2E-102 | In Setup, create the CA key. Open Settings. | The key is created only when you tap the action. The CA fingerprint is shown in `SHA256:` form. There is no private-key export anywhere in the app. Put the fingerprint in `e2e/hosts.json`. | IOS-004, IOS-006 |
 | E2E-103 | Export the CA public key file by AirDrop to the Mac. Run `ssh-keygen -lf` on it and compare the printed fingerprint with the phone by eye. Copy it to `e2e/sshd/privileged-ca.pub`. Then follow the rollout order: `docker exec rogers-sshd sshd -t`; `docker exec rogers-sshd sshd -T -C user=agent-ops,host=e2e-sshd,addr=<observed-source>`; `docker kill -s HUP rogers-sshd`; confirm the recovery login still works. Also display the CA as a QR code on the phone. | Fingerprints match. `sshd -t` succeeds. The effective configuration shows the three directives. The recovery login works after reload. The QR code decodes to the same public key. | IOS-027, SSH-007, SSH-009, SSH-010 |
 | E2E-104 | `build/mint --config e2e/mint.json offline request e2e-sshd --account agent-ops --reason "E2E offline" --out e2e/req.json`. AirDrop the file to the phone and open it in Roger. Review, approve with Face ID, and share the certificate back. Run `ssh-keygen -L -f` on it. Then `build/mint --config e2e/mint.json offline complete <request-id> <cert-file> -- id`. | `ssh-keygen -L` shows a user certificate, key ID `rogers:<request-id>`, the one principal `example:e2e-sshd:agent-ops`, `source-address` with `<observed-source>/32`, `permit-pty` and no other extension, no forced command, and a window that began one minute before approval and ends five minutes after it. `id` prints `agent-ops`. The phone history shows the request as offline, with the same serial. The phone made no network request. | IOS-014, IOS-015, IOS-016, IOS-033, IOS-012, MNT-008, PRO-041, PRO-010, SSH-017 |
@@ -128,7 +129,7 @@ No broker runs in this stage.
 | E2E-113 | Fail Face ID until the phone reports biometric lockout, then try to approve. Unlock the phone with the passcode and try again. | During lockout the app reports lockout, offers no passcode fallback for signing, and issues nothing. After the passcode unlock, approval works. | IOS-008 |
 | E2E-115 | Look at the Home Screen, the app's entry in iOS Settings, and the app switcher. | The app is named Roger, with no suffix, and shows the logo of `Resources/Logo.svg` in each place. | IOS-037 |
 | E2E-116 | Using offline requests as in E2E-104: (a) Rebuild with both guardrails removed from `e2e-sshd`. Request `other-user` with `--source 0.0.0.0/0`, inspect the review, and deny. Request `agent-ops` with `--source <observed-source>/32 --source 192.0.2.0/24`, approve, and log in. Open Settings. (b) Rebuild with `allowedSourceCIDRs` set to the /24 that contains `<observed-source>`. Request `agent-ops` with `--source <observed-source>/32`, then with `--source 0.0.0.0/0`. Open Settings. (c) Rebuild with `allowedAccounts` set to `[]` and request `agent-ops`. Restore the policy of 3.4. | (a) Both requests reach a review, and nothing is approved without Face ID. The first shows `other-user` and labels `0.0.0.0/0` as any source address. The second shows both CIDRs in full; `ssh-keygen -L` shows exactly those two in `source-address`, and the login succeeds. Settings says that accounts and source addresses are unrestricted and that each request needs approval. (b) The /32 request reaches a review. The `0.0.0.0/0` request is rejected on the phone with no prompt. Settings shows the guardrail. (c) The request is rejected: an empty list allows nothing. | SSH-003, SSH-016, IOS-011, IOS-019, IOS-043 |
-| E2E-114 | Run last, after stage 5. Add an alternate appearance in Face ID settings. Try to approve. | The app enters the "key invalidated" state, calls it invalidation, refuses approvals with that key, and offers to enroll a new key. The old fingerprint is still trusted by the container until the operator removes it. | IOS-008, SSH-011 |
+| E2E-114 | Run last, after stage 5. Add an alternate appearance in Face ID settings. Try to approve a certificate request, then a secret request. | The app enters the "key invalidated" state, calls it invalidation, refuses approvals with that key, and offers to enroll a new key. The old fingerprint is still trusted by the container until the operator removes it. The secret request cannot be approved: Settings shows the token for `e2e-vault` as invalidated and asks for enrollment again, and nothing is read. The service account still works at 1Password until it is deleted. | IOS-008, IOS-045, SEC-021, SSH-011 |
 
 ## 5. Stage 2: broker and online issuance (M3)
 
@@ -186,61 +187,52 @@ Set `ROGERS_APNS_ENVIRONMENT=development`, rebuild and install, and enable APNs 
 
 ## 7. Stage 4: secret release (M5)
 
-### 7.1 Vault and vault host
+There is no vault host in this stage. The phone reads 1Password itself.
 
-Create a vault named `Rogers E2E` holding two API Credential items, `E2E canary token` and `E2E second token`. Set the `credential` field of each to a fresh value of the form `ROGERS-CANARY-<random>`, and add a one-time password to the first. Give a service account read access to that vault only. Store its token in `e2e/op-token` with mode `0600`.
+### 7.1 Vault and service accounts
 
-Write `e2e/vault.json` in the format of [05 section 4](../spec/05-secret-release.md) with the vault's ID. Then start the disposable vault host:
-
-```sh
-mkdir -p e2e/vault/principals
-cp e2e/sshd/privileged-ca.pub e2e/vault/vault-ca.pub        # the phone CA only; recovery uses the separate administrative account
-cp e2e/sshd/revoked.krl e2e/vault/revoked.krl
-printf 'example:e2e-vault:rogers-release\n' > e2e/vault/principals/rogers-release
-docker build -t rogers-test-vault test/vault
-docker run -d --name rogers-vault --network rogers-e2e \
-  -p 127.0.0.1:2223:22 \
-  -v "$PWD/e2e/vault:/etc/ssh/rogers:ro" \
-  -v "$PWD/e2e/vault.json:/etc/rogers-vault/vault.json:ro" \
-  -v "$PWD/e2e/op-token:/run/secrets/op-token:ro" \
-  rogers-test-vault
-```
-
-The image provides the accounts `rogers-vault` (the gate) and `rogers-release` (the release login), the real `op` CLI, `rogers-vault` at `/usr/local/bin/rogers-vault`, and the `sshd` configuration of [05 section 8](../spec/05-secret-release.md). Its entry point copies the mounted token into a `0600` file owned by the gate account and starts `rogers-vault serve`. The container publishes one port, `sshd`'s; the gate itself listens on nothing but its release socket.
-
-Record the vault host's key as in 3.3:
+Create a vault named `Rogers E2E` holding two API Credential items, `E2E canary token` and `E2E second token`. Set the `credential` field of each to a fresh value of the form `ROGERS-CANARY-<random>`. Add a one-time password and a note to the first. Record the vault's ID:
 
 ```sh
-printf '[127.0.0.1]:2223 %s\n' "$(docker exec rogers-vault cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" >> ~/.ssh/known_hosts
+op vault get "Rogers E2E" --format json | jq -r .id
 ```
 
-Find the source address the vault host's `sshd` observes, as in 3.3, by reading the first authentication failure in `docker logs rogers-vault` after `ssh -p 2223 rogers-release@127.0.0.1`. Record it as `<vault-observed-source>`.
+A service account's token is shown once, when the account is created. The cases below create two accounts, one for each enrollment path, straight into the clipboard or into a QR code, so that no token lands in a file or in shell history:
+
+```sh
+op service-account create "Rogers E2E paste" --vault "Rogers E2E:read_items" --expires-in 7d --raw | pbcopy
+op service-account create "Rogers E2E qr" --vault "Rogers E2E:read_items" --expires-in 7d --raw | qrencode -t ansiutf8
+```
+
+Clear the clipboard with `pbcopy < /dev/null` after the first, and clear the terminal after the second. Do not run either command until the case that uses it.
 
 ### 7.2 Configuration
 
-- Phone policy: add the host `e2e-vault`, kind `vault`, with `principalPrefix` `example:e2e-vault` and `gateCommand` `/usr/local/bin/rogers-vault`, listing `e2e-agent` with `allowedAccounts` `["rogers-release"]` and `allowedSourceCIDRs` `["<vault-observed-source>/32"]`. Rebuild and reinstall the app, and check the new policy digest in Settings.
-- `e2e/mint.json`: set `sourceAddresses` for `e2e-vault` to `<vault-observed-source>/32`.
-- `e2e/hosts.json`: add `e2e-vault`, kind `vault`, with address `127.0.0.1`, port `2223`, the phone's `caFingerprint`, and the account `rogers-release`.
-- `e2e/requesters.json`: give `e2e-agent` access to `e2e-vault` with `accounts` `["rogers-release"]`. Restart the broker.
+- Phone policy: add the entry `e2e-vault`, kind `vault`, with `vaultId` set to the recorded vault ID, listing `e2e-agent`. It has no principal prefix and no guardrail. Rebuild and reinstall the app. The build fetches and verifies the 1Password core and prints its SDK version and digest; check them and the new policy digest in Settings.
+- `e2e/hosts.json`: add `e2e-vault`, kind `vault`, with the phone's `caFingerprint` and no address, port, or accounts.
+- `e2e/requesters.json`: give `e2e-agent` access to `e2e-vault`, with no `accounts`. Restart the broker.
+- On the phone, turn on App Privacy Report (iOS Settings, Privacy & Security), so that E2E-405 can read which domains the app contacted.
 
-Record the item IDs printed by E2E-401 as `<item-a>` (the canary token) and `<item-b>`.
+Run E2E-406 first: nothing can be released until a token is enrolled. Record the item IDs printed by E2E-401 as `<item-a>` (the canary token) and `<item-b>`.
 
 ### 7.3 Cases
 
 | ID | Steps | Pass when | Covers |
 | --- | --- | --- | --- |
-| E2E-401 | Run `build/mint --config e2e/mint.json secrets list --reason "E2E list" > e2e/list.json`. Review on the phone and approve. Search the output for both canary values. From the Mac, scan the container's published ports and run `docker exec rogers-vault ss -ltn`. Run `rogers-broker phone list` and open Settings on the phone. Inspect `e2e/policy.json`. | The review is titled **List 1Password item names**, shows the vault host, requester, login user `rogers-release`, source CIDR, and reason, and says that every item name is revealed and no value is released. Approval needs Face ID. `list` prints IDs, names, and categories only. Neither canary value appears. The only listening TCP port in the container is `sshd`'s. The phone shows one CA fingerprint and no second signing key; its transport fingerprint in `phone list` differs from the CA fingerprint. The phone policy contains no vault address. | SEC-004, SEC-006, MNT-009, PRO-045, IOS-005, IOS-036 |
-| E2E-402 | Run `build/mint --config e2e/mint.json secrets get <item-a> --name "E2E canary token" --reason "E2E secret" > e2e/out.json`. Review on the phone and approve. | The review is titled **Release 1Password secret** and shows the vault host, requester, the name `E2E canary token`, the item ID, the login user `rogers-release`, the source CIDR, and the reason. It shows no field name or value. Under **Expires**, in a smaller font, is exactly “for cert only. 1P secrets probably remain valid”. Approval needs Face ID, and the feedback afterwards does not say that a secret was released. `e2e/out.json` holds the item with the canary value in `credential` and no one-time-password field. `docker logs rogers-vault` shows the login accepted from `<vault-observed-source>` with `ID rogers:<request-id>`. | IOS-023, IOS-024, IOS-021, SEC-009, SEC-010, SEC-016, MNT-009, PRO-046, SSH-003 |
-| E2E-403 | Run `build/mint --config e2e/mint.json cert e2e-vault --item <item-a> --item-name "E2E canary token" --out e2e/itemcert` and approve. With that key and certificate, log in to `rogers-release@127.0.0.1` on port 2223: (a) with no command; (b) with the command `rogers-vault release <item-b> <encoded-name-of-item-b>`; (c) with the commands `sh` and `rogers-vault list`; (d) with `-t`; (e) with `-L 9000:localhost:22`; (f) with no command, a second time. Then try the recovery key and a password against the same account. Wait for the certificate to expire and repeat (a). | (a), (b), (c), and (f) each print item A and nothing else. Item B's canary and the item list never appear. (d) gets no PTY and (e) gets no forwarding. The recovery key and the password are refused. After expiry, (a) gets `Permission denied`. The second successful login in (f) is recorded as the known limit of SEC-011. | PRO-044, SEC-010, SEC-011, SEC-012, SEC-013, SSH-004 |
-| E2E-404 | (a) Start `secrets get <item-a>` and deny it with a note. (b) Start `secrets get <item-a>`, and while the review is open rename the item in 1Password; approve. (c) Rename it back. Run `secrets get <item-b> --name "E2E canary token"` and approve it. | (a) No Face ID prompt; `mint` exits `2`, prints the note on standard error, and prints no value; the vault host log shows no login. (b) The phone shows the old name; the release fails with `name-mismatch`; `mint` prints no value and exits non-zero. (c) The phone shows `E2E canary token`; the login prints nothing and reports `name-mismatch`; item B's canary appears nowhere. | SEC-009, SEC-014, SEC-017, PRO-046, IOS-018, IOS-041 |
-| E2E-405 | Collect, for the request in E2E-402: the `request.created` and `ssh.certificate.stored` lines from `e2e/audit.jsonl`, the phone history entry, and `docker logs rogers-vault`. Then search for both canary values and their first eight characters in `e2e/state/`, `e2e/audit.jsonl`, the broker's captured stderr, `docker logs rogers-vault`, and Tailscale Serve logs. | The broker lines carry the item ID and no name or value. The phone history holds the item ID and the name shown. The gate log has one `vault.release.completed` line per successful release, one `vault.release.failed` line per refusal, and one `vault.list.completed` line for E2E-401, each with no name or value. The `sshd` line carries the same request ID and serial as the broker's record. No canary match anywhere except `e2e/out.json`. | SEC-018, SEC-019, AUD-013, AUD-017, IOS-031 |
+| E2E-406 | (a) With no token enrolled, run `build/mint --config e2e/mint.json secrets list` and open the review; deny it. (b) Run the paste command of 7.1. In Settings, under `e2e-vault`, tap the paste control. Clear the Mac clipboard. Paste into Notes on the phone. Then try to enroll the text `hello`. (c) Force-quit and relaunch, restart the phone, and reinstall a rebuild with a higher build number and one more `ssh` host in the policy. (d) Run the QR command of 7.1, tap **Replace token**, and scan the code with the app's scanner; clear the terminal. Delete the service account `Rogers E2E paste` in 1Password. (e) Look through Settings, Developer tools, History, and the share sheet for the token. Search the device log for `ops_`. | (a) The review offers only Deny and says that no token is enrolled. (b) The token is accepted without a system paste prompt, the field is cleared, Settings shows a token enrolled with the time, and nothing more. Pasting into Notes yields nothing: the phone's clipboard was cleared. `hello` is refused. No request went to 1Password or to the broker. (c) The token is still enrolled after each. (d) The scanned token replaces the first, and E2E-401 afterwards succeeds with it. (e) No screen shows the token or any part of it, nothing exports it, and the log search finds nothing. | SEC-002, SEC-020, SEC-021, IOS-043, IOS-045, IOS-046, IOS-049 |
+| E2E-401 | Run `build/mint --config e2e/mint.json secrets list --reason "E2E list" > e2e/list.json`. Review on the phone and approve. Search the output for both canary values. Run `rogers-broker phone list` and open Settings on the phone. Inspect `e2e/policy.json` and `e2e/hosts.json`. | The review is titled **List 1Password item names**, shows the vault entry, requester, and reason, and says that every item name is read and sent encrypted and that no value is released. It shows no login user or source address. Approval needs Face ID, and the review shows progress while the phone reads. `list` prints IDs, names, and categories only. Neither canary value appears, and no item name appeared on the phone. `ps` on the Mac shows that `mint` started no `ssh`. The phone shows one CA fingerprint; its transport fingerprint in `phone list` differs from it. Neither file holds a token. | SEC-005, SEC-006, MNT-009, PRO-045, IOS-005, IOS-036 |
+| E2E-402 | Run `build/mint --config e2e/mint.json secrets get <item-a> --name "E2E canary token" --reason "E2E secret" > e2e/out.json`. Review on the phone and approve. Time the interval from Face ID to the inline feedback. | The review is titled **Release 1Password secret** and shows the vault entry, requester, the name `E2E canary token`, the item ID, and the reason. It shows no field name or value, no expiry other than the request's time remaining, and says that released values stay valid until they are changed in 1Password. Approval needs Face ID. The feedback afterwards says that the item was read and gives the delivery status; it does not say that the requester received it, and no value is ever on screen. The interval is under 30 seconds, the shortest request lifetime; record it. `e2e/out.json` holds the item with the canary value in `credential`, the note, and no one-time-password field. | IOS-021, IOS-023, IOS-024, IOS-047, SEC-009, SEC-010, SEC-014, SEC-016, MNT-009, MNT-014, PRO-046, PRO-050 |
+| E2E-403 | (a) Run the `secrets get` of E2E-402 twice in a row. (b) Restart the broker with `ROGERS_FAULT=result.after-commit.drop-response:1`, run it again, and approve. (c) Run it with `--timeout 60s`, press Ctrl-C in `mint` while it is pending, and approve on the phone. Read the artifact row for that request with `sqlite3 e2e/state/rogers.db` at once and again after two minutes. | (a) Two reviews and two Face ID prompts. The two history entries carry different sealed-result digests. (b) The app's first upload fails and its retry succeeds with no second Face ID prompt and no second read: history shows one read for that request, and `mint` prints the item. (c) The phone reads and uploads, and the broker stores a sealed result that nobody can open, because the key that could open it is gone. After the deadline the row holds a digest and no bytes. | SEC-010, IOS-047, PRO-029, PRO-051, BRK-028, MNT-007 |
+| E2E-404 | Every `secrets get <item-a>` below carries `--name "E2E canary token"`. (a) Start `secrets get <item-a>` and deny it with a note. (b) Start `secrets get <item-a>`, and while the review is open rename the item in 1Password; approve. (c) Rename it back. Run `secrets get <item-b> --name "E2E canary token"` and approve it. (d) Run `secrets get` with an item ID that does not exist and `--name "E2E canary token"`, and approve it. (e) Delete the service account `Rogers E2E qr` in 1Password. Run `secrets get <item-a>` with `--timeout 300s` and approve; approve again. Create a third service account as in 7.1, enroll it with **Replace token**, and approve once more before the deadline. | (a) No Face ID prompt; `mint` exits `2`, prints the note on standard error, and prints no value; the phone's history shows no read. (b) The phone shows the old name; after Face ID nothing is released; `mint` exits `2` and reports `name_mismatch`. (c) The phone shows `E2E canary token`; `mint` exits `2` with `name_mismatch`; item B's canary appears nowhere. (d) `mint` exits `2` with `item_not_found`. (e) The first approval ends on the review with a sign-in failure in plain words and nothing sent; `mint` keeps waiting. The second prompts for Face ID again and fails the same way; the app does not retry by itself. After the new token is enrolled, the third approval releases the item and `mint` prints it. | SEC-009, SEC-014, SEC-017, PRO-046, IOS-018, IOS-041, IOS-048, MNT-013 |
+| E2E-405 | Collect, for the request in E2E-402: the `request.created` and `secret.result.stored` lines from `e2e/audit.jsonl` and the phone history entry. Then search for both canary values and their first eight characters, and for `ops_`, in `e2e/state/`, `e2e/audit.jsonl`, the broker's captured stderr, Tailscale Serve logs, and the device log in Console. Open App Privacy Report for Roger. | The broker lines carry the vault entry, the item ID, and the sealed result's digest, and no name, value, or recipient key. The phone history holds the item ID, the name shown, the outcome, and the same digest, and no value. No canary match anywhere except `e2e/out.json`, and no token match anywhere. The report lists the broker's domain and names under `1password.com`, `1password.ca`, or `1password.eu`, and nothing else. | SEC-018, SEC-019, SEC-023, AUD-003, AUD-013, AUD-017, IOS-028, IOS-031, IOS-034 |
+| E2E-407 | Run last in this stage. (a) Change one digit of the pinned core digest and run `./build.sh`. Restore it and build. Compute the SHA-256 of the core inside the built bundle. Run `git ls-files` and `git status`. (b) Tap **Forget token** and confirm. Start a `secrets get` and open its review; deny it. Approve an SSH request. Enroll a new token as in E2E-406(d). (c) Reinstall a rebuild whose policy gives `e2e-vault` a different, made-up `vaultId`, and open Settings. Restore the policy, reinstall, and enroll a token once more for stage 5. | (a) The first build fails and names the digest mismatch. The bundled core's digest equals the pinned one and the one Settings shows. The repository tracks no WebAssembly module, and the build left none in a tracked path. (b) After forgetting, Settings shows no token, the review offers only Deny, the CA fingerprint is unchanged, and the SSH request is approved as before. (c) Settings shows no token for the entry: the token enrolled for the old vault ID was deleted at launch. | SEC-020, SEC-022, IOS-002, IOS-043, IOS-045, IOS-049 |
 
 ## 8. Stage 5: rotation, revocation, recovery (M6)
 
 | ID | Steps | Pass when | Covers |
 | --- | --- | --- | --- |
 | E2E-503 | Do this first. Use the separately provisioned recovery account and operator key from setup; for a real deployment, test the actual protected key (for example held in Secretive) or independent console path. Put the phone in Airplane Mode and log in through that recovery path without invoking Rogers. Confirm agents cannot use the recovery credential. | Administrative access succeeds with the phone unavailable, without a second CA being required. | SSH-013 |
-| E2E-501 | In the app, replace the CA key (explicit action). Pair again, compare fingerprints, set `caFingerprint` in `e2e/hosts.json` to the new CA, and restart the broker. Append the new CA to `privileged-ca.pub` and reload. Issue and use a certificate from the new CA. Remove the old CA line, add the old CA key to the KRL, reload, and revoke the old enrollment with `phone revoke`. Start a second container from the original files and do not update it. | The new CA issues working certificates while both are trusted. After removal, a certificate from the old CA is refused by the updated container and still accepted by the container that missed the update. `phone list` shows the old enrollment revoked. | SSH-011, BRK-013 |
+| E2E-501 | In the app, replace the CA key (explicit action). Pair again, compare fingerprints, set `caFingerprint` in `e2e/hosts.json` to the new CA for every entry, `e2e-vault` included, and restart the broker. Append the new CA to `privileged-ca.pub` and reload. Issue and use a certificate from the new CA. Remove the old CA line, add the old CA key to the KRL, reload, and revoke the old enrollment with `phone revoke`. Start a second container from the original files and do not update it. | The new CA issues working certificates while both are trusted. After removal, a certificate from the old CA is refused by the updated container and still accepted by the container that missed the update. `phone list` shows the old enrollment revoked. The 1Password token is still enrolled after the CA key is replaced, and a `secrets get` succeeds through the new enrollment. | SSH-011, BRK-013, IOS-045 |
 | E2E-502 | Issue a certificate with `mint cert`. Take its serial from the phone history and revoke it with the KRL commands in [04 section 7](../spec/04-ssh-policy-and-hosts.md). Reload. Try the certificate. | `ssh-keygen -Q` reports the certificate revoked, and login fails although the certificate has not expired. | SSH-012 |
 | E2E-504 | Generate a different P-256 key with `ssh-keygen`, name its public key file like the phone's export, and run `ssh-keygen -lf` on it. Do the same with the file the broker saved under `phone-ca/`. | The substituted file is a perfectly valid public key, but its fingerprint visibly differs from the phone's, so the operator rejects it. The broker's saved file matches the phone. Nothing but the comparison with the phone's screen tells the two apart. | SSH-009 |
 | E2E-505 | Create an `ssh-keygen` host CA and try to use the phone CA public key in a `@cert-authority` `known_hosts` line for the container. | Documentation and tooling give no path that installs the phone CA as a host CA; the operator guide directs to a separate host CA. | SSH-014 |
@@ -251,12 +243,12 @@ Finish with E2E-114.
 
 ```sh
 tailscale serve reset
-docker rm -f rogers-sshd rogers-vault; docker network rm rogers-e2e
-ssh-keygen -R '[127.0.0.1]:2222'; ssh-keygen -R '[127.0.0.1]:2223'
+docker rm -f rogers-sshd; docker network rm rogers-e2e
+ssh-keygen -R '[127.0.0.1]:2222'
 rm -rf e2e/ build/
 ```
 
-Delete the test vault and service account in 1Password, revoke the APNs key if it was created only for this run, and remove the app from the phone. Removing the app does not remove trust from any host that still lists its CA.
+Tap **Forget token** in the app, then delete every `Rogers E2E` service account and the test vault in 1Password. Forgetting the token and removing the app do not revoke it; deleting the service account does. Revoke the APNs key if it was created only for this run, and remove the app from the phone. Removing the app does not remove trust from any host that still lists its CA.
 
 ## 10. Run record
 
@@ -266,11 +258,12 @@ Copy this table into the run's evidence file and fill it in.
 | --- | --- |
 | Date and commit | |
 | Phone model and iOS version | |
-| macOS, Swift, Go, OpenSSH, Docker, Tailscale versions; `op` version in the vault host image | |
+| macOS, Swift, Go, OpenSSH, Docker, Tailscale versions; pinned 1Password SDK version and core digest | |
 | Stages run | |
 | Cases passed | |
 | Cases failed, with observed behavior | |
 | Push latency: median and worst | |
+| 1Password read: time from Face ID to feedback | |
 | Deviations from this runbook | |
 
 A stage passes only when every case in it passes. A failure is a finding against the specification or the implementation; record which, and do not relax the case.

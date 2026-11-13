@@ -16,7 +16,7 @@ app.mkdir(parents=True, exist_ok=True)
 shutil.copy2(binary, app / 'Rogers')
 bundle_id = os.environ.get('ROGERS_BUNDLE_ID', 'com.example.rogers.spike')
 info = dict(CFBundleExecutable='Rogers', CFBundleIdentifier=bundle_id,
-            CFBundleName='Roger', CFBundleDisplayName='Roger',
+            CFBundleName='Roger', CFBundleDisplayName=os.environ.get('ROGERS_DISPLAY_NAME', 'Roger'),
             CFBundlePackageType='APPL', CFBundleInfoDictionaryVersion='6.0',
             CFBundleShortVersionString='0.1.0', CFBundleVersion=datetime.datetime.now().strftime('%Y%m%d%H%M%S'),
             MinimumOSVersion='18.0', LSRequiresIPhoneOS=True, UIDeviceFamily=[1],
@@ -67,6 +67,11 @@ info['CFBundleIconFiles'] = icon_files
 
 (app / 'Info.plist').write_bytes(plistlib.dumps(info))
 shutil.copy2('Resources/AppLogo.png', app / 'AppLogo.png')
+op_core = Path('build/onepassword/core.wasm')
+if not op_core.exists():
+    sys.exit('Missing build/onepassword/core.wasm; run scripts/fetch-op-core.sh.')
+shutil.copy2(op_core, app / 'OnePasswordCore.wasm')
+(app / 'OnePasswordCore.wasm').chmod(0o644)
 push_config = Path(os.environ.get('ROGERS_PUSH_CONFIG', 'build/push/connection.json'))
 if push_config.exists():
     shutil.copy2(push_config, app / 'PushConnection.json')

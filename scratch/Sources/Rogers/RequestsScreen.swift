@@ -339,6 +339,9 @@ struct RogersSettings: View {
                         if let url = model.caURL { ShareLink("Export public key", item: url) }
                     }
                 }
+                Section("1Password") {
+                    NavigationLink("1Password spike") { OnePasswordSpikeView() }
+                }
                 Section {
                     DisclosureGroup("Developer tools") {
                         Button("Load prepared Docker test") { model.loadDockerTest() }

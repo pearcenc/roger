@@ -16,8 +16,10 @@ What the spike taught is now in the [specification](../docs/spec/00-overview.md#
 | `scripts/render-logo.sh`, `scripts/export-logo.swift`, `scripts/apns-sign.swift` | Icon rendering with native macOS tools, and APNs token signing |
 | `docs/spike.md` | Notes on the desktop certificate spike |
 | `docs/phone-spike.md` | Notes on the phone spike, in the order things were tried, with the recorded evidence |
+| `Sources/OnePasswordCore/`, `Sources/Rogers/OnePasswordSpike.swift`, `scripts/fetch-op-core.sh` | 1Password spike (branch `spike/ios-1password`): 1Password's SDK core run in WasmKit on the phone, and its test screen |
+| `docs/1password-spike.md` | Notes on the 1Password spike: findings, how to run it, and device results |
 
-`build.env`, `build/`, and `e2e/` are git-ignored local state: signing inputs, build output and screenshots, and test keys and evidence. They exist only on the machine that ran the spike.
+`build.env`, `build/`, and `e2e/` are git-ignored local state: signing inputs, build output and screenshots (including the fetched `build/onepassword/core.wasm`), and test keys and evidence. They exist only on the machine that ran the spike.
 
 ## Running it
 
