@@ -14,3 +14,7 @@ fixtures/.keys/
 
 # Python helper caches
 __pycache__/
+
+# tm threat-model database and daemon runtime
+.tm/
+.tm-scanner-runtime/
