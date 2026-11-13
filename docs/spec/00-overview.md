@@ -152,6 +152,9 @@ The notebook left several choices open. This specification fixes them so impleme
 | D34 | How a released item reaches the requester | Sealed by the phone with HPKE to an X25519 key that the requester made for that one request and bound into its signed intent; relayed by the broker | The broker and the network see ciphertext only; no second channel between phone and requester is needed |
 | D35 | Proof of who sealed a result | None in v1 | It would need a phone key enrolled on every requester, a second copy of trust to rotate, as with D24. A compromised broker can therefore fabricate a result, never read one |
 | D36 | 1Password session lifetime | A new sign-in for every read; nothing kept signed in | A held session would make a repeat read faster and would keep a live session and the token's derived keys in memory between approvals |
+| D37 | How released values reach the requester's work | Only into the environment or private files of the one command that `mint secrets exec` runs; no command prints a value, and the command's output is redacted | Requesters are LLM agents whose tool runners capture output into a model's context and the provider's logs. Nothing a person needs is lost: the operator reads items in 1Password itself |
+| D38 | How `mint` checks a host key | Against its own known-hosts file, keyed by Rogers host ID through `HostKeyAlias`, never by the broker-supplied address | Binds the key to the host the operator approved, so a broker cannot redirect a login to another known host; the cost is one line per host ID on each requester |
+| D39 | Authorization for Replace token and Forget token | Face ID, with no passcode fallback | Anyone holding the unlocked phone could otherwise remove the token, or swap in one of their own, without the operator |
 
 D27 through D29 came from the first spike as agreed behavior. D17, D21, and D33 follow from the second. Their exact schemas are defaults that still need agreement; see [Open specification choices](#open-specification-choices).
 
@@ -179,7 +182,7 @@ These boundaries shape every screen and document. Implementations MUST NOT claim
 
 ## Accepted known limitations
 
-In addition to the approval limits above, v1 accepts shell-created persistent access, requester-chosen source addresses bounded only by review and optional guardrails, mistakes in operator-supplied principal prefixes and host principals files, broker redirection to another already-known SSH host, and sealed results that do not prove their sender. Rogers does not prevent an approved account from installing alternate access, does not pin a requester to a source address, cannot check that each host admits only its own principals, does not independently bind a broker-supplied destination to the requested host ID, and does not authenticate the phone to a requester. A redirected attacker-controlled host whose key is already trusted can fabricate output; it cannot thereby authenticate to the intended host. A compromised broker can fabricate a secret; it cannot read a real one. See [04, Known limitations](04-ssh-policy-and-hosts.md#3-known-limitations). These are documented boundaries, not planned additions to v1 enforcement.
+In addition to the approval limits above, v1 accepts shell-created persistent access, requester-chosen source addresses bounded only by review and optional guardrails, mistakes in operator-supplied principal prefixes and host principals files, and sealed results that do not prove their sender. Rogers does not prevent an approved account from installing alternate access, does not pin a requester to a source address, cannot check that each host admits only its own principals, and does not authenticate the phone to a requester. A compromised broker can fabricate a secret; it cannot read a real one. See [04, Known limitations](04-ssh-policy-and-hosts.md#3-known-limitations). These are documented boundaries, not planned additions to v1 enforcement.
 
 ## Milestones
 
@@ -249,6 +252,8 @@ The spikes settled behavior, not every schema. The specification writes a defaul
 | A failed read after approval | A wrong name and a missing item are denied automatically; anything else waits for the operator to retry or deny | SEC-017, IOS-048 |
 | Size of a released item | 32 KiB of plaintext, so that a sealed result fits one API body | PRO-046, PRO-051 |
 | Secret release from an offline file | None | PRO-041 |
+| How a binding names a field | By the field's `id`, or else by a label that exactly one field carries | MNT-015 |
+| Redaction of a command's output | Every bound value of at least 8 bytes, replaced with `[rogers:redacted]`, with no option to turn it off | MNT-015 |
 
 ## Spike findings
 

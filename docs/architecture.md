@@ -52,7 +52,7 @@ The phone always initiates its connections: to the broker, and, during an approv
 | Component | Holds | If compromised, an attacker can | Cannot |
 | --- | --- | --- | --- |
 | Phone app and enclave | CA key, transport key, policy, history; where secret release is configured, the 1Password token encrypted to its token key, and the 1Password core | Misrepresent a request to the operator and obtain signatures the operator did not intend; read every item in the vault whenever the token is unwrapped; take the token, which then reads the vault without the phone | Extract private keys; unwrap the token without the operator's biometrics |
-| Broker | Queue, public keys, artifacts, sealed results until their deadline, denial notes, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address; host-key checking rejects unknown or mismatched keys but does not bind an already-known destination to the requested host ID; withhold a sealed result, or replace it with one of its own making, so that a requester receives fabricated values | Sign an SSH certificate; forge or alter a requester's intent, including the account and source addresses it names; add fields to a certificate the phone builds; open a sealed result; read the vault; change the item name the operator sees |
+| Broker | Queue, public keys, artifacts, sealed results until their deadline, denial notes, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address, which then fails host-key checking because `mint` looks keys up by host ID; withhold a sealed result, or replace it with one of its own making, so that a requester receives fabricated values | Sign an SSH certificate; forge or alter a requester's intent, including the account and source addresses it names; add fields to a certificate the phone builds; open a sealed result; read the vault; change the item name the operator sees |
 | Requester machine | Identity key, ephemeral leaf keys and recipient keys, released items | Request access as that requester, for any account and source addresses that the phone's guardrails do not refuse; reuse a valid certificate until expiry; ask for an item under a false name; keep and reuse a released value | Approve its own request; hide the account or source addresses from the review; obtain an item whose real name the operator did not approve; read the vault without an approval |
 | 1Password service | The vault and the service account | Refuse or delay a read; whatever a compromise of 1Password itself allows, which Rogers does not limit | Sign an SSH certificate; approve a request; reach vaults the token cannot |
 | App build path, including the pinned 1Password core and the WebAssembly interpreter | The code that runs on the phone | Everything the phone app can do | Nothing here limits it; the core is pinned by digest and the interpreter by exact version, and both need the same protection as the app's own source |
@@ -551,7 +551,7 @@ sequenceDiagram
         B-->>P: 200
         P->>P: Delete the stored sealed result, keep its digest in history
         B-->>M: 200 released with sealedResult
-        M->>M: Open with the recipient key, check item ID and name, print, discard the key
+        M->>M: Open with the recipient key, check item ID and name, discard the key, run the command with the bound fields
     else name differs or the item does not exist
         P->>B: POST /v1/approvals/ID/result with denialCode name_mismatch or item_not_found
         B-->>M: 200 denied
