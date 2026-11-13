@@ -45,14 +45,14 @@ Parse at the boundary and carry validated types inward.
 - Compare with `errors.Is` and `errors.As`. Define sentinel errors (`store.ErrNotFound`, `store.ErrStateConflict`) or small typed errors for conditions callers branch on.
 - Handle an error once: either return it or log it, not both.
 - Map domain errors to API error codes in one function in `httpserver`. Handlers never write ad hoc status codes.
-- Error text that can reach a client, a log, or an audit event must not contain secrets, request bodies, or raw subprocess output. The 1Password adapter returns an error category, never the provider's text.
+- Error text that can reach a client, a log, or an audit event must not contain secrets, request bodies, sealed results, or raw subprocess output.
 - Check every error, including `Close` on files opened for writing, `rows.Err()`, and `tx.Commit()`.
 
 ## 6. Context and cancellation
 
 - `ctx context.Context` is the first parameter of every function that does I/O or may block. Never store a context in a struct.
 - Derive the process context from `signal.NotifyContext` in `main` and pass it down.
-- Bound every outbound call with a deadline: database statements, APNs requests, and `op` runs.
+- Bound every outbound call with a deadline: database statements and APNs requests.
 - Use context values only for request-scoped data set by middleware, namely the authenticated caller, behind typed accessor functions with an unexported key type.
 - Work that must finish after a request ends, such as sending a push for a request that has just committed, uses `context.WithoutCancel` with its own timeout.
 
@@ -99,23 +99,22 @@ Parse at the boundary and carry validated types inward.
 ## 11. Cryptography and secrets
 
 - Use `crypto/rand` for every identifier, nonce, and key. Never use `math/rand` for anything security-relevant.
-- Use `crypto/ed25519`, `crypto/ecdsa`, `crypto/sha256`, and `golang.org/x/crypto/ssh`. Do not implement primitives.
+- Use `crypto/ed25519`, `crypto/ecdsa`, `crypto/ecdh`, `crypto/hpke`, `crypto/sha256`, and `golang.org/x/crypto/ssh`. Do not implement primitives.
+- No Go code holds a 1Password credential or talks to 1Password (SEC-001). `mint` opens a sealed result with `crypto/hpke` and a per-request X25519 key that never leaves process memory (MNT-014); the broker stores sealed results and has no code that can open one.
 - Verify P-256 application signatures from their fixed 64-byte `r‖s` form with explicit range checks before calling `ecdsa.Verify` (PRO-015).
 - Compare secrets and MACs with `crypto/subtle.ConstantTimeCompare`. Fingerprint lookups of public keys need no constant-time treatment.
 - Parse certificates with `ssh.ParsePublicKey`, then apply the stricter checks in `internal/sshcert`. Library acceptance alone is not sufficient (PRO-011).
 - Give types that hold secrets a `LogValue` method that returns a redaction marker and a `String` method that does the same, so that neither `slog` nor `%v` can print them.
 - Keep secret values in `[]byte` for the shortest possible time and overwrite the slice after use. Go cannot guarantee that no copy remains, so treat this as hygiene and keep lifetimes short.
-- Read tokens and keys from private files at startup. Never accept a secret as a command-line argument or from the process environment, and never write one to a temporary file.
+- Read keys and other secrets from private files at startup. Never accept a secret as a command-line argument or from the process environment, and never write one to a temporary file.
 
 ## 12. Subprocesses
 
-The `op` adapter and `mint`'s `ssh` invocation are the only subprocess call sites.
+`mint`'s `ssh` invocation is the only subprocess call site.
 
 - Use `exec.CommandContext` with an absolute, configured executable path and an explicit argument slice. Never invoke a shell, and never join arguments into one string.
-- Set `cmd.Env` explicitly. For `op`, build it from nothing (SEC-003). Do not inherit the parent environment.
+- Set `cmd.Env` explicitly.
 - Bound runtime with the context, and set `cmd.WaitDelay` so a child that ignores the kill signal cannot hang the caller.
-- Bound output by reading through an `io.LimitedReader` and treating a hit limit as an error.
-- Treat standard output and standard error from `op` as secret-bearing. Do not include either in an error.
 - Validate every argument derived from a request against its identifier grammar before building the command.
 
 ## 13. Files
@@ -144,10 +143,10 @@ The `op` adapter and `mint`'s `ssh` invocation are the only subprocess call site
 
 - Write table-driven tests with named cases and run each case as a subtest. Call `t.Parallel()` where the test owns its state.
 - Use the standard `testing` package and `go-cmp` style comparison helpers written locally; avoid assertion frameworks.
-- Prefer real dependencies that are cheap: a SQLite database in `t.TempDir()`, an `httptest.Server`, a fake `op` executable built from `internal/testutil`. Use fakes for APNs and the phone.
+- Prefer real dependencies that are cheap: a SQLite database in `t.TempDir()`, an `httptest.Server`. Use fakes for APNs and the phone.
 - Mark helpers with `t.Helper()`. Register cleanup with `t.Cleanup`. Use `t.Context()` for a context that ends with the test.
 - Keep golden files and shared vectors under `fixtures/` and `testdata/`. Regenerate them only through the documented script.
-- Write a fuzz test for every parser of untrusted input: wire primitives, the `Authorization` header, certificates, JSON request bodies, the manifest, and `op` output. Commit the seed corpus.
+- Write a fuzz test for every parser of untrusted input: wire primitives, the `Authorization` header, certificates, JSON request bodies, the manifest, and the plaintext of a sealed result. Commit the seed corpus.
 - Control time and randomness through injected interfaces (`Clock`, `io.Reader` for entropy) so tests are deterministic.
 - Test failure paths as thoroughly as success paths. For each state transition, test the lost race.
 - Run `go test -race -shuffle=on ./...` in CI. Tests must pass in any order and never depend on the network.
@@ -184,7 +183,7 @@ A `golangci-lint` configuration MAY aggregate linters; if used, it enables at le
 A reviewer confirms each of these before approving a Go change:
 
 1. Untrusted input is size-bounded, strictly decoded, and converted to validated types at the boundary.
-2. No secret, body, header, or subprocess output can reach a log, an audit event, an error, or the database.
+2. No secret, body, header, or subprocess output can reach a log, an audit event, an error, or the database. A sealed result is opaque ciphertext: it is stored in the artifacts table and appears nowhere else.
 3. Request lifecycle transitions use compare-and-set transactions; success audit events are emitted after commit, with the documented stdout delivery limits.
 4. Every blocking call takes a context and has a deadline.
 5. Every goroutine has an owner and a shutdown path.
