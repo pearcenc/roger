@@ -121,6 +121,54 @@ Gotchas found on the device:
 - Build in release mode (`ROGERS_CONFIGURATION=release ./build.sh --install`).
   With a debug WasmKit, sign-in had not finished after 6 minutes.
 
+## Run it
+
+Commands run from `scratch/`. `build.sh` fetches the core, so it needs `go` and
+network access on the first build.
+
+1. **Build and install** as a separate app, so the push-enabled Roger and its CA
+   key are left alone. A wildcard development profile works, because this app
+   needs no push. Put the signing values in `build.env` (see
+   `build.env.example`) or pass them inline:
+
+   ```sh
+   ROGERS_CONFIGURATION=release \
+   ROGERS_BUNDLE_ID=com.jjp.rogers.op-spike ROGERS_DISPLAY_NAME="Roger 1P" \
+   ROGERS_TEAM_ID=… ROGERS_SIGNING_IDENTITY="Apple Development: …" \
+   ROGERS_PROFILE=/path/to/wildcard.mobileprovision ROGERS_DEVICE_ID=… \
+   ./build.sh --install
+   ```
+
+   Always build in release mode; see the gotchas above.
+
+2. **Create a read-only service account** for the test vault. Creating one
+   changes your 1Password account, so it is a manual step. The token is shown
+   only once:
+
+   ```sh
+   op service-account create "Roger iOS spike" --vault infra:read_items --expires-in 7d --raw | pbcopy
+   ```
+
+3. **On the phone:** open Roger 1P → Settings → 1Password spike, tap **Paste**
+   (Universal Clipboard brings the token across), then clear the Mac clipboard
+   with `pbcopy < /dev/null`. Enter an `op://vault/item/field` reference and tap
+   **Resolve with Face ID**.
+
+4. **Read the trace** if a resolve fails or hangs. It is written live:
+
+   ```sh
+   xcrun devicectl device copy from --device "$ROGERS_DEVICE_ID" \
+     --domain-type appDataContainer --domain-identifier com.jjp.rogers.op-spike \
+     --source Documents/op-trace.log --destination op-trace.log
+   ```
+
+5. **Clean up:** tap **Forget token** in the app. Delete the service account on
+   1Password.com rather than waiting for it to expire.
+   Delete Roger 1P from the phone when you are done; Roger is unaffected.
+
+Tests: `swift test --filter OnePasswordCoreTests`. The test against the real core
+is skipped until `scripts/fetch-op-core.sh` has run.
+
 ## Result on the iPhone 16e (2026-11-13)
 
 The release build was installed as a separate app (`com.jjp.rogers.op-spike`,
