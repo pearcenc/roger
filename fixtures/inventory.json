@@ -1,0 +1,37 @@
+{
+  "generated": [
+    "certs/malformed/altered-signature.pub",
+    "certs/malformed/duplicate-options.pub",
+    "certs/malformed/empty-principals.pub",
+    "certs/malformed/expected.json",
+    "certs/malformed/force-command.pub",
+    "certs/malformed/forwarding-extension.pub",
+    "certs/malformed/host-type.pub",
+    "certs/malformed/length-overrun.pub",
+    "certs/malformed/nonempty-reserved.pub",
+    "certs/malformed/trailing-byte.pub",
+    "certs/malformed/truncated.pub",
+    "certs/malformed/unsorted-options.pub",
+    "certs/malformed/wrong-ca-key-type.pub",
+    "certs/malformed/zero-serial.pub",
+    "der/signatures.json",
+    "onepassword/item.json",
+    "policy/digests.json",
+    "policy/invalid/missing-prefix.json",
+    "policy/invalid/token-member.json",
+    "policy/invalid/unknown-requester.json",
+    "policy/valid/1-vaults.json",
+    "policy/valid/2-vaults.json",
+    "policy/valid/absent.json",
+    "policy/valid/empty.json",
+    "policy/valid/null.json",
+    "policy/valid/populated.json",
+    "vectors/source-addresses.json"
+  ],
+  "pending": [
+    "M1: canonical signed messages from Go and Swift",
+    "M3: manifest and registry fixture catalog",
+    "M5: HPKE vectors and full synthetic SDK item catalog"
+  ],
+  "stage": "M0"
+}

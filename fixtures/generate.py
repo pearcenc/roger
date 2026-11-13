@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Generate public parser fixtures. Signing-message and HPKE vectors begin in M1/M5."""
+import argparse
+import base64
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+ALGORITHM = 'ssh-ed25519-cert-v01@openssh.com'
+REQUEST_ID = '0123456789abcdef0123456789abcdef'
+
+
+def ssh(*args):
+    return subprocess.run(['ssh-keygen', *map(str, args)], check=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+
+
+def string(data):
+    if isinstance(data, str):
+        data = data.encode()
+    return struct.pack('>I', len(data)) + data
+
+
+def parts(blob):
+    """Split a known-good OpenSSH Ed25519 certificate into its 14 fields."""
+    result, offset = [], 0
+    for width in [None, None, None, 8, 4, None, None, 8, 8, None, None, None, None, None]:
+        start = offset
+        if width is None:
+            width = struct.unpack_from('>I', blob, offset)[0]
+            offset += 4
+        offset += width
+        result.append(blob[start:offset])
+    if offset != len(blob):
+        raise ValueError('Unexpected certificate layout')
+    return result
+
+
+def cert_text(blob):
+    return (ALGORITHM + ' ' + base64.b64encode(blob).decode() + ' rogers-public-test-fixture\n').encode()
+
+
+def bootstrap(refresh):
+    valid = ROOT / 'certs/valid'
+    if not refresh:
+        if all((valid / (name + '.pub')).exists() for name in ['one-source', 'several-sources']):
+            return
+        if any(valid.glob('*.pub')):
+            raise SystemExit('Incomplete reference inputs; use --refresh-keys to replace them explicitly')
+    keys = ROOT / '.keys'
+    keys.mkdir(exist_ok=True, mode=0o700)
+    os.chmod(keys, 0o700)
+    # A unique private directory avoids overwriting any previous generation's keys.
+    private = Path(tempfile.mkdtemp(prefix='generation-', dir=keys))
+    ca, leaf = private / 'ca', private / 'leaf'
+    ssh('-q', '-t', 'ecdsa', '-b', '256', '-N', '', '-C', 'throwaway-fixture-ca', '-f', ca)
+    ssh('-q', '-t', 'ed25519', '-N', '', '-C', 'throwaway-fixture-leaf', '-f', leaf)
+    valid.mkdir(parents=True, exist_ok=True)
+    for serial, (name, addresses) in enumerate([
+        ('one-source', '192.0.2.10/32'),
+        ('several-sources', '192.0.2.10/32,198.51.100.0/24'),
+    ], start=1):
+        ssh('-q', '-s', ca, '-I', 'rogers:' + REQUEST_ID,
+            '-n', 'example:test-host:agent', '-z', str(serial),
+            '-V', '20260101000000Z:20260101000500Z',
+            '-O', 'clear', '-O', 'permit-pty', '-O', 'source-address=' + addresses,
+            str(leaf) + '.pub')
+        raw = base64.b64decode(Path(str(leaf) + '-cert.pub').read_text().split()[1])
+        (valid / (name + '.pub')).write_bytes(cert_text(raw))
+    (ROOT / 'ca.pub').write_bytes(Path(str(ca) + '.pub').read_bytes())
+    (ROOT / 'leaf.pub').write_bytes(Path(str(leaf) + '.pub').read_bytes())
+
+
+def generated():
+    output = {}
+
+    def emit(path, value):
+        if not isinstance(value, bytes):
+            value = (json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True) + '\n').encode()
+        output[path] = value
+
+    for name in ['one-source', 'several-sources']:
+        path = ROOT / 'certs/valid' / (name + '.pub')
+        ssh('-L', '-f', path)  # Reference inputs must remain readable by OpenSSH.
+    original = base64.b64decode((ROOT / 'certs/valid/one-source.pub').read_text().split()[1])
+    fields = parts(original)
+    mutations = {
+        'truncated': original[:-1],
+        'length-overrun': b'\xff\xff\xff\xff' + original[4:],
+        'trailing-byte': original + b'\x00',
+        'altered-signature': original[:-1] + bytes([original[-1] ^ 1]),
+    }
+
+    def mutate(name, index, value):
+        edited = fields.copy()
+        edited[index] = value
+        mutations[name] = b''.join(edited)
+
+    source = fields[9][4:]
+    mutate('duplicate-options', 9, string(source + source))
+    mutate('unsorted-options', 9, string(source + string('force-command') + string(string('true'))))
+    mutate('force-command', 9, string(string('force-command') + string(string('true')) + source))
+    mutate('forwarding-extension', 10, string(string('permit-port-forwarding') + string(b'') + fields[10][4:]))
+    mutate('empty-principals', 6, string(b''))
+    mutate('host-type', 4, struct.pack('>I', 2))
+    mutate('zero-serial', 3, struct.pack('>Q', 0))
+    mutate('nonempty-reserved', 11, string(b'reserved'))
+    leaf_blob = base64.b64decode((ROOT / 'leaf.pub').read_text().split()[1])
+    mutate('wrong-ca-key-type', 12, string(leaf_blob))
+    for name, blob in mutations.items():
+        emit('certs/malformed/' + name + '.pub', cert_text(blob))
+    emit('certs/malformed/expected.json', {name + '.pub': 'reject' for name in mutations})
+
+    def integer(raw):
+        return b'\x02' + bytes([len(raw)]) + raw
+
+    der = []
+    for name, r, s in [('high-bit-r', b'\x00\x80', b'\x01'), ('high-bit-s', b'\x01', b'\x00\x80'),
+                       ('short', b'\x01', b'\x02')]:
+        body = integer(r) + integer(s)
+        der.append(dict(name=name, derHex=(b'\x30' + bytes([len(body)]) + body).hex(),
+                        rMPIntHex=string(r).hex(), sMPIntHex=string(s).hex()))
+    for name, raw in [('negative', '3006020180020101'), ('zero', '3006020100020101'),
+                      ('non-minimal', '300702020001020101'), ('long-form-length', '308106020101020101'),
+                      ('trailing', '300602010102010100'), ('truncated', '30060201010201'),
+                      ('oversize', '3026022101' + '00' * 32 + '020101')]:
+        der.append(dict(name=name, derHex=raw, reject=True))
+    emit('der/signatures.json', der)
+    emit('vectors/source-addresses.json', [
+        {'addresses': ['192.0.2.10/32'], 'valid': True},
+        {'addresses': ['0.0.0.0/0'], 'valid': True},
+        {'addresses': ['10.0.0.0/8', '10.1.0.0/16'], 'valid': True},
+        {'addresses': ['192.0.2.10/32', '198.51.100.0/24'], 'valid': True},
+        *[{'addresses': value, 'valid': False} for value in [
+            None, [], ['192.000.2.0/24'], ['192.0.2.1/24'], ['192.0.2.0/33'],
+            ['192.0.2.0'], ['192.0.2.0/024'], ['::/0'],
+            ['198.51.100.0/24', '192.0.2.10/32'], ['192.0.2.0/24'] * 2,
+            [f'192.0.2.{i}/32' for i in range(33)],
+        ]],
+    ])
+    requester = {'id': 'test-agent', 'label': 'Synthetic requester',
+                 'publicKey': ' '.join((ROOT / 'leaf.pub').read_text().split()[:2])}
+    host = {'id': 'test-host', 'name': 'Synthetic host', 'kind': 'ssh',
+            'principalPrefix': 'example:test-host', 'requesters': [{'id': 'test-agent'}]}
+    policy = {'v': 1, 'requesters': [requester], 'hosts': [host]}
+    policies = {'absent': copy.deepcopy(policy)}
+    for name, value in [('null', None), ('empty', []), ('populated', ['agent', 'deploy'])]:
+        variant = copy.deepcopy(policy)
+        guard = variant['hosts'][0]['requesters'][0]
+        guard['allowedAccounts'] = value
+        guard['allowedSourceCIDRs'] = ['192.0.2.0/24', '198.51.100.0/24'] if name == 'populated' else value
+        policies[name] = variant
+    for count in [1, 2]:
+        variant = copy.deepcopy(policy)
+        for i in range(count):
+            variant['hosts'].append({'id': f'test-vault-{i}', 'name': f'Synthetic vault {i}', 'kind': 'vault',
+                                      'vaultId': f'test-vault-id-{i}', 'requesters': [{'id': 'test-agent'}]})
+        policies[f'{count}-vaults'] = variant
+    digests = {}
+    for name, value in policies.items():
+        path = 'policy/valid/' + name + '.json'
+        emit(path, value)
+        digests[name + '.json'] = 'SHA256:' + base64.b64encode(hashlib.sha256(output[path]).digest()).decode().rstrip('=')
+    emit('policy/digests.json', digests)
+    for name in ['missing-prefix', 'unknown-requester', 'token-member']:
+        value = copy.deepcopy(policy)
+        if name == 'missing-prefix':
+            del value['hosts'][0]['principalPrefix']
+        elif name == 'unknown-requester':
+            value['hosts'][0]['requesters'][0]['id'] = 'unknown'
+        elif name == 'token-member':
+            value['token'] = 'ROGERS-CANARY-synthetic-token-not-a-credential'
+        emit('policy/invalid/' + name + '.json', value)
+    emit('onepassword/item.json', {
+        'id': 'synthetic-item', 'title': 'Synthetic fixture', 'category': 'Login',
+        'vaultId': 'synthetic-vault', 'sections': [], 'tags': [], 'websites': [], 'files': [],
+        'version': 1, 'createdAt': '2026-01-01T00:00:00Z', 'updatedAt': '2026-01-01T00:00:00Z',
+        'notes': 'ROGERS-CANARY-synthetic-notes',
+        'fields': [{'id': 'password', 'title': 'password', 'fieldType': 'Concealed',
+                    'value': 'ROGERS-CANARY-synthetic-password'}],
+    })
+    emit('inventory.json', {'stage': 'M0', 'generated': sorted(output),
+                           'pending': ['M1: canonical signed messages from Go and Swift',
+                                       'M3: manifest and registry fixture catalog',
+                                       'M5: HPKE vectors and full synthetic SDK item catalog']})
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check', action='store_true', help='compare generated bytes without writing')
+    parser.add_argument('--refresh-keys', action='store_true', help='replace public reference keys and certificates')
+    args = parser.parse_args()
+    if args.check and args.refresh_keys:
+        parser.error('--check and --refresh-keys cannot be combined')
+    if args.check:
+        if not (ROOT / 'certs/valid/one-source.pub').exists():
+            raise SystemExit('Missing OpenSSH inputs; generate fixtures first')
+    else:
+        bootstrap(args.refresh_keys)
+    outputs = generated()
+    mismatches = []
+    for name, data in outputs.items():
+        path = ROOT / name
+        if args.check:
+            if not path.exists() or path.read_bytes() != data:
+                mismatches.append(name)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+    if mismatches:
+        raise SystemExit('Stale fixtures: ' + ', '.join(mismatches))
+    print(f'{"Checked" if args.check else "Generated"} {len(outputs)} public fixtures')
+
+
+if __name__ == '__main__':
+    main()

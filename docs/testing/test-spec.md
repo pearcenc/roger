@@ -262,6 +262,16 @@ The cases are specified in the [device E2E scenario](e2e-device.md). They cover 
 
 ## 11. Continuous integration
 
+The M0 workflow implements the initial Go and Swift gates on the self-hosted
+NAS and Tart pools (the same labels as `pearce_home_money`). It builds both
+languages, cross-compiles an unsigned iPhone release binary, runs synthetic
+provisioning/signing checks, and verifies the initial public fixtures. The jobs
+and case groups below describe the complete target suite; protocol, interop,
+fuzz and device coverage arrive with their implementing milestones. See
+[`fixtures/README.md`](../../fixtures/README.md) for the fixture stages. The
+runner controllers and GitHub App installations must enroll this repository
+before GitHub can dispatch these jobs.
+
 | Job | Runs | Blocks merge |
 | --- | --- | --- |
 | Swift | `swift build`, `swift test`, with the pinned 1Password core fetched and verified first | Yes |

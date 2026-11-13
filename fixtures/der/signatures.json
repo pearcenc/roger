@@ -1,0 +1,55 @@
+[
+  {
+    "derHex": "300702020080020101",
+    "name": "high-bit-r",
+    "rMPIntHex": "000000020080",
+    "sMPIntHex": "0000000101"
+  },
+  {
+    "derHex": "300702010102020080",
+    "name": "high-bit-s",
+    "rMPIntHex": "0000000101",
+    "sMPIntHex": "000000020080"
+  },
+  {
+    "derHex": "3006020101020102",
+    "name": "short",
+    "rMPIntHex": "0000000101",
+    "sMPIntHex": "0000000102"
+  },
+  {
+    "derHex": "3006020180020101",
+    "name": "negative",
+    "reject": true
+  },
+  {
+    "derHex": "3006020100020101",
+    "name": "zero",
+    "reject": true
+  },
+  {
+    "derHex": "300702020001020101",
+    "name": "non-minimal",
+    "reject": true
+  },
+  {
+    "derHex": "308106020101020101",
+    "name": "long-form-length",
+    "reject": true
+  },
+  {
+    "derHex": "300602010102010100",
+    "name": "trailing",
+    "reject": true
+  },
+  {
+    "derHex": "30060201010201",
+    "name": "truncated",
+    "reject": true
+  },
+  {
+    "derHex": "30260221010000000000000000000000000000000000000000000000000000000000000000020101",
+    "name": "oversize",
+    "reject": true
+  }
+]

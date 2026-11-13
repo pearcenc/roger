@@ -4,7 +4,9 @@ Rogers is an open-source, self-hosted system for approving short-lived SSH acces
 
 Optional secret release lets agents request a whole item from one 1Password vault, or the list of its item names, with phone approval. The phone holds the 1Password service-account token under a Secure Enclave key. After an approval it reads the item itself, with 1Password's own SDK core, and returns it sealed to the agent that asked. The broker relays the sealed result and cannot open it; no host holds a 1Password credential.
 
-**Status: specification only, plus two closed spikes.** No app, broker, or host configuration that implements the specification has been built or deployed. One throwaway iPhone spike tried the approval design on a physical phone, and a second showed that the phone can read a 1Password secret by itself. Their findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and their proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
+**Status: M0 repository scaffold, plus two closed spikes.** The root Swift and Go packages build, the development-signing workflow and initial fixture generator are present, and CI targets the self-hosted NAS and Tart runners. The app and Go commands are explicitly nonfunctional scaffolds; no certificate issuance, broker service, or host configuration has been implemented or deployed. One throwaway iPhone spike tried the approval design on a physical phone, and a second showed that the phone can read a 1Password secret by itself. Their findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and their proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
+
+The specification is settled for implementation. Every decision needed before the first milestones is made, including the [agreed specification choices](docs/spec/00-overview.md#agreed-specification-choices), and every requirement is covered by at least one test case. The [threat model](docs/threat-model-2026-11-13.md) assessed this specification, and an external review checked the requirements added from its findings. The next step is milestone M1, the wire codec and OpenSSH interoperability proof; see [First slice](#first-slice).
 
 ## Components
 
@@ -12,9 +14,9 @@ Optional secret release lets agents request a whole item from one 1Password vaul
 | --- | --- | --- |
 | Roger, the iPhone app (target `Rogers`) | Swift, SwiftUI, SwiftPM | Holds the CA key, shows pending requests, reviews them, constructs and signs certificates; optionally holds a 1Password token and reads approved items |
 | `rogers-broker` | Go | Authenticated durable queue between requesters and phones; optional push; audit events emitted as JSON Lines on stdout |
-| `mint` | Go | Requester CLI: ephemeral key, request, `ssh`; or a secret request and the opening of its sealed result |
+| `mint` | Go | Requester CLI: ephemeral key, request, `ssh`; or a secret request whose released fields go only to a command it runs, never to its own output |
 
-Anyone can run Rogers for their own homelab. Deployment must not depend on the author's infrastructure, Apple account, or other repositories. To build the app under your own paid Apple Developer account, clone the repository and run `./signing/setup.sh`, which writes your identifiers into a git-ignored `signing/local.config`, then `./build.sh --install` ([IOS-050](docs/spec/02-ios-app.md)). It deliberately has no profiles, no policy import, and no audit file handling; the [overview](docs/spec/00-overview.md) lists what is out of scope. TLS termination is supplied by the operator; Tailscale Serve is the reference example.
+Anyone can run Rogers for their own homelab. Deployment must not depend on the author's infrastructure, Apple account, or other repositories. The app shell can be built under your own paid Apple Developer account: clone the repository, run `./signing/setup.sh`, which writes your identifiers into a git-ignored `signing/local.config`, then run `./build.sh --install` ([IOS-050](docs/spec/02-ios-app.md)). See the [build and signing guide](signing/README.md). Physical-device provisioning remains an E2E check. It deliberately has no profiles, no policy import, and no audit file handling; the [overview](docs/spec/00-overview.md) lists what is out of scope. TLS termination is supplied by the operator; Tailscale Serve is the reference example.
 
 ## Documentation
 
@@ -33,7 +35,34 @@ Start with the [specification overview](docs/spec/00-overview.md), then the [arc
 | [Go best practices](docs/go-best-practices.md) | Engineering standard for Go code |
 | [Test specification](docs/testing/test-spec.md) | Test levels, fixtures, case catalog, traceability |
 | [Device E2E scenario](docs/testing/e2e-device.md) | End-to-end runbook with the developer's iPhone |
+| [Threat model](docs/threat-model-2026-11-13.md) | Design-level threats, ratings, operator decisions, and suggested mitigations |
 
 ## First slice
 
-Build the smallest thing that proves the cryptography: a Swift certificate encoder, a P-256 CA on a physical phone, an ephemeral Ed25519 requester key, a manually transported certificate, and one disposable OpenSSH target. Add the broker and push only after that certificate authenticates. The [milestones](docs/spec/00-overview.md#milestones) follow this order.
+M0 provides the SwiftPM package, Go module, build and signing scripts, CI commands, and initial fixture generator. Next, M1 builds the smallest thing that proves the cryptography: a Swift certificate encoder, a P-256 CA on a physical phone, an ephemeral Ed25519 requester key, a manually transported certificate, and one disposable OpenSSH target. Add the broker and push only after that certificate authenticates. The [milestones](docs/spec/00-overview.md#milestones) follow this order.
+
+## Development
+
+Use Swift 6.3+ with Xcode and the Go toolchain pinned in `go.mod`. Python 3 and
+OpenSSH are needed for fixtures and build-workflow tests.
+
+```sh
+swift build
+swift test
+CGO_ENABLED=0 go build ./...
+./fixtures/generate.sh --check
+```
+
+The CI entry points are `./scripts/ci-go.sh` and `./scripts/ci-swift.sh`. The Go
+job runs formatting, module verification, vet, pinned static analysis and
+vulnerability checks, race/fault builds, and cross-compilation for Darwin arm64
+and Linux amd64/arm64. The Swift job verifies the pinned public SDK module,
+builds/tests on macOS, cross-compiles an unsigned iPhone release binary, and runs
+the synthetic signing tests and fixture checks. These are M0 checks; later
+milestones add their protocol, interoperability and device tests.
+
+CI uses the same pools as `pearce_home_money`: `[self-hosted, nas-ephemeral,
+trusted, linux, x64]` and `[self-hosted, gsabrinus-tart-macos-arm64, trusted]`.
+The runner controllers and their GitHub App installations must include the
+Rogers repository; labels alone do not enroll a repository. No runner
+infrastructure is provisioned by this project.

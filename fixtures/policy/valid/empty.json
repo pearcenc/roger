@@ -1,0 +1,25 @@
+{
+  "hosts": [
+    {
+      "id": "test-host",
+      "kind": "ssh",
+      "name": "Synthetic host",
+      "principalPrefix": "example:test-host",
+      "requesters": [
+        {
+          "allowedAccounts": [],
+          "allowedSourceCIDRs": [],
+          "id": "test-agent"
+        }
+      ]
+    }
+  ],
+  "requesters": [
+    {
+      "id": "test-agent",
+      "label": "Synthetic requester",
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMz+K2g0PafWZNW+Hemzfb6aIRuqTGRCKkHvueARBTVT"
+    }
+  ],
+  "v": 1
+}

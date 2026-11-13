@@ -2,7 +2,7 @@
 
 Rogers lets one operator approve short-lived SSH access and 1Password secret releases from an iPhone. It is built for a single homelab: one operator, one phone, a handful of hosts and agents. The phone is the SSH certificate authority: its Secure Enclave key signs OpenSSH user certificates for keys that agents generate and keep. A self-hosted broker queues requests and relays results; it never holds the privileged CA key. A secret release needs no host: after an approval the phone itself reads the named item from 1Password and sends it to the requester sealed, so that the broker relays it without being able to read it.
 
-This specification replaces the design notebook of 2026-11-10 to 2026-11-12 and incorporates the findings of the iPhone spike that closed on 2026-11-12 and of the 1Password spike of 2026-11-13. These documents define the target system. Nothing in the repository implements it yet. The spikes' throwaway code is kept under [`scratch/`](../../scratch/README.md) for reference; it is not the implementation and not a starting point for one (see [Spike findings](#spike-findings)).
+This specification replaces the design notebook of 2026-11-10 to 2026-11-12 and incorporates the findings of the iPhone spike that closed on 2026-11-12 and of the 1Password spike of 2026-11-13. These documents define the target system. The repository has the M0 package, build/signing, CI and initial-fixture scaffold. Protocol behavior is not implemented yet. The spikes' throwaway code is kept under [`scratch/`](../../scratch/README.md) for reference; it is not the implementation and not a starting point for one (see [Spike findings](#spike-findings)).
 
 ## Documents
 

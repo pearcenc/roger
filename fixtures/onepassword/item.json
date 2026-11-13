@@ -1,0 +1,22 @@
+{
+  "category": "Login",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "fields": [
+    {
+      "fieldType": "Concealed",
+      "id": "password",
+      "title": "password",
+      "value": "ROGERS-CANARY-synthetic-password"
+    }
+  ],
+  "files": [],
+  "id": "synthetic-item",
+  "notes": "ROGERS-CANARY-synthetic-notes",
+  "sections": [],
+  "tags": [],
+  "title": "Synthetic fixture",
+  "updatedAt": "2026-01-01T00:00:00Z",
+  "vaultId": "synthetic-vault",
+  "version": 1,
+  "websites": []
+}

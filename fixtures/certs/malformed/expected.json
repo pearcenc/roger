@@ -1,0 +1,15 @@
+{
+  "altered-signature.pub": "reject",
+  "duplicate-options.pub": "reject",
+  "empty-principals.pub": "reject",
+  "force-command.pub": "reject",
+  "forwarding-extension.pub": "reject",
+  "host-type.pub": "reject",
+  "length-overrun.pub": "reject",
+  "nonempty-reserved.pub": "reject",
+  "trailing-byte.pub": "reject",
+  "truncated.pub": "reject",
+  "unsorted-options.pub": "reject",
+  "wrong-ca-key-type.pub": "reject",
+  "zero-serial.pub": "reject"
+}
