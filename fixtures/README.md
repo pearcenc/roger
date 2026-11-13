@@ -5,7 +5,7 @@
 ./fixtures/generate.sh --check
 ```
 
-Requires Python 3 and `ssh-keygen`. The first command regenerates derived
+Requires Python 3, `ssh-keygen`, Go, and Swift on macOS. The first command regenerates derived
 fixtures; the second compares their bytes without writing. The committed P-256
 CA public key, Ed25519 leaf public key and two OpenSSH certificates are the
 reference inputs. They were issued with `ssh-keygen`, starting with `-O clear`,
@@ -21,14 +21,34 @@ clone. Randomized OpenSSH signatures and nonces are preserved as public inputs
 so normal regeneration produces no diff. Review and commit public fixture
 changes together after an explicit refresh.
 
-M0 includes valid certificates with one and several sources; malformed
+The initial scaffold includes valid certificates with one and several sources; malformed
 certificate mutations; DER conversion cases; valid/invalid source-address
 arrays; initial policy fixtures and exact-byte digests; and a synthetic SDK item.
 Every malformed mutation is expected to be rejected; changing certificate fields
 also invalidates the original signature. No real vault data, provider token or
 CA private key belongs here.
 
-[inventory.json](inventory.json) records generated files and remaining fixture
-work: M1 adds canonical signed-message vectors from the independent Go and Swift
-codecs; M3 adds the manifest/registry catalog; M5 adds HPKE vectors and the full
-SDK item catalog. M0 does not claim the SWT, GOT or IOP test groups pass.
+M1 adds `vectors/certificate-inputs.json` and two independently produced sets,
+`certificate-go.json` and `certificate-swift.json`. Each production codec builds
+the canonical bytes; its fixture test signs them using a deterministic synthetic
+Ed25519 key. On the current CryptoKit runtime, repeated signatures differ;
+the Swift generator preserves an existing public signature after verifying it
+against freshly rebuilt bytes and its derived public key. A changed message gets
+a fresh signature. Both test suites reproduce every message and verify both producers'
+signatures, including rejection after changes to signed fields. Inputs cover one
+source, several sources, overlaps, unsigned IPv4 ordering, equal-network prefix
+ordering, UTF-8 reasons, and the offline audience. These fixture keys are public
+test material and must never be enrolled in a deployment.
+
+The generator invokes dedicated Go and Swift test entry points with temporary
+input/output files. `--check` regenerates both sets without changing committed
+files. On Linux, use `./fixtures/generate.sh --check --producer go`: it regenerates
+the Go set and preserves the committed Swift set; Go tests still verify both.
+`--producer swift` is also available. The macOS CI job regenerates both sets.
+
+[inventory.json](inventory.json) records remaining work. M1 still needs HTTP and
+secret-intent vectors, the certificate codec, and OpenSSH interoperability. M3
+adds the manifest/registry catalog; M5 adds HPKE vectors and the full SDK item
+catalog. The current tests cover SWT-001, the certificate-intent subset of
+SWT-009/SWT-011/GOT-008/IOP-005, and account/source-address validation. They do
+not satisfy the complete SWT, GOT, or IOP groups or the M1 exit criteria.

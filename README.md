@@ -4,9 +4,9 @@ Roger is an open-source, self-hosted system for approving short-lived SSH access
 
 Optional secret release lets agents request a whole item from one 1Password vault, or the list of its item names, with phone approval. The phone holds the 1Password service-account token under a Secure Enclave key. After an approval it reads the item itself, with 1Password's own SDK core, and returns it sealed to the agent that asked. The broker relays the sealed result and cannot open it; no host holds a 1Password credential.
 
-**Status: M0 repository scaffold, plus two closed spikes.** The root Swift and Go packages build, the development-signing workflow and initial fixture generator are present, and CI targets the self-hosted NAS and Tart runners. The app and Go commands are explicitly nonfunctional scaffolds; no certificate issuance, broker service, or host configuration has been implemented or deployed. One throwaway iPhone spike tried the approval design on a physical phone, and a second showed that the phone can read a 1Password secret by itself. Their findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and their proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
+**Status: M1 started; M0 scaffold complete, plus two closed spikes.** The root Swift and Go packages build, the development-signing workflow and initial fixture generator are present, and CI targets the self-hosted NAS and Tart runners. The app and Go commands are explicitly nonfunctional scaffolds; no certificate issuance, broker service, or host configuration has been implemented or deployed. One throwaway iPhone spike tried the approval design on a physical phone, and a second showed that the phone can read a 1Password secret by itself. Their findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and their proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
 
-The specification is settled for implementation. Every decision needed before the first milestones is made, including the [agreed specification choices](docs/spec/00-overview.md#agreed-specification-choices), and every requirement is covered by at least one test case. The [threat model](docs/threat-model-2026-11-13.md) assessed this specification, and an external review checked the requirements added from its findings. The next step is milestone M1, the wire codec and OpenSSH interoperability proof; see [First slice](#first-slice).
+The specification is settled for implementation. Every decision needed before the first milestones is made, including the [agreed specification choices](docs/spec/00-overview.md#agreed-specification-choices), and every requirement is covered by at least one test case. The [threat model](docs/threat-model-2026-11-13.md) assessed this specification, and an external review checked the requirements added from its findings. M1 now includes bounded SSH wire primitives and validated certificate-intent encoders in Swift and Go, with independently generated cross-language byte and signature fixtures. Certificate construction and OpenSSH interoperability remain next; see [First slice](#first-slice).
 
 ## Components
 
@@ -39,7 +39,7 @@ Start with the [specification overview](docs/spec/00-overview.md), then the [arc
 
 ## First slice
 
-M0 provides the SwiftPM package, Go module, build and signing scripts, CI commands, and initial fixture generator. Next, M1 builds the smallest thing that proves the cryptography: a Swift certificate encoder, a P-256 CA on a physical phone, an ephemeral Ed25519 requester key, a manually transported certificate, and one disposable OpenSSH target. Add the broker and push only after that certificate authenticates. The [milestones](docs/spec/00-overview.md#milestones) follow this order.
+M0 provides the SwiftPM package, Go module, build and signing scripts, CI commands, and initial fixture generator. M1 starts with canonical certificate intents: account and source-address validation, exact SSH wire bytes, and Go/Swift signature fixtures. Next come key parsing, DER conversion, the Swift certificate encoder and strict decoder, and a software P-256 CA whose certificate authenticates to a disposable Linux `sshd`. Physical-phone signing and manual file exchange follow in M2. Add the broker and push after those certificates authenticate. The [milestones](docs/spec/00-overview.md#milestones) define the exit criteria; M1 is not complete yet.
 
 ## Development
 
@@ -58,8 +58,8 @@ job runs formatting, module verification, vet, pinned static analysis and
 vulnerability checks, race/fault builds, and cross-compilation for Darwin arm64
 and Linux amd64/arm64. The Swift job verifies the pinned public SDK module,
 builds/tests on macOS, cross-compiles an unsigned iPhone release binary, and runs
-the synthetic signing tests and fixture checks. These are M0 checks; later
-milestones add their protocol, interoperability and device tests.
+the synthetic signing tests and fixture checks. These include the first M1 wire and certificate-intent tests; later
+slices add certificate, interoperability and device coverage.
 
 CI uses the same pools as `pearce_home_money`: `[self-hosted, nas-ephemeral,
 trusted, linux, x64]` and `[self-hosted, gsabrinus-tart-macos-arm64, trusted]`.

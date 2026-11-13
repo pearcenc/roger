@@ -1,6 +1,6 @@
 import Foundation
 
-/// Build metadata only. The protocol codec and approval pipeline begin in M1.
+/// Protocol version shared by the wire codec and future approval pipeline.
 public enum RogerCore {
     public static let protocolVersion = 1
 }

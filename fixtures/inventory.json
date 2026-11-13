@@ -26,12 +26,15 @@
     "policy/valid/empty.json",
     "policy/valid/null.json",
     "policy/valid/populated.json",
+    "vectors/certificate-go.json",
+    "vectors/certificate-inputs.json",
+    "vectors/certificate-swift.json",
     "vectors/source-addresses.json"
   ],
   "pending": [
-    "M1: canonical signed messages from Go and Swift",
+    "M1: HTTP and secret-intent signed messages; certificate codec and OpenSSH interop",
     "M3: manifest and registry fixture catalog",
     "M5: HPKE vectors and full synthetic SDK item catalog"
   ],
-  "stage": "M0"
+  "stage": "M1 in progress"
 }

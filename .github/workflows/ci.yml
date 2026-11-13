@@ -1,4 +1,4 @@
-name: M0 scaffold
+name: Build and protocol checks
 on:
   workflow_dispatch:
   push:
@@ -19,7 +19,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: ./scripts/ci-go.sh
-      - run: ./fixtures/generate.sh --check
+      - run: ./fixtures/generate.sh --check --producer go
   swift:
     runs-on: [self-hosted, gsabrinus-tart-macos-arm64, trusted]
     timeout-minutes: 30

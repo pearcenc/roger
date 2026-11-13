@@ -1,0 +1,87 @@
+[
+  {
+    "fields": {
+      "account": "agent-ops",
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-host",
+      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "reason": "Rotate storage logs",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent",
+      "sourceAddresses": [
+        "192.0.2.10/32"
+      ]
+    },
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAATUm90YXRlIHN0b3JhZ2UgbG9ncwAAADMAAAALc3NoLWVkMjU1MTkAAAAgcQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYIAAAAJdGVzdC1ob3N0AAAACWFnZW50LW9wcwAAAA0xOTIuMC4yLjEwLzMy",
+    "name": "one-source",
+    "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
+    "signature": "5X1T14S+ZApiaRBKdwOhcCh6sIoN/vpw8OZz9TmOMQBdCNAJxQ601kzO9GsCQopdkm61OmzTKLSBmKkrrPO9Dw=="
+  },
+  {
+    "fields": {
+      "account": "agent-ops",
+      "audience": "https://broker.example:8443",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-host",
+      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "reason": "Approve café 🔑",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent",
+      "sourceAddresses": [
+        "192.0.2.10/32",
+        "198.51.100.0/24"
+      ]
+    },
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAG2h0dHBzOi8vYnJva2VyLmV4YW1wbGU6ODQ0MwAAAAp0ZXN0LWFnZW50AAAAAGr1l4AAAAAAavWYrAAAABJBcHByb3ZlIGNhZsOpIPCflJEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIHEDH6rwAOmcSs1RCJxB5t8ybh8PrMzq/gf1lbu2ARmCAAAACXRlc3QtaG9zdAAAAAlhZ2VudC1vcHMAAAAdMTkyLjAuMi4xMC8zMiwxOTguNTEuMTAwLjAvMjQ=",
+    "name": "several-sources",
+    "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
+    "signature": "ZWtMfM1SLikXvGNAuHJhlqcVRU4z5ZrdkPoaVVOqic21W9Q4tM7joq513kCm8RU0wjHWT2593uUI66Qa0r7aDw=="
+  },
+  {
+    "fields": {
+      "account": "agent-ops",
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-host",
+      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "reason": "",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent",
+      "sourceAddresses": [
+        "0.0.0.0/0",
+        "10.0.0.0/8",
+        "10.1.0.0/16",
+        "255.255.255.255/32"
+      ]
+    },
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAAAAAAMwAAAAtzc2gtZWQyNTUxOQAAACBxAx+q8ADpnErNUQicQebfMm4fD6zM6v4H9ZW7tgEZggAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAMzAuMC4wLjAvMCwxMC4wLjAuMC84LDEwLjEuMC4wLzE2LDI1NS4yNTUuMjU1LjI1NS8zMg==",
+    "name": "overlap",
+    "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
+    "signature": "uFswDdB9HX0rKWbomHgSiEKnWSjvA+oPjoiG08F0Clfqc+3tnq0dMV6jP/IVXQpPm7mLkR2s0yIHPUIIt9cwBA=="
+  },
+  {
+    "fields": {
+      "account": "agent-ops",
+      "audience": "offline",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-host",
+      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "reason": "Manual exchange",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent",
+      "sourceAddresses": [
+        "192.0.2.0/24",
+        "192.0.2.0/32"
+      ]
+    },
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAB29mZmxpbmUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAPTWFudWFsIGV4Y2hhbmdlAAAAMwAAAAtzc2gtZWQyNTUxOQAAACBxAx+q8ADpnErNUQicQebfMm4fD6zM6v4H9ZW7tgEZggAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAGTE5Mi4wLjIuMC8yNCwxOTIuMC4yLjAvMzI=",
+    "name": "offline",
+    "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
+    "signature": "cwhOGroWUHRRsv1Yy2A5idVoes1kW0ev+FOeHo5TRcXdvfZe+X2lqweWQslwhoObIBI9WwuU9MgKDPzOyRuhCg=="
+  }
+]
