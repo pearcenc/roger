@@ -43,3 +43,6 @@ Unknown keys cannot create actionable login requests before that decision. This
 moves requester onboarding forward without adding invitations or tokens. Every
 SSH approval still uses fresh biometric authorization. Host inventory, optional
 bootstrap identities/guardrails, and server trust remain operator configured.
+
+The revised M2 gate was completed in the [November 14 physical walkthrough](m2-device-evidence-2026-11-14.md).
+The implementation checkpoint is `67af06c` and the tested app is build 9.

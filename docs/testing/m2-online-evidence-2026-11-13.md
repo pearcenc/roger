@@ -1,5 +1,9 @@
 # M2 online evidence — 2026-11-13
 
+Current status: **M2 physical gate closed on November 14**. The staged notes
+below preserve earlier checkpoints; see the [final walkthrough evidence](m2-device-evidence-2026-11-14.md)
+for current results and remaining later-milestone work.
+
 Result: **IN PROGRESS**. Mac validation and the first physical-phone online
 approval pass. Cancellation, repeated authorization and remaining lifecycle
 checks are still open. The operator resumed device testing on November 14 and

@@ -114,14 +114,14 @@ idempotency, concurrent decision conflicts, denial-note retention without loggin
 expiry, HTTPS redirects, source validation and temporary-key cleanup. The actual
 SwiftUI/networking/enclave code is release-cross-compiled for iOS.
 
-Physical-phone validation is still required for fresh biometric authorization,
-cancellation, lockout, UI behavior and lifecycle persistence. The first enclave
-certificate did authenticate to real `sshd`, but the reported approval interaction
-was ambiguous; a controlled import-only check made no decision. An explicit
-key-ACL authorization was added before signature use, and the revised online UI
-must be observed on the physical device. Do not claim M2 complete from builds or
-software tests alone. No phone installation or test is performed while the
-operator is using the phone.
+The revised physical-phone M2 gate passed on November 14 using build 9. See the
+[physical-device exit evidence](m2-device-evidence-2026-11-14.md) for actual
+requests, OS observations, successful SSH results and the limits of that evidence.
+It covers foreground discovery, repeated Face ID prompts, cancellation,
+denial/expiry/guardrail paths, offline artifact delivery, host/account/source
+scope, forwarding, and persistence through restart and app updates. The
+operator's biometric-refusal observation and later recovery are recorded exactly;
+no simulated biometric result or phone UI automation substitutes for that report.
 
 The existing M1 real-OpenSSH harness remains the full software scope matrix. The
 historical file-exchange run also demonstrated phone-signed wrong-account,

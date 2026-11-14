@@ -1,5 +1,9 @@
 # M2 requester registration and review changes — 2026-11-14
 
+Current status: **M2 physical gate closed on November 14**. The staged notes
+below preserve earlier checkpoints; see the [final walkthrough evidence](m2-device-evidence-2026-11-14.md)
+for current results and remaining later-milestone work.
+
 Implementation and automated checks pass on branch `m2`. Build 4 is installed on
 the existing physical iPhone under the same app/keychain identity. Physical
 observation of the new enrollment and review screens is still pending; no
