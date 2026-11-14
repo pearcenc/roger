@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -18,8 +17,8 @@ import (
 func parseKey(text string) (ssh.PublicKey, error) { return api.ParsePublicKey(text) }
 func validDecision(body []byte) (api.Decision, []byte, error) {
 	var d api.Decision
-	if api.Decode(body, &d) != nil || d.V != 1 {
-		return d, nil, errInvalid
+	if err := api.DecodeV1(body, &d); err != nil {
+		return d, nil, err
 	}
 	var members map[string]json.RawMessage
 	if json.Unmarshal(body, &members) != nil {
@@ -61,16 +60,20 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 	}
 	decision, canonical, err := validDecision(requestBody(r))
 	if err != nil {
-		problem(w, 400, "bad_request", "")
+		decodeProblem(w, err)
 		return
 	}
 	stored, err := s.store.getRequest(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) || stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
+	if errors.Is(err, sql.ErrNoRows) {
 		problem(w, 404, "not_found", "")
 		return
 	}
 	if err != nil {
 		problem(w, 500, "internal", "")
+		return
+	}
+	if stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
+		problem(w, 404, "not_found", "")
 		return
 	}
 	if stored.State != "pending" {
@@ -82,7 +85,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if stored.Expires <= s.now() {
-		if err = s.store.expire(r.Context(), s.now()); err != nil {
+		if err = s.expire(r.Context(), s.now()); err != nil {
 			problem(w, 500, "internal", "")
 			return
 		}
@@ -95,8 +98,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		var request api.CertificateRequest
 		decodeErr := api.Decode(stored.Body, &request)
 		leaf, keyErr := parseKey(request.PublicKey)
-		if err != nil || decodeErr != nil || keyErr != nil || certificate.CertType != ssh.UserCert || len(certificate.ValidPrincipals) != 1 || certificate.ValidPrincipals[0] != request.HostID+":"+request.Account || !bytes.Equal(certificate.Key.Marshal(), leaf.Marshal()) || certificate.KeyId != "roger:"+id || ssh.FingerprintSHA256(certificate.SignatureKey) != c.CAFingerprint || certificate.ValidBefore <= s.now() {
-			s.audit(r.Context(), "request.result.invalid", "rejected", slog.String("requestId", id))
+		if err != nil || decodeErr != nil || keyErr != nil || certificate.CertType != ssh.UserCert || !bytes.Equal(certificate.Key.Marshal(), leaf.Marshal()) || certificate.KeyId != "roger:"+id || ssh.FingerprintSHA256(certificate.SignatureKey) != c.CAFingerprint || certificate.ValidBefore <= s.now() {
 			problem(w, 400, "bad_request", "")
 			return
 		}
@@ -116,10 +118,10 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			return errConflict
 		}
 		if expires <= s.now() {
-			if _, err := tx.ExecContext(r.Context(), "UPDATE requests SET state='expired',decided=? WHERE id=? AND state='pending'", s.now(), id); err != nil {
-				return err
-			}
 			return errExpired
+		}
+		if certificate != nil && certificate.ValidBefore <= s.now() {
+			return errInvalid
 		}
 		state = "denied"
 		if certificate != nil {
@@ -146,27 +148,38 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 	})
 	// An expiry discovered inside a transaction must be committed, not rolled back with an error.
 	if errors.Is(err, errExpired) {
-		_ = s.store.expire(r.Context(), s.now())
+		if expiryErr := s.expire(r.Context(), s.now()); expiryErr != nil {
+			problem(w, 500, "internal", "")
+			return
+		}
 	}
 	current, readErr := s.store.getRequest(r.Context(), id)
+	if readErr != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
 	if err != nil {
 		if errors.Is(err, errConflict) || errors.Is(err, errExpired) {
-			s.audit(r.Context(), "request.result.conflict", "conflict", slog.String("requestId", id))
 			problem(w, 409, "conflict", current.State)
+		} else if errors.Is(err, errInvalid) {
+			problem(w, 400, "bad_request", "")
 		} else {
 			problem(w, 500, "internal", "")
 		}
 		return
 	}
-	if readErr != nil {
-		problem(w, 500, "internal", "")
-		return
-	}
 	if changed {
+		s.notify(id)
+		if resultFault(w, r, "before-event") {
+			return
+		}
 		if certificate != nil {
-			s.audit(r.Context(), "ssh.certificate.stored", "stored", slog.String("requestId", id), slog.String("caFingerprint", c.CAFingerprint), slog.String("serial", uintText(certificate.Serial)), slog.String("leafFingerprint", ssh.FingerprintSHA256(certificate.Key)))
+			s.audit(r.Context(), "ssh.certificate.stored", "stored", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, CAFingerprint: c.CAFingerprint, Serial: uintText(certificate.Serial), LeafFingerprint: ssh.FingerprintSHA256(certificate.Key)})
 		} else {
-			s.audit(r.Context(), "request.denied", "denied", slog.String("requestId", id), slog.String("denialCode", *decision.DenialCode))
+			s.audit(r.Context(), "request.denied", "denied", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, DenialCode: *decision.DenialCode})
+		}
+		if resultFault(w, r, "after-event") {
+			return
 		}
 	}
 	writeJSON(w, 200, stateResponse(current))

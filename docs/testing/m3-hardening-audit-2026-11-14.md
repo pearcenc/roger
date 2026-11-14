@@ -1,5 +1,10 @@
 # M3 hardening audit — 2026-11-14
 
+**Historical baseline audit.** The remaining items below were subsequently
+closed by the [M3 software exit](m3-evidence-2026-11-14.md), which records the
+implementation, validation and case-to-assertion map. The baseline findings and
+earlier checkpoints below are preserved as recorded.
+
 Baseline: `95b9a5d`. `scripts/ci-go.sh` passed during the physical-device
 walkthrough. This is an initial gap inventory, not a complete case-by-case
 coverage declaration or M3 exit evidence. Secret-release portions of shared

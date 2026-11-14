@@ -12,6 +12,26 @@ import (
 )
 
 var ErrInvalid = errors.New("invalid input")
+var ErrUnknownField = errors.New("unknown field")
+var ErrUnsupportedVersion = errors.New("unsupported version")
+
+// DecodeV1 preserves strict schema errors and distinguishes a future protocol
+// version from malformed or missing version data without reflecting input.
+func DecodeV1(data []byte, dst any) error {
+	if err := Decode(data, dst); err != nil {
+		return err
+	}
+	var header struct {
+		V *int `json:"v"`
+	}
+	if json.Unmarshal(data, &header) != nil || header.V == nil {
+		return ErrInvalid
+	}
+	if *header.V != 1 {
+		return ErrUnsupportedVersion
+	}
+	return nil
+}
 
 // Decode rejects duplicate members (even escaped aliases), unknown fields and trailing data.
 func Decode(data []byte, dst any) error {
@@ -102,7 +122,7 @@ func exactFields(data []byte, kind reflect.Type) error {
 		for name, value := range members {
 			field, ok := fields[name]
 			if !ok {
-				return ErrInvalid
+				return ErrUnknownField
 			}
 			if err := exactFields(value, field); err != nil {
 				return err

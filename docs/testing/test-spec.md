@@ -2,7 +2,13 @@
 
 This document defines how Roger is tested: the levels, the harnesses, the fixtures, and a catalog of test cases. Every requirement in the [specification](../spec/00-overview.md) is covered by at least one case here or in the [device E2E scenario](e2e-device.md). The "Covers" column gives the traceability.
 
-No test in this catalog has been run. Two spikes tried some of these ideas with throwaway code ([overview, Spike findings](../spec/00-overview.md#spike-findings)); that is evidence for the design, not a pass of any case here. The design is unproven until these pass, and the decisive tests are real `sshd` authentication and a real 1Password read on a real phone, not output that looks right.
+This catalog specifies target assertions across milestones; it is not itself a
+passing-evidence claim. M1/M2 evidence is linked from the overview, and the
+[M3 software exit and case map](m3-evidence-2026-11-14.md) record the implemented
+SSH, broker and APNs portions. M5 secret cases and M6 lifecycle drills retain
+their own gates. Spike findings remain design evidence only. The decisive
+checks include real `sshd` authentication and, for M5, a real 1Password read on
+a real phone.
 
 ## 1. Levels
 

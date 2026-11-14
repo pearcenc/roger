@@ -183,9 +183,39 @@ const requestQuery = `SELECT r.id,r.requester_id,r.host_id,r.phone_id,r.body,r.s
 func (s *Store) getRequest(ctx context.Context, id string) (storedRequest, error) {
 	return scanRequest(s.read.QueryRowContext(ctx, requestQuery, id))
 }
-func (s *Store) expire(ctx context.Context, now uint64) error {
-	_, err := s.write.ExecContext(ctx, "UPDATE requests SET state='expired',decided=? WHERE state='pending' AND expires<=?", now, now)
-	return err
+func (s *Store) expireRequests(ctx context.Context, now uint64) ([]auditFields, error) {
+	var expired []auditFields
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "UPDATE requests SET state='expired',decided=? WHERE id IN (SELECT id FROM requests WHERE state='pending' AND expires<=? LIMIT 100) AND state='pending' RETURNING id,requester_id,host_id,phone_id", now, now)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var f auditFields
+			if err := rows.Scan(&f.RequestID, &f.RequesterID, &f.HostID, &f.ApproverFingerprint); err != nil {
+				return err
+			}
+			expired = append(expired, f)
+		}
+		return rows.Err()
+	})
+	return expired, err
+}
+func (s *Server) expire(ctx context.Context, now uint64) error {
+	for {
+		expired, err := s.store.expireRequests(ctx, now)
+		if err != nil {
+			return err
+		}
+		for _, f := range expired {
+			s.notify(f.RequestID)
+			s.audit(ctx, "request.expired", "expired", f)
+		}
+		if len(expired) < 100 {
+			return nil
+		}
+	}
 }
 func (s *Store) phone(ctx context.Context, id string) ([]byte, string, []byte, error) {
 	var transport, ca []byte
@@ -227,6 +257,7 @@ func (s *Store) saveCA(directory, fingerprint, text string) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
+	fileFault("ca-before-link")
 	if err = os.Link(f.Name(), target); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			existing, readErr := os.ReadFile(target)
@@ -236,6 +267,7 @@ func (s *Store) saveCA(directory, fingerprint, text string) error {
 		}
 		return fmt.Errorf("save CA public key: %w", err)
 	}
+	fileFault("ca-after-link")
 	d, err := os.Open(path)
 	if err != nil {
 		return err

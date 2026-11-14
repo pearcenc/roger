@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -101,13 +102,16 @@ func LoadConfig(path string) (Config, error) {
 	var c Config
 	b, err := boundedFile(path, true)
 	if err != nil {
-		return c, err
+		return c, fmt.Errorf("configuration: %w", err)
 	}
 	if err = api.Decode(b, &c); err != nil {
-		return c, err
+		return c, errors.New("configuration has invalid, duplicate or unknown fields")
 	}
-	if !idPattern.MatchString(c.BrokerID) || !validOrigin(c.AdvertisedOrigin) {
-		return c, errors.New("invalid brokerId or advertisedOrigin")
+	if !idPattern.MatchString(c.BrokerID) {
+		return c, errors.New("invalid brokerId")
+	}
+	if !validOrigin(c.AdvertisedOrigin) {
+		return c, errors.New("invalid advertisedOrigin")
 	}
 	host, _, err := net.SplitHostPort(c.Listen)
 	if err != nil {

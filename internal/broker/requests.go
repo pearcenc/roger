@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/joshpearce/roger/internal/intents"
-	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"time"
@@ -48,7 +48,7 @@ func (s *Server) hosts(w http.ResponseWriter, r *http.Request) {
 		response.Hosts = append(response.Hosts, h)
 	}
 	sort.Slice(response.Hosts, func(i, j int) bool { return response.Hosts[i].ID < response.Hosts[j].ID })
-	s.audit(r.Context(), "catalog.hosts.listed", "listed", slog.String("requesterId", c.RequesterID))
+	s.audit(r.Context(), "catalog.hosts.listed", "listed", auditFields{RequesterID: c.RequesterID})
 	writeJSON(w, 200, response)
 }
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -59,8 +59,8 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	}
 	body := requestBody(r)
 	var request api.CertificateRequest
-	if api.Decode(body, &request) != nil || request.V != 1 {
-		problem(w, 400, "bad_request", "")
+	if err := api.DecodeV1(body, &request); err != nil {
+		decodeProblem(w, err)
 		return
 	}
 	intent, err := intents.Certificate(request, s.config.AdvertisedOrigin)
@@ -69,7 +69,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "bad_request", "")
 		return
 	}
-	if err = s.store.expire(r.Context(), s.now()); err != nil {
+	if err = s.expire(r.Context(), s.now()); err != nil {
 		problem(w, 500, "internal", "")
 		return
 	}
@@ -162,7 +162,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	status := 200
 	if created {
 		status = 201
-		s.audit(r.Context(), "request.created", "created", slog.String("requestId", request.RequestID), slog.String("requesterId", request.RequesterID), slog.String("hostId", request.HostID))
+		s.audit(r.Context(), "request.created", "created", auditFields{RequestID: request.RequestID, RequesterID: request.RequesterID, HostID: request.HostID})
 		s.schedulePush(request.RequestID)
 	}
 	writeJSON(w, status, stateResponse(stored))
@@ -198,12 +198,17 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wait := 0
-	if len(r.URL.Query()) > 1 || (len(r.URL.Query()) == 1 && !r.URL.Query().Has("wait")) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
 		problem(w, 400, "bad_request", "")
 		return
 	}
-	if r.URL.Query().Has("wait") {
-		values := r.URL.Query()["wait"]
+	if len(query) > 1 || (len(query) == 1 && !query.Has("wait")) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	if query.Has("wait") {
+		values := query["wait"]
 		if len(values) != 1 {
 			problem(w, 400, "bad_request", "")
 			return
@@ -215,22 +220,28 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 		}
 		wait = parsed
 	}
+	wake, unsubscribe := s.subscribe(id)
+	defer func() { unsubscribe() }()
 	deadline := time.NewTimer(time.Duration(wait) * time.Second)
 	defer deadline.Stop()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if err := s.store.expire(r.Context(), s.now()); err != nil {
+		if err := s.expire(r.Context(), s.now()); err != nil {
 			problem(w, 500, "internal", "")
 			return
 		}
 		stored, err := s.store.getRequest(r.Context(), id)
-		if errors.Is(err, sql.ErrNoRows) || stored.RequesterID != c.RequesterID {
+		if errors.Is(err, sql.ErrNoRows) {
 			problem(w, 404, "not_found", "")
 			return
 		}
 		if err != nil {
 			problem(w, 500, "internal", "")
+			return
+		}
+		if stored.RequesterID != c.RequesterID {
+			problem(w, 404, "not_found", "")
 			return
 		}
 		if stored.State != "pending" || wait == 0 {
@@ -242,6 +253,10 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-deadline.C:
 			wait = 0
+		case <-wake:
+			// Subscribe again before the next database read.
+			unsubscribe()
+			wake, unsubscribe = s.subscribe(id)
 		case <-ticker.C:
 		}
 	}
@@ -252,7 +267,7 @@ func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "forbidden", "")
 		return
 	}
-	if err := s.store.expire(r.Context(), s.now()); err != nil {
+	if err := s.expire(r.Context(), s.now()); err != nil {
 		problem(w, 500, "internal", "")
 		return
 	}
@@ -304,17 +319,21 @@ func (s *Server) approval(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "bad_request", "")
 		return
 	}
-	if s.store.expire(r.Context(), s.now()) != nil {
+	if s.expire(r.Context(), s.now()) != nil {
 		problem(w, 500, "internal", "")
 		return
 	}
 	stored, err := s.store.getRequest(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) || stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
+	if errors.Is(err, sql.ErrNoRows) {
 		problem(w, 404, "not_found", "")
 		return
 	}
 	if err != nil {
 		problem(w, 500, "internal", "")
+		return
+	}
+	if stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
+		problem(w, 404, "not_found", "")
 		return
 	}
 	writeJSON(w, 200, api.Approval{V: 1, ServerTime: s.now(), State: stored.State, Request: stored.Body})

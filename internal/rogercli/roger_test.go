@@ -58,6 +58,20 @@ func TestRequestPreparation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	second, _, secondDir, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, requestOptions{account: "agent", timeout: 300 * time.Second, sources: []string{"192.0.2.9/32"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(secondDir) })
+	if secondDir == directory || second.PublicKey == r.PublicKey || second.RequestID == r.RequestID {
+		t.Fatal("leaf or request identity reused")
+	}
+	for _, dir := range []string{root, directory, secondDir} {
+		info, err := os.Stat(dir)
+		if err != nil || info.Mode().Perm() != 0700 {
+			t.Fatal("unsafe key directory", err)
+		}
+	}
 	var decoded request
 	if err = decode(body, &decoded); err != nil {
 		t.Fatal(err)

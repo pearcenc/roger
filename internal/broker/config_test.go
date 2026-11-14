@@ -148,3 +148,88 @@ func TestConfigValidateAdministration(t *testing.T) {
 		t.Fatal("failed validation touched state", err)
 	}
 }
+
+func TestConfigValidationMatrix(t *testing.T) {
+	b := setupBroker(t)
+	for name, edit := range map[string]func(*Config){
+		"brokerId":         func(c *Config) { c.BrokerID = "Bad" },
+		"advertisedOrigin": func(c *Config) { c.AdvertisedOrigin = "http://broker.test" },
+		"listen":           func(c *Config) { c.Listen = "0.0.0.0:8443" },
+		"stateDir":         func(c *Config) { c.StateDir = "relative" },
+		"limits":           func(c *Config) { c.Limits.PendingTotal = 0 },
+		"log.level":        func(c *Config) { c.Log.Level = "trace" },
+		"hosts":            func(c *Config) { c.Hosts = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := b.config
+			edit(&c)
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, encoded(t, c), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatal(err)
+			}
+		})
+	}
+	for name, edit := range map[string]func(*api.Host){
+		"kind": func(h *api.Host) { h.Kind = "vault" }, "address": func(h *api.Host) { h.Address = "" },
+		"address option": func(h *api.Host) { h.Address = "-bad" }, "address control": func(h *api.Host) { h.Address = "host\nname" },
+		"id": func(h *api.Host) { h.ID = "Bad" }, "port": func(h *api.Host) { h.Port = 65536 },
+		"accounts": func(h *api.Host) { h.Accounts = &[]string{"bad account"} }, "duplicate accounts": func(h *api.Host) { h.Accounts = &[]string{"agent", "agent"} },
+	} {
+		t.Run("host/"+name, func(t *testing.T) {
+			c := b.config
+			c.Hosts = append([]api.Host(nil), c.Hosts...)
+			edit(&c.Hosts[0])
+			if _, err := registryFromConfig(c); err == nil {
+				t.Fatal("invalid host accepted")
+			}
+		})
+	}
+	for _, mode := range []os.FileMode{0640, 0604, 0660, 0606} {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(path, encoded(t, b.config), mode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadConfig(path); err == nil {
+			t.Fatal("public config accepted", mode)
+		}
+	}
+	for _, member := range []string{`"audit":{}`, `"onePasswordToken":"CANARY"`, `"configDir":"/tmp"`} {
+		body := strings.Replace(string(encoded(t, b.config)), `"hosts":`, member+`,"hosts":`, 1)
+		path := filepath.Join(t.TempDir(), "config.json")
+		os.WriteFile(path, []byte(body), 0600)
+		if _, err := LoadConfig(path); err == nil || strings.Contains(err.Error(), "CANARY") {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBrokerConfigFixtures(t *testing.T) {
+	for _, category := range []string{"valid", "invalid"} {
+		paths, err := filepath.Glob(filepath.Join("..", "..", "fixtures", "broker", category, "*.json"))
+		if err != nil || len(paths) == 0 {
+			t.Fatal("missing broker catalog", err)
+		}
+		for _, source := range paths {
+			t.Run(category+"/"+filepath.Base(source), func(t *testing.T) {
+				body, err := os.ReadFile(source)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(t.TempDir(), "broker.json")
+				if err := os.WriteFile(path, body, 0600); err != nil {
+					t.Fatal(err)
+				}
+				config, err := LoadConfig(path)
+				if (err == nil) != (category == "valid") {
+					t.Fatal(err)
+				}
+				if err == nil && config.configDigest != digest(body) {
+					t.Fatal("digest changed exact bytes")
+				}
+			})
+		}
+	}
+}

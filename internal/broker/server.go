@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -33,6 +34,9 @@ type Server struct {
 	auditGate   logGate
 	processID   string
 	sequence    uint64
+	rejections  rejectionLimiter
+	waitMu      sync.Mutex
+	waiters     map[string]*requestWaiters
 	now         func() uint64
 }
 
@@ -84,7 +88,7 @@ func newServer(config Config, registry Registry, store *Store, output, diagnosti
 	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { problem(w, 404, "not_found", "") })
 	return s, nil
 }
-func (s *Server) audit(ctx context.Context, event, outcome string, attrs ...slog.Attr) {
+func (s *Server) audit(ctx context.Context, event, outcome string, details ...auditFields) {
 	if !s.auditGate.acquire() {
 		s.output.report("dropped")
 		return
@@ -92,7 +96,7 @@ func (s *Server) audit(ctx context.Context, event, outcome string, attrs ...slog
 	defer s.auditGate.release()
 	s.sequence++
 	fields := []slog.Attr{slog.Int("schemaVersion", 1), slog.String("processId", s.processID), slog.String("sequence", uintText(s.sequence)), slog.String("timestamp", time.Now().UTC().Format(time.RFC3339Nano)), slog.String("brokerId", s.config.BrokerID), slog.String("event", event), slog.String("outcome", outcome)}
-	s.auditLogger.LogAttrs(ctx, slog.LevelInfo, "audit", append(fields, attrs...)...)
+	s.auditLogger.LogAttrs(ctx, slog.LevelInfo, "audit", append(fields, auditAttrs(details...)...)...)
 }
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -103,14 +107,34 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 func problem(w http.ResponseWriter, status int, code, state string) {
 	writeJSON(w, status, api.Error{Error: api.ErrorDetail{Code: code, Message: code, State: state}})
 }
+func decodeProblem(w http.ResponseWriter, err error) {
+	code := "bad_request"
+	if errors.Is(err, api.ErrUnknownField) {
+		code = "unknown_field"
+	}
+	if errors.Is(err, api.ErrUnsupportedVersion) {
+		code = "unsupported_version"
+	}
+	problem(w, 400, code, "")
+}
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	observed := &auditResponse{ResponseWriter: w}
+	w = observed
+	defer func() { s.auditRejection(r, observed) }()
+	if r.URL.User != nil || r.URL.ForceQuery || (r.URL.RawQuery != "" && !(r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/requests/"))) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
 	if r.URL.Path != path.Clean(r.URL.Path) || r.URL.EscapedPath() != r.URL.Path {
 		problem(w, 400, "bad_request", "")
 		return
 	}
 	defer func() {
-		if recover() != nil {
+		if caught := recover(); caught != nil {
+			if caught == http.ErrAbortHandler {
+				panic(caught)
+			}
 			s.logger.Error("request panic")
 			problem(w, 500, "internal", "")
 		}
@@ -121,7 +145,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
 	if err != nil {
-		problem(w, 413, "bad_request", "")
+		var oversized *http.MaxBytesError
+		if errors.As(err, &oversized) {
+			problem(w, 413, "payload_too_large", "")
+		} else {
+			problem(w, 400, "bad_request", "")
+		}
 		return
 	}
 	if r.URL.Path == "/v1/phones" && r.Method == http.MethodPost {
@@ -137,13 +166,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 401, "unauthenticated", "")
 		return
 	}
+	r = r.WithContext(context.WithValue(r.Context(), callerKey{}, identity))
 	if identity.Enrollment != nil && identity.Enrollment.State != "approved" && !(r.Method == http.MethodGet && r.URL.Path == "/v1/requesters/me") {
 		problem(w, 403, "enrollment_required", "")
 		return
 	}
-	ctx := context.WithValue(r.Context(), callerKey{}, identity)
+	ctx := r.Context()
 	ctx = context.WithValue(ctx, bodyKey{}, body)
-	s.routes.ServeHTTP(w, r.WithContext(ctx))
+	r = r.WithContext(ctx)
+	s.routes.ServeHTTP(w, r)
 }
 
 type bodyKey struct{}
@@ -165,11 +196,15 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) register(w http.ResponseWriter, r *http.Request) { problem(w, 400, "bad_request", "") }
 func (s *Server) Serve(ctx context.Context) error {
-	defer s.closeOutput()
 	listener, err := net.Listen("tcp", s.config.Listen)
 	if err != nil {
 		return err
 	}
+	return s.serve(ctx, listener)
+}
+
+func (s *Server) serve(ctx context.Context, listener net.Listener) error {
+	defer s.closeOutput()
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	if s.pushSender != nil {
@@ -182,8 +217,8 @@ func (s *Server) Serve(ctx context.Context) error {
 			provider.Close()
 		}
 	}()
-	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192}
-	s.audit(ctx, "config.loaded", "loaded", slog.String("configDigest", s.registry.ManifestDigest))
+	server := &http.Server{BaseContext: func(net.Listener) context.Context { return workerCtx }, Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192}
+	s.audit(ctx, "config.loaded", "loaded", auditFields{ConfigDigest: s.registry.ManifestDigest})
 	serveError := make(chan error, 1)
 	go func() { serveError <- server.Serve(listener) }()
 	ticker := time.NewTicker(time.Second)
@@ -196,10 +231,11 @@ func (s *Server) Serve(ctx context.Context) error {
 			}
 			return err
 		case <-ticker.C:
-			if err := s.store.expire(ctx, s.now()); err != nil {
+			if err := s.expire(ctx, s.now()); err != nil {
 				s.logger.Error("expiry maintenance failed")
 			}
 		case <-ctx.Done():
+			stopWorker() // Cancel long polls before waiting for HTTP handlers.
 			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			err := server.Shutdown(shutdown)
 			cancel()

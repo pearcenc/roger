@@ -41,10 +41,6 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, body []byte,
 	if err != nil || len(r.Header.Values("Authorization")) != 1 {
 		return caller{}, errInvalid
 	}
-	now := s.now()
-	if (ts > now && ts-now > 90) || (now > ts && now-ts > 90) {
-		return caller{}, errInvalid
-	}
 	var blob []byte
 	identity := caller{}
 	if registrationKey != nil {
@@ -73,6 +69,10 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, body []byte,
 		blob = transport
 		identity.PhoneID = fingerprint
 		identity.CAFingerprint = ca
+	}
+	now := s.now()
+	if (ts > now && ts-now > 90) || (now > ts && now-ts > 90) {
+		return caller{}, errInvalid
 	}
 	message, err := wire.HTTPAuthMessage(wire.HTTPAuthFields{Audience: s.config.AdvertisedOrigin, Key: fingerprint, Method: r.Method, Target: r.URL.RequestURI(), TS: ts, Body: body})
 	if err != nil || !wire.VerifyApplicationSignature(blob, message, signature) {

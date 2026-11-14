@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/joshpearce/roger/internal/intents"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -106,7 +107,7 @@ func setupBroker(t *testing.T) *testBroker {
 	}
 	return b
 }
-func (b *testBroker) call(t *testing.T, key testKey, method, target string, body []byte) *httptest.ResponseRecorder {
+func (b *testBroker) signed(t *testing.T, key testKey, method, target string, body []byte) *http.Request {
 	t.Helper()
 	request := httptest.NewRequest(method, b.config.AdvertisedOrigin+target, bytes.NewReader(body))
 	timestamp := b.clock.Load()
@@ -116,8 +117,12 @@ func (b *testBroker) call(t *testing.T, key testKey, method, target string, body
 		t.Fatal(err)
 	}
 	request.Header.Set("Authorization", fmt.Sprintf("Roger1 key=\"%s\", ts=\"%d\", sig=\"%s\"", fp, timestamp, base64.StdEncoding.EncodeToString(key.raw(t, message))))
+	return request
+}
+func (b *testBroker) call(t *testing.T, key testKey, method, target string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
 	response := httptest.NewRecorder()
-	b.server.ServeHTTP(response, request)
+	b.server.ServeHTTP(response, b.signed(t, key, method, target, body))
 	return response
 }
 func encoded(t *testing.T, value any) []byte {

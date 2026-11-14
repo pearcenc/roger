@@ -201,7 +201,11 @@ func TestNoSourceMakesNoNetworkRequest(t *testing.T) {
 	}
 }
 func TestCertificateRejectionRemovesOnlineLeaf(t *testing.T) {
-	t.Parallel()
+	for _, scenario := range []string{"wrong-leaf", "wrong-id", "host-type", "expired", "future", "unparseable"} {
+		t.Run(scenario, func(t *testing.T) { t.Parallel(); testCertificateRejectionRemovesOnlineLeaf(t, scenario) })
+	}
+}
+func testCertificateRejectionRemovesOnlineLeaf(t *testing.T, scenario string) {
 	path, c := testConfig(t)
 	var out bytes.Buffer
 	if err := identity(c, &out); err != nil {
@@ -241,11 +245,34 @@ func TestCertificateRejectionRemovesOnlineLeaf(t *testing.T) {
 				return
 			}
 			cert := &ssh.Certificate{Key: wrong.PublicKey(), CertType: ssh.UserCert, KeyId: "roger:" + saved.RequestID, ValidAfter: 1, ValidBefore: uint64(time.Now().Unix()) + 300}
+			if scenario != "wrong-leaf" {
+				leaf, _, _, _, err := ssh.ParseAuthorizedKey([]byte(saved.PublicKey))
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				cert.Key = leaf
+			}
+			switch scenario {
+			case "wrong-id":
+				cert.KeyId = "roger:" + strings.Repeat("f", 32)
+			case "host-type":
+				cert.CertType = ssh.HostCert
+			case "expired":
+				cert.ValidBefore = uint64(time.Now().Unix()) - 1
+			case "future":
+				cert.ValidAfter = uint64(time.Now().Unix()) + 3600
+				cert.ValidBefore = cert.ValidAfter + 300
+			}
 			if err = cert.SignCert(rand.Reader, ca); err != nil {
 				t.Error(err)
 				return
 			}
-			b, err = json.Marshal(api.State{V: 1, RequestID: saved.RequestID, State: "issued", CreatedAt: saved.CreatedAt, ExpiresAt: saved.ExpiresAt, Certificate: string(ssh.MarshalAuthorizedKey(cert))})
+			text := string(ssh.MarshalAuthorizedKey(cert))
+			if scenario == "unparseable" {
+				text = "not a certificate"
+			}
+			b, err = json.Marshal(api.State{V: 1, RequestID: saved.RequestID, State: "issued", CreatedAt: saved.CreatedAt, ExpiresAt: saved.ExpiresAt, Certificate: text})
 			if err != nil {
 				t.Error(err)
 				return
@@ -269,5 +296,68 @@ func TestCertificateRejectionRemovesOnlineLeaf(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(root, saved.RequestID)); !os.IsNotExist(err) {
 		t.Fatal("rejected certificate retained leaf")
+	}
+}
+
+func TestOnlineExpiryAndNetworkExitCodes(t *testing.T) {
+	for _, scenario := range []string{"expired", "network", "bad-usage"} {
+		t.Run(scenario, func(t *testing.T) {
+			path, c := testConfig(t)
+			var out, stderr bytes.Buffer
+			if err := identity(c, &out); err != nil {
+				t.Fatal(err)
+			}
+			out.Reset()
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if scenario == "network" {
+					w.WriteHeader(403)
+					io.WriteString(w, `{"error":{"code":"forbidden","message":"forbidden"}}`)
+					return
+				}
+				if r.URL.Path == "/v1/hosts" {
+					io.WriteString(w, `{"v":1,"manifestDigest":"test","hosts":[{"id":"test-host","name":"Test","kind":"ssh","address":"127.0.0.1","port":22}]}`)
+					return
+				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				var request api.CertificateRequest
+				if err := api.Decode(body, &request); err != nil {
+					t.Error(err)
+					return
+				}
+				json.NewEncoder(w).Encode(api.State{V: 1, RequestID: request.RequestID, State: "expired", CreatedAt: request.CreatedAt, ExpiresAt: request.ExpiresAt})
+			}))
+			defer server.Close()
+			c.BrokerURL = server.URL
+			client, err := newBrokerClient(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.client = server.Client()
+			root := runtimeDir(path)
+			if err := sweep(root, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"ssh", "test-host", "--account", "agent"}
+			want := 3
+			if scenario == "network" {
+				want = 5
+			}
+			if scenario == "bad-usage" {
+				args = append(args, "--timeout", "1s")
+				want = 1
+			}
+			code := onlineWithClient(t.Context(), c, root, args, &out, &stderr, client)
+			if code != want || out.Len() != 0 {
+				t.Fatal(code, out.String(), stderr.String())
+			}
+			files, err := os.ReadDir(root)
+			if err != nil || len(files) != 0 {
+				t.Fatal("leaf retained", err, files)
+			}
+		})
 	}
 }

@@ -4,7 +4,7 @@ Roger is an open-source, self-hosted system for approving short-lived SSH access
 
 Optional secret release lets agents request a whole item from one 1Password vault, or the list of its item names, with phone approval. The phone holds the 1Password service-account token under a Secure Enclave key. After an approval it reads the item itself, with 1Password's own SDK core, and returns it sealed to the agent that asked. The broker relays the sealed result and cannot open it; no host holds a 1Password credential.
 
-**Status: M1 and revised M2 complete; M3 in progress.** The physical-phone
+**Status: M1, revised M2 and M3 complete.** The physical-phone
 online SSH flow passed on November 14, 2026, using app build 9; see the
 [M2 device evidence](docs/testing/m2-device-evidence-2026-11-14.md). M3 adds local
 phone administration, consolidated broker configuration, automatic first-phone
@@ -13,7 +13,8 @@ setup in the app. The operator accepted the
 [M3 device walkthrough](docs/testing/m3-device-evidence-2026-11-14.md), including
 real push, permission denial, Focus, stale-token/offline recovery, fresh pairing
 and default routing after restart. Remaining M3 device checks are nice-to-have,
-nonblocking follow-ups. M3 software hardening remains required.
+nonblocking follow-ups. The [M3 software exit report](docs/testing/m3-evidence-2026-11-14.md)
+records the completed hardening, fault coverage and case map.
 The 1Password production path and metadata discovery remain M5 work.
 
 ## Handoff for the next agent
@@ -71,27 +72,28 @@ Implemented in this M3 checkpoint:
   recreating a missing audit event. See the
   [logging checkpoint](docs/testing/m3-hardening-audit-2026-11-14.md#follow-up-bounded-log-output).
 
-Agreed work still to implement, in order:
+The remaining M3 hardening is complete: typed audit fields and required event
+families, bounded rejection reporting, postcommit expiry events, strict protocol
+error/query handling, certificate responsibility boundaries, keyed long-poll
+wakeups and cancellation, real requester signal cleanup, deterministic process
+crash/drop-response coverage, atomic CA-file crash recovery and release-binary
+fault exclusion. The full Go gate, both-language fixture regeneration and real
+software-phone/HTTPS/SSH interoperability passed. See the
+[M3 exit report and case map](docs/testing/m3-evidence-2026-11-14.md).
 
-1. **Remaining M3 hardening and fault coverage.** Start with the
-   [initial hardening audit](docs/testing/m3-hardening-audit-2026-11-14.md), then
-   complete the outstanding M3 GOT/INT/FLT coverage and implementation gaps.
-   Bounded log output (AUD-008 / SSH portion of FLT-003) is complete; required
-   event families, rejection flood bounds and tagged process-crash coverage
-   remain next.
-   The physical walkthrough is accepted; optional device follow-ups do not block
-   progress. Passing the current CI suite alone does not close software gaps.
-2. **1Password and optional discovery (M5).** The production SDK host is still
-   a stub in `Sources/OnePasswordCore`; the physical read spike under `scratch/`
-   is reference evidence, not the production implementation. Implement token
-   enrollment, reads, sealed releases and CLI support. An explicit per-vault app
-   action should publish/refresh a complete metadata snapshot after Face ID.
-   Optional broker `discovery.enabled` defaults off; when enabled the broker
-   retains catalogs and serves them to requesters authorized for that vault
-   without per-query approval. Secret values still require individual approval.
-   Current code does not accept `discovery` yet. The metadata field selection
-   beyond IDs, names and categories is still an open operator preference; see
-   [SEC-025 through SEC-028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
+Next implementation work:
+
+**1Password and optional discovery (M5).** The production SDK host is still
+a stub in `Sources/OnePasswordCore`; the physical read spike under `scratch/`
+is reference evidence, not the production implementation. Implement token
+enrollment, reads, sealed releases and CLI support. An explicit per-vault app
+action should publish/refresh a complete metadata snapshot after Face ID.
+Optional broker `discovery.enabled` defaults off; when enabled the broker
+retains catalogs and serves them to requesters authorized for that vault
+without per-query approval. Secret values still require individual approval.
+Current code does not accept `discovery` yet. The metadata field selection
+beyond IDs, names and categories is still an open operator preference; see
+[SEC-025 through SEC-028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
 
 Optional M3 device follow-ups: E2E-301's ten-request delivery/latency run,
 E2E-307 screenshots, remaining E2E-201 pairing variants and other uncompleted
@@ -224,8 +226,8 @@ not yet accept that setting. Secret values still require individual approval.
 
 ## Phone administration
 
-M3 work has started with local phone listing and revocation. Run these as the
-broker service account, using its private configuration:
+Local phone listing and revocation are available. Run these as the broker
+service account, using its private configuration:
 
 ```sh
 roger-broker config validate --config /etc/roger/broker.json
@@ -238,7 +240,8 @@ expires that phone's pending certificate requests and prevents new work from
 being routed to it, without restarting the service. Repeating the command is
 safe. Already issued certificates remain valid until expiry; use host-side
 revocation to invalidate them. Human-readable output goes to stderr; the
-`phone.revoked` audit event goes to stdout after the transaction commits.
+`request.expired` events and the `phone.revoked` event go to stdout after the
+transaction commits.
 A fresh broker accepts its first phone using the existing typed HTTPS URL setup;
 no `pair` command is needed. Hosts without `caFingerprint` use that phone as the
 durable default immediately, including after restart. Run `phone list` to inspect
@@ -248,9 +251,10 @@ require `roger-broker pair`; they never inherit default routing. If the default
 is revoked, set explicit host fingerprints for the intended replacement and
 restart. Upgraded v1/v2 databases stay closed and keep their explicit routes;
 no legacy default is inferred. APNs permission/token setup and config validation
-are implemented; actual APNs delivery and remaining hardening/device gates are
-still M3 work. See the
-[updated milestones](docs/spec/00-overview.md#milestones).
+are implemented. Real APNs behavior is recorded in the accepted
+[device walkthrough](docs/testing/m3-device-evidence-2026-11-14.md); software
+hardening is recorded in the [M3 exit report](docs/testing/m3-evidence-2026-11-14.md).
+Remaining stage-2/3 device checks are optional follow-ups.
 
 ## Development
 

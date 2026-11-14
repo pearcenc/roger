@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
-	"log/slog"
 	"net/http"
 	"unicode/utf8"
 
@@ -17,7 +16,11 @@ var errForbidden = errors.New("forbidden")
 
 func (s *Server) registerBody(w http.ResponseWriter, r *http.Request, body []byte) {
 	var registration api.Registration
-	if api.Decode(body, &registration) != nil || registration.V != 1 || !utf8.ValidString(registration.DeviceLabel) || len(registration.DeviceLabel) > 256 {
+	if err := api.DecodeV1(body, &registration); err != nil {
+		decodeProblem(w, err)
+		return
+	}
+	if !utf8.ValidString(registration.DeviceLabel) || len(registration.DeviceLabel) > 256 {
 		problem(w, 400, "bad_request", "")
 		return
 	}
@@ -36,7 +39,11 @@ func (s *Server) registerBody(w http.ResponseWriter, r *http.Request, body []byt
 		problem(w, 401, "unauthenticated", "")
 		return
 	}
+	if observed, ok := w.(*auditResponse); ok {
+		observed.caller = caller
+	}
 	fingerprint := ssh.FingerprintSHA256(ca)
+	created := false
 	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
 		var existing, existingID []byte
 		err := tx.QueryRowContext(r.Context(), "SELECT registration,id FROM phones WHERE id=? OR ca_fingerprint=?", caller.PhoneID, fingerprint).Scan(&existing, &existingID)
@@ -64,6 +71,7 @@ func (s *Server) registerBody(w http.ResponseWriter, r *http.Request, body []byt
 		if _, err = tx.ExecContext(r.Context(), "INSERT INTO phones(id,transport_key,ca_fingerprint,ca_key,registration) VALUES (?,?,?,?,?)", caller.PhoneID, transport.Marshal(), fingerprint, ca.Marshal(), body); err != nil {
 			return err
 		}
+		created = true
 		if !closed {
 			if _, err = tx.ExecContext(r.Context(), "UPDATE meta SET bootstrap_closed=1,default_phone_id=?", caller.PhoneID); err != nil {
 				return err
@@ -82,11 +90,13 @@ func (s *Server) registerBody(w http.ResponseWriter, r *http.Request, body []byt
 		}
 		return
 	}
+	if created {
+		s.audit(r.Context(), "phone.registered", "registered", auditFields{ApproverFingerprint: caller.PhoneID, CAFingerprint: fingerprint})
+	}
 	if err = s.store.saveCA(s.config.StateDir, fingerprint, string(ssh.MarshalAuthorizedKey(ca))); err != nil {
 		problem(w, 500, "internal", "")
 		return
 	}
-	s.audit(r.Context(), "phone.registered", "registered", slog.String("approverFingerprint", caller.PhoneID), slog.String("caFingerprint", fingerprint))
 	writeJSON(w, 200, api.Phone{V: 1, PhoneID: caller.PhoneID, CAFingerprint: fingerprint})
 }
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {

@@ -3,7 +3,6 @@ package broker
 import (
 	"bytes"
 	"database/sql"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,12 +41,12 @@ func TestPhoneAdministration(t *testing.T) {
 	if code := run("phone", "revoke", id, "--config", configPath); code != 0 {
 		t.Fatal(code, &diagnostic)
 	}
-	var event struct{ Event, ApproverFingerprint, CAFingerprint string }
-	if err := json.Unmarshal(out.Bytes(), &event); err != nil {
-		t.Fatal(err, &out)
+	events := auditEvents(t, out.String(), "phone.revoked")
+	if len(events) != 1 || events[0]["approverFingerprint"] != id || events[0]["caFingerprint"] != ssh.FingerprintSHA256(b.ca.signer.PublicKey()) {
+		t.Fatal(events)
 	}
-	if event.Event != "phone.revoked" || event.ApproverFingerprint != id || event.CAFingerprint != ssh.FingerprintSHA256(b.ca.signer.PublicKey()) {
-		t.Fatal(event)
+	if expired := auditEvents(t, out.String(), "request.expired"); len(expired) != 1 || expired[0]["requestId"] != pending.RequestID {
+		t.Fatal(expired)
 	}
 	stored, err := b.store.getRequest(t.Context(), pending.RequestID)
 	if err != nil || stored.State != "expired" || !stored.Decided.Valid {

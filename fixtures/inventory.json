@@ -1,5 +1,26 @@
 {
   "generated": [
+    "broker/invalid/bootstrap-requesters.json",
+    "broker/invalid/credential.json",
+    "broker/invalid/duplicate-accounts.json",
+    "broker/invalid/duplicate-hosts.json",
+    "broker/invalid/invalid-account.json",
+    "broker/invalid/invalid-ca.json",
+    "broker/invalid/invalid-id.json",
+    "broker/invalid/invalid-port.json",
+    "broker/invalid/legacy-audit.json",
+    "broker/invalid/legacy-config-dir.json",
+    "broker/invalid/missing-address.json",
+    "broker/invalid/non-https.json",
+    "broker/invalid/null-hosts.json",
+    "broker/invalid/public-listen.json",
+    "broker/invalid/unknown-host-field.json",
+    "broker/invalid/unknown-kind.json",
+    "broker/invalid/vault-with-address.json",
+    "broker/valid/absent.json",
+    "broker/valid/empty.json",
+    "broker/valid/null.json",
+    "broker/valid/populated.json",
     "certs/malformed/altered-signature.pub",
     "certs/malformed/duplicate-options.pub",
     "certs/malformed/empty-principals.pub",
@@ -37,8 +58,7 @@
     "vectors/source-addresses.json"
   ],
   "pending": [
-    "M3: manifest and registry fixture catalog",
     "M5: HPKE vectors and full synthetic SDK item catalog"
   ],
-  "stage": "M1 complete"
+  "stage": "M3 broker catalog complete"
 }

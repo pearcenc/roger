@@ -271,9 +271,43 @@ def generated(producer='all'):
         'fields': [{'id': 'password', 'title': 'password', 'fieldType': 'Concealed',
                     'value': 'ROGER-CANARY-synthetic-password'}],
     })
-    emit('inventory.json', {'stage': 'M1 complete', 'generated': sorted(output),
-                           'pending': ['M3: manifest and registry fixture catalog',
-                                       'M5: HPKE vectors and full synthetic SDK item catalog']})
+    # M3's inventory and requester registry live in one private broker config
+    # and phone-approved SQLite enrollment respectively; no legacy sibling files.
+    broker = {'brokerId': 'fixture-broker', 'advertisedOrigin': 'https://broker.example',
+              'listen': '127.0.0.1:8443', 'stateDir': '/var/lib/roger',
+              'limits': {'pendingPerRequester': 5, 'pendingTotal': 100, 'createPerMinute': 6},
+              'apns': {'enabled': False}, 'log': {'level': 'info'},
+              'hosts': [{'id': 'test-host', 'name': 'Synthetic host', 'kind': 'ssh',
+                         'address': 'host.example', 'port': 22}]}
+    for name, accounts in [('absent', 'absent'), ('null', None), ('empty', []), ('populated', ['agent', 'deploy'])]:
+        value = copy.deepcopy(broker)
+        if accounts != 'absent':
+            value['hosts'][0]['accounts'] = accounts
+        emit('broker/valid/' + name + '.json', value)
+    invalid = {
+        'unknown-kind': ('kind', 'unknown'), 'vault-with-address': ('kind', 'vault'),
+        'missing-address': ('address', None), 'invalid-port': ('port', 0),
+        'invalid-id': ('id', 'Invalid'), 'invalid-account': ('accounts', ['bad account']),
+        'duplicate-accounts': ('accounts', ['agent', 'agent']),
+        'invalid-ca': ('caFingerprint', 'SHA256:invalid'),
+        'unknown-host-field': ('extra', True),
+    }
+    for name, (field, replacement) in invalid.items():
+        value = copy.deepcopy(broker)
+        value['hosts'][0][field] = replacement
+        emit('broker/invalid/' + name + '.json', value)
+    for name, field, replacement in [
+        ('legacy-config-dir', 'configDir', '/tmp'), ('bootstrap-requesters', 'requesters', []),
+        ('legacy-audit', 'audit', {}), ('credential', 'onePasswordToken', 'ROGER-CANARY-not-a-token'),
+        ('null-hosts', 'hosts', None), ('duplicate-hosts', 'hosts', broker['hosts'] * 2),
+        ('non-https', 'advertisedOrigin', 'http://broker.example'),
+        ('public-listen', 'listen', '0.0.0.0:8443'),
+    ]:
+        value = copy.deepcopy(broker)
+        value[field] = replacement
+        emit('broker/invalid/' + name + '.json', value)
+    emit('inventory.json', {'stage': 'M3 broker catalog complete', 'generated': sorted(output),
+                           'pending': ['M5: HPKE vectors and full synthetic SDK item catalog']})
     return output
 
 

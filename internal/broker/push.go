@@ -33,7 +33,11 @@ func (s *Server) pushToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var token pushRegistration
-	if api.Decode(requestBody(r), &token) != nil || token.V != 1 || !apns.ValidToken(token.Token, token.Environment, token.Topic) {
+	if err := api.DecodeV1(requestBody(r), &token); err != nil {
+		decodeProblem(w, err)
+		return
+	}
+	if !apns.ValidToken(token.Token, token.Environment, token.Topic) {
 		problem(w, 400, "bad_request", "")
 		return
 	}

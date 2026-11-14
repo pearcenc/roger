@@ -211,6 +211,12 @@ optional follow-ups, not as passed tests. The [software hardening gaps](../testi
 and M3 GOT/INT/FLT requirements remain required; this decision does not close M3
 or waive later milestones' device gates.
 
+M3 software hardening completed on 2026-11-14. The [software exit report and
+case map](../testing/m3-evidence-2026-11-14.md) record the Go gates, process fault
+evidence, both-language fixtures and real software-phone SSH interoperability.
+Together with the accepted device walkthrough, this closes M3; the optional
+device follow-ups above remain unrun, and M5/M6 retain their own gates.
+
 The operator moved the certificate queue into M2 and removed file exchange on 2026-11-13; see [scope change](../testing/m2-scope.md). A phone-issued certificate must authenticate to a real `sshd` before the milestone is complete. Inspection with `ssh-keygen -L` is not verification.
 
 M1 completed on 2026-11-13. The [exit report](../testing/m1-evidence-2026-11-13.md)

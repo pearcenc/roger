@@ -59,8 +59,11 @@ rebuilt message and derived key, so `--check` remains reproducible.
 M1 is complete; its [exit report](../docs/testing/m1-evidence-2026-11-13.md) and
 [coverage table](../docs/testing/m1-interop.md#coverage-boundaries) distinguish
 the wire/software-CA gate from later phone, broker and release cases. M3 adds
-the manifest/registry catalog; M5 adds HPKE ciphertext vectors and the full SDK
-item catalog. Sealing context vectors here do not claim HPKE encryption.
+`broker/valid` and `broker/invalid`: the consolidated SSH inventory/config catalog,
+including absent/null/empty account lists, malformed hosts and legacy/credential
+field rejection. Requester grants are tested through durable phone-approved
+enrollment, rather than a legacy registry file. M5 adds HPKE ciphertext vectors
+and the full SDK item catalog. Sealing context vectors here do not claim HPKE encryption.
 
 `certs/prefix/` contains independently generated unsigned prefixes for the fixed
 issuance shape. They preserve the reference nonce, leaf, serial, key ID,

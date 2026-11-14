@@ -8,13 +8,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
 type phoneSummary struct {
+	expired           []auditFields
 	ID, CAFingerprint string
 	Revoked           bool
 	Default           bool
@@ -60,7 +60,22 @@ func (s *Store) revokePhone(ctx context.Context, id string, now uint64) (phoneSu
 		if count != 1 {
 			return errConflict
 		}
-		if _, err = tx.ExecContext(ctx, "UPDATE requests SET state='expired',decided=? WHERE phone_id=? AND state='pending'", now, id); err != nil {
+		rows, err := tx.QueryContext(ctx, "UPDATE requests SET state='expired',decided=? WHERE phone_id=? AND state='pending' RETURNING id,requester_id,host_id,phone_id", now, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var f auditFields
+			if err := rows.Scan(&f.RequestID, &f.RequesterID, &f.HostID, &f.ApproverFingerprint); err != nil {
+				return err
+			}
+			phone.expired = append(phone.expired, f)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
 			return err
 		}
 		changed = true
@@ -136,7 +151,10 @@ func runPhone(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return fail(err)
 	}
 	if changed {
-		server.audit(ctx, "phone.revoked", "revoked", slog.String("approverFingerprint", phone.ID), slog.String("caFingerprint", phone.CAFingerprint))
+		for _, f := range phone.expired {
+			server.audit(ctx, "request.expired", "expired", f)
+		}
+		server.audit(ctx, "phone.revoked", "revoked", auditFields{ApproverFingerprint: phone.ID, CAFingerprint: phone.CAFingerprint})
 	}
 	_, err = fmt.Fprintf(stderr, "Phone revoked: %s\nPending requests expired. Already issued certificates remain valid until expiry; use host revocation to invalidate them.\n", id)
 	if err != nil {

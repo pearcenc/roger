@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -41,7 +40,11 @@ func (s *Store) enrollment(ctx context.Context, fingerprint string) (enrolledReq
 }
 func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body []byte) {
 	var v api.RequesterRegistration
-	if api.Decode(body, &v) != nil || v.V != 1 || !idPattern.MatchString(v.ID) || strings.TrimSpace(v.Label) == "" || !utf8.ValidString(v.Label) || len(v.Label) > 256 {
+	if err := api.DecodeV1(body, &v); err != nil {
+		decodeProblem(w, err)
+		return
+	}
+	if !idPattern.MatchString(v.ID) || strings.TrimSpace(v.Label) == "" || !utf8.ValidString(v.Label) || len(v.Label) > 256 {
 		problem(w, 400, "bad_request", "")
 		return
 	}
@@ -54,7 +57,11 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 		problem(w, 401, "unauthenticated", "")
 		return
 	}
+	if observed, ok := w.(*auditResponse); ok {
+		observed.caller = caller{RequesterID: v.ID}
+	}
 	fp := ssh.FingerprintSHA256(key)
+	created := false
 	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
 		var old []byte
 		err := tx.QueryRowContext(r.Context(), "SELECT body FROM requester_enrollments WHERE id=? OR fingerprint=?", v.ID, fp).Scan(&old)
@@ -98,6 +105,7 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 			return errRateLimited
 		}
 		_, err = tx.ExecContext(r.Context(), "INSERT INTO requester_enrollments(id,label,public_key,fingerprint,phone_id,body,state,hosts) VALUES (?,?,?,?,?,?,'pending','[]')", v.ID, v.Label, v.PublicKey, fp, phone, body)
+		created = err == nil
 		return err
 	})
 	if err != nil {
@@ -109,7 +117,9 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 		problem(w, 500, "internal", "")
 		return
 	}
-	s.audit(r.Context(), "requester.enrollment.requested", e.State, slog.String("requesterId", v.ID), slog.String("requesterFingerprint", fp))
+	if created {
+		s.audit(r.Context(), "requester.enrollment.requested", e.State, auditFields{RequesterID: v.ID, RequesterFingerprint: fp})
+	}
 	writeJSON(w, 200, e.Enrollment)
 }
 func enrollmentProblem(w http.ResponseWriter, err error) {
@@ -119,6 +129,7 @@ func enrollmentProblem(w http.ResponseWriter, err error) {
 	case errors.Is(err, errForbidden):
 		problem(w, 403, "forbidden", "")
 	case errors.Is(err, errRateLimited):
+		w.Header().Set("Retry-After", "5")
 		problem(w, 429, "rate_limited", "")
 	default:
 		problem(w, 500, "internal", "")
@@ -167,7 +178,11 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 	}
 	var d api.EnrollmentDecision
 	body := requestBody(r)
-	if api.Decode(body, &d) != nil || d.V != 1 || d.Hosts == nil || (d.Decision != "approved" && d.Decision != "denied") || (d.Decision == "approved" && len(d.Hosts) == 0) || (d.Decision == "denied" && len(d.Hosts) != 0) {
+	if err := api.DecodeV1(body, &d); err != nil {
+		decodeProblem(w, err)
+		return
+	}
+	if d.Hosts == nil || (d.Decision != "approved" && d.Decision != "denied") || (d.Decision == "approved" && len(d.Hosts) == 0) || (d.Decision == "denied" && len(d.Hosts) != 0) {
 		problem(w, 400, "bad_request", "")
 		return
 	}
@@ -183,6 +198,7 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var saved enrolledRequester
+	changed := false
 	err := s.store.transaction(r.Context(), func(tx *sql.Tx) error {
 		e, err := scanEnrollment(tx.QueryRowContext(r.Context(), "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE id=? AND phone_id=?", r.PathValue("id"), c.PhoneID))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -203,6 +219,7 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		_, err = tx.ExecContext(r.Context(), "UPDATE requester_enrollments SET state=?,hosts=?,decision=? WHERE id=? AND state='pending'", d.Decision, hosts, body, e.ID)
+		changed = err == nil
 		e.State = d.Decision
 		e.Hosts = d.Hosts
 		saved = e
@@ -212,7 +229,9 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 		enrollmentProblem(w, err)
 		return
 	}
-	s.audit(r.Context(), "requester.enrollment.decided", saved.State, slog.String("requesterId", saved.ID), slog.String("approverFingerprint", c.PhoneID))
+	if changed {
+		s.audit(r.Context(), "requester.enrollment.decided", saved.State, auditFields{RequesterID: saved.ID, ApproverFingerprint: c.PhoneID})
+	}
 	writeJSON(w, 200, saved.Enrollment)
 }
 
