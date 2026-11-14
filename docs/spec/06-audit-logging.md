@@ -43,7 +43,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 | Family | Event names | Distinguishing detail |
 | --- | --- | --- |
 | Registration | `phone.registered`, `phone.registration.rejected`, `phone.revoked` | Fingerprints; rejected replacement attempts |
-| Configuration | `config.loaded` | Manifest and registry digests read at startup |
+| Configuration | `config.loaded` | Single broker configuration digest (`configDigest`) read at startup |
 | Discovery and access | `catalog.hosts.listed`, `auth.failed`, `authz.denied`, `ratelimit.rejected` | Caller and resource IDs; never the catalog response |
 | Requests and decisions | `request.created`, `request.denied`, `request.expired`, `request.result.invalid`, `request.result.conflict` | Request ID, denial code; the item ID when the request names one |
 | SSH | `ssh.certificate.stored` | CA fingerprint, serial, leaf fingerprint |
@@ -51,7 +51,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 
 | ID | Requirement |
 | --- | --- |
-| AUD-003 | The broker emits every event in the table above when the corresponding action occurs. Phone signing and broker receipt are distinct facts: `ssh.certificate.stored` records that the broker durably accepted an artifact, not when the phone signed it. For a secret request the broker records that it stored a sealed result. It does not see the read, the listing, or the plaintext: the read happens on the phone, which records it in its own history (SEC-019). `secret.result.stored` means that the phone uploaded a sealed result, not that the requester fetched or opened it, and not that the broker knows what is inside. |
+| AUD-003 | The broker emits every event in the table above when the corresponding action occurs. Phone signing and broker receipt are distinct facts: `ssh.certificate.stored` records that the broker durably accepted an artifact, not when the phone signed it. For a secret request the broker records that it stored a sealed result. For the private sealed-result path it does not see the read, the listing, or the plaintext: the read happens on the phone, which records it in its own history (SEC-019). `secret.result.stored` means that the phone uploaded a sealed result, not that the requester fetched or opened it, and not that the broker knows what is inside. |
 | AUD-004 | Outcomes are precise. A stored certificate does not prove that the requester fetched or used it. APNs acceptance does not prove display. A manifest entry does not prove deployed host trust. `config.loaded` records what the broker read at startup, not who edited the files. The broker never records issuance as successful before that stage has actually completed. |
 
 ## 4. Emission and failure

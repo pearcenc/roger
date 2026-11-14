@@ -74,7 +74,7 @@ Out of scope for v1:
 
 Roger has four independent flows. Each changes a different kind of trust, and none implies another.
 
-1. **Pairing.** The phone scans a terminal QR code to learn the broker URL, then uploads its public keys. The QR code holds no secret.
+1. **Pairing.** A fresh broker accepts its first phone automatically. The operator types its HTTPS URL into the phone, which registers its public keys and sets up notifications. The first phone becomes the default route for configured hosts; pairing installs no SSH trust.
 2. **CA enrollment.** The operator verifies the phone CA fingerprint and deploys trust and host-qualified principals to SSH hosts.
 3. **Issuance.** An agent submits an ephemeral public key; the phone reviews and signs; the agent receives a certificate.
 4. **Authentication.** The agent proves possession of its private key to `sshd`, which checks the certificate against local policy.
@@ -122,8 +122,8 @@ The notebook left several choices open. This specification fixes them so impleme
 | D4 | API authentication | Per-request signatures: Ed25519 for requesters, P-256 for the phone transport key | No bearer secrets stored on the broker; requesters already need a signing key for intents |
 | D5 | Canonical encoding for signatures | SSH wire primitives with a leading domain tag | One codec on both sides; no signature ever covers JSON |
 | D6 | Application signature format | Raw 64-byte Ed25519, or raw 64-byte `r‖s` for P-256 | Fixed width, trivial to verify in Go and CryptoKit |
-| D7 | Phone authority after registration | None until the operator names the phone's CA fingerprint for a host in the manifest | Registration alone must not open the queue, and the manifest edit is already an explicit grant |
-| D8 | Broker identity key in the QR code | Omitted in v1 | The QR code conveys only a URL; TLS authenticates the origin |
+| D7 | Phone authority after registration | First paired phone is the durable default for configured hosts without an explicit CA fingerprint | Explicit host routing overrides the default; phone policy, requester enrollment and deployed SSH trust still govern access |
+| D8 | Broker identity authentication | Normal HTTPS validation of the typed broker origin; no pairing QR code or mTLS | The operator supplies a stable HTTPS endpoint |
 | D9 | Phone policy source | Bundled host inventory and bootstrap guardrails, plus phone-approved requester identities and host grants | The broker can propose an identity but cannot create local trust; enrollment is durable and scoped to the broker origin |
 | D10 | Broker storage | SQLite in WAL mode through a pure-Go driver, plus protected files | Portable across macOS and Linux service accounts without cgo |
 | D11 | Idempotency key | The requester-chosen request ID | It is already random and bound into the intent |
@@ -195,10 +195,12 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 | M0 | Repository scaffold: `Package.swift`, `go.mod`, `build.sh`, `signing/setup.sh`, CI commands, fixture generator | `swift build`, `go build ./...`, and fixture generation succeed |
 | M1 | Wire-format spike: `RogerCore` codec, software P-256 CA, OpenSSH interoperability | Test-spec groups SWT and IOP pass on macOS; a Swift-built certificate authenticates to a disposable `sshd` |
 | M2 | Physical phone signing through an authenticated durable tailnet queue: enclave CA, foreground polling, `roger ssh`, automatic result return | [Revised online M2 exit](../testing/m2-online.md#validation-and-remaining-gate) passes |
-| M3 | Remaining broker hardening and fault catalog, pairing QR UX and administration | Groups GOT, INT, FLT and remaining E2E stage 2 cases pass |
-| M4 | APNs wake-ups | E2E stage 3 passes |
-| M5 | Optional 1Password secret release: the `OnePasswordCore` host, token enrollment, the release pipeline and sealed results, `roger secrets` | Secret cases in SWT, GOT, IOP, INT, and FLT pass; E2E stage 4 passes |
+| M3 | Remaining broker hardening and fault catalog, automatic first-phone pairing by typed URL, default routing, administration, and APNs setup/delivery | Groups GOT, INT, FLT and remaining E2E stage 2 and stage 3 cases pass |
+| M4 | APNs scope absorbed into M3 | No separate gate; E2E stage 3 is required by M3 |
+| M5 | Optional 1Password secret release: the `OnePasswordCore` host, token enrollment, the release pipeline and sealed results, optional operator-published broker metadata discovery, `roger secrets` | Secret cases in SWT, GOT, IOP, INT, and FLT pass; E2E stage 4 passes |
 | M6 | Hardening: rotation and revocation drills, independent recovery path | E2E stage 5 passes; open validation items below are closed or documented |
+
+On 2026-11-14 the operator simplified M3 pairing: typed HTTPS URL, automatic first-phone registration, durable default routing, and APNs setup during pairing. M4 is folded into M3; later milestone numbers stay unchanged. Broker settings and host inventory also move into one JSON configuration, and requester identities come only from phone-approved database enrollment. These are implementation requirements, not evidence of completed pairing or push delivery.
 
 The operator moved the certificate queue into M2 and removed file exchange on 2026-11-13; see [scope change](../testing/m2-scope.md). A phone-issued certificate must authenticate to a real `sshd` before the milestone is complete. Inspection with `ssh-keygen -L` is not verification.
 

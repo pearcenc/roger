@@ -211,7 +211,7 @@ Errors have one shape:
 | `POST /v1/enrollments/{id}/result` | Phone | Enrollment belongs to this phone | Persist approved host grants or denial |
 | `POST /v1/requests` | Requester | Access to the host and account, or to the vault entry | Create an immutable request |
 | `GET /v1/requests/{id}` | Requester | Ownership | State and result; optional long poll |
-| `POST /v1/phones` | Phone | Open setup window | Register public keys (section 8.1) |
+| `POST /v1/phones` | Phone | Initial registration or open setup window | Register public keys (section 8.1) |
 | `GET /v1/phones/me` | Phone | Registered | Enrollment record and broker time |
 | `PUT /v1/phones/me/push-token` | Phone | Registered | Store the APNs device token |
 | `GET /v1/approvals` | Phone | Registered | List pending work for this phone |
@@ -383,8 +383,8 @@ The request is authenticated as in 6.2, signed by the transport key in the body.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-026 | The broker accepts a new registration only while an operator-opened setup window is open, and the header key MUST equal the fingerprint of `transportKey`. One window admits one new registration. A byte-identical repeat of an existing registration returns `200` and the existing record at any time. A registration that reuses a known transport key with a different CA key, or a known CA key with a different transport key, returns `conflict` and changes nothing. Registration deploys no SSH trust and delivers no request: a phone receives work only when the manifest names its CA (PRO-028). |
-| PRO-027 | `GET /v1/phones/me` returns the phone's ID, CA fingerprint, and `serverTime`. A revoked phone fails authentication under PRO-017. `PUT /v1/phones/me/push-token` takes `{"v":1,"token":"<hex>","environment":"sandbox"|"production","topic":"<bundle id>"}` and replaces the stored token for that phone. |
+| PRO-026 | On a fresh database the broker automatically accepts its first new phone, without a `pair` command or timeout. The header key MUST equal the fingerprint of `transportKey`. Accepting that phone, saving its default-route identity, and permanently closing initial registration MUST be atomic, including across concurrent registrations and process restarts. Existing databases with any phone registration are already bootstrapped; upgrades MUST NOT reopen initial registration. Revocation or deletion MUST NOT reopen it or select a replacement default. Additional or replacement phones require an explicit operator-opened, bounded setup window; one window admits one new registration. A byte-identical repeat returns `200` and the existing record at any time, without restoring revoked authority. Reusing a transport key with a different CA, or a CA with a different transport key, returns `conflict`. Registration deploys no SSH trust. |
+| PRO-027 | `GET /v1/phones/me` returns the phone ID, CA fingerprint, `serverTime`, and `pushConfigured`, a boolean reporting whether this broker has APNs sending configured. It reveals no APNs credential. A revoked phone fails authentication under PRO-017. `PUT /v1/phones/me/push-token` takes `{"v":1,"token":"<hex>","environment":"sandbox"|"production","topic":"<bundle id>"}` and replaces the stored token for that phone. The phone uploads this during pairing and whenever its token changes. |
 
 ### 8.2 Approvals
 
@@ -431,7 +431,7 @@ Denial codes are `user_denied`, `policy_rejected`, `unknown_requester`, `invalid
 
 | ID | Requirement |
 | --- | --- |
-| PRO-028 | The approval routes return a request only to the registered, unrevoked phone whose CA fingerprint the manifest names for the target host. Naming a phone's CA in the manifest is the operator's grant; there is no separate scope or activation step. |
+| PRO-028 | Approval routes return work only to its registered, unrevoked target phone. An explicit manifest `caFingerprint` selects that phone; an omitted fingerprint selects the durably recorded first-paired default. A missing or revoked default makes the entry unavailable, never reroutes it to another phone. Routing grants no local phone policy, requester trust or SSH host trust. |
 | PRO-029 | A result upload is idempotent by request ID plus the complete decision: for an approval, the SHA-256 of the artifact, which is the certificate text or the sealed result; for a denial, the denial code and the exact bytes of the denial note, or its absence. Repeating an identical upload returns `200` with the stored decision. A different artifact, a changed, added, or removed note, or a decision that differs from the stored one returns `conflict` and changes nothing. An upload for a request that is `expired` returns `conflict` with that state; the broker stores neither the artifact nor the note. The broker MUST store the decision durably, a note in the same transaction as the transition to `denied`, before it answers `200`. |
 | PRO-051 | An approval for a certificate request carries `certificate` and no `sealedResult`. An approval for a secret request carries `sealedResult` and no `certificate`. The broker answers `bad_request` to the wrong member, to both, and to a `sealedResult` that is not the base64 of 49 to 32,816 bytes. The broker cannot open a sealed result and checks nothing else about it. A stored sealed result moves the request to `released`. `GET /v1/requests/{id}` returns it to the owning requester as `sealedResult` until the request's `expiresAt`. At that time the broker deletes the bytes and keeps their SHA-256; a later read returns the state without the member. |
 | PRO-048 | A `denialReason` is valid only with `"decision": "denied"`. The phone omits the member when the approver typed nothing or only whitespace, and otherwise sends the text exactly as entered. The broker answers `bad_request` to a note that is empty, whitespace-only, over 4096 bytes, or not valid UTF-8. The note exists in exactly three places: the phone's own history, the broker's stored decision, and the `GET /v1/requests/{id}` response to the owning requester. It MUST NOT appear in a push payload, an audit event, an operational log, an error message, or a response to any other caller. The note is the approver's guidance to the requester, and an agent may change course because of it, for example by narrowing a request, giving a better reason, or stopping a task (D30). It grants nothing: an agent that acts on it stays within its own permissions and instructions, as with any other message it receives. The phone does not sign it and it reaches the requester through the broker, so every consumer treats it as untrusted input: it is never evaluated, executed, or passed to a shell, and a terminal renderer neutralizes control characters before printing it. |
@@ -550,25 +550,20 @@ Every other failure stays on the phone as an error category (SEC-005, SEC-017) u
 
 ## 10. File formats
 
-### 10.1 Pairing QR payload
-
-```json
-{"v": 1, "url": "https://broker.example"}
-```
+### 10.1 Typed broker URL
 
 | ID | Requirement |
 | --- | --- |
-| PRO-036 | The payload is at most 512 bytes and contains exactly `v` and `url`. A reader MUST reject an unsupported `v`, unknown members, a scheme other than `https`, a URL with user info, a path other than empty or `/`, a query, or a fragment. The payload carries no secret. |
+| PRO-036 | The app accepts a typed broker URL of at most 512 UTF-8 bytes, validates before saving, and displays the HTTPS origin for confirmation. It rejects non-HTTPS schemes, user info, a path other than empty or `/`, queries, and fragments; a lone `/` is normalized to the origin. No pairing QR payload or scanner is required. |
 
 The phone's CA public key has no Roger file format. It is exported and stored as one line of OpenSSH public-key text (section 3), and `ssh-keygen -lf` prints its fingerprint.
 
-### 10.2 Host manifest
+### 10.2 Host inventory in broker configuration
 
-`<config-dir>/hosts.json`:
+The `hosts` array lives inside the single broker JSON configuration file:
 
 ```json
 {
-  "version": 1,
   "hosts": [
     {
       "id": "storage-01",
@@ -589,7 +584,7 @@ The phone's CA public key has no Roger file format. It is exported and stored as
 }
 ```
 
-`kind` is `ssh` or `vault`. It tells the broker which kind of request an entry accepts (PRO-021) and tells `roger` which entries are vaults. `caFingerprint` names the phone that receives requests for the entry (PRO-028); a phone is identified by its CA fingerprint whether or not a certificate is involved. The manifest holds no principal and no certificate option; those exist only in phone policy and on the hosts.
+`kind` is `ssh` or `vault`. It tells the broker which kind of request an entry accepts (PRO-021) and tells `roger` which entries are vaults. `caFingerprint`, when present, names the phone that receives requests for the entry (PRO-028). When omitted, the entry routes to the durable first-paired default phone; a phone is identified by its CA fingerprint whether or not a certificate is involved. The manifest holds no principal and no certificate option; those exist only in phone policy and on the hosts.
 
 An entry of kind `vault` stands for a 1Password vault that the named phone can read. It is not a machine: it has no `address`, no `port`, and no `accounts`. It sits in the `hosts` array and is named by `hostId` in a request, like any other entry. The manifest does not hold the 1Password vault ID or any credential; the vault ID is in phone policy and the token is on the phone.
 
@@ -597,31 +592,18 @@ An entry of kind `vault` stands for a 1Password vault that the named phone can r
 
 | ID | Requirement |
 | --- | --- |
-| PRO-038 | The broker MUST reject a manifest with an unknown member, a duplicate host ID, a duplicate account within a host, an invalid identifier, a `kind` other than `ssh` or `vault`, an `ssh` host without an `address` or with a port outside 1 to 65535, a `vault` entry with an `address`, a `port`, or an `accounts` list, or a malformed fingerprint. An `accounts` list that is present restricts requests to those accounts; an empty list permits none and is never read as unrestricted. The manifest digest is the SHA-256 fingerprint of the file's exact bytes. |
+| PRO-038 | The broker MUST reject a manifest with an unknown member, a duplicate host ID, a duplicate account within a host, an invalid identifier, a `kind` other than `ssh` or `vault`, an `ssh` host without an `address` or with a port outside 1 to 65535, a `vault` entry with an `address`, a `port`, or an `accounts` list, or a malformed explicitly supplied fingerprint. An `accounts` list that is present restricts requests to those accounts; an empty list permits none and is never read as unrestricted. The `manifestDigest` API field is retained for compatibility and contains the SHA-256 fingerprint of the complete broker configuration file's exact bytes. Service audit events name the same value `configDigest`. |
 
-### 10.3 Requester registry
+### 10.3 Requester enrollment
 
-`<config-dir>/requesters.json`:
-
-```json
-{
-  "version": 1,
-  "requesters": [
-    {
-      "id": "agent-host-03",
-      "publicKey": "ssh-ed25519 AAAA...",
-      "access": [
-        {"host": "storage-01", "accounts": ["agent-ops"]},
-        {"host": "vault-01"}
-      ]
-    }
-  ]
-}
-```
+There is no broker requester configuration file or `requesters` configuration
+member. Requesters propose their public identity using `roger register`; the
+phone operator approves the allowed host IDs. The broker persists that decision
+in SQLite. A broker restart or configuration change does not erase enrollment.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-039 | Requester IDs and public keys MUST each be unique. `access` lists the hosts the requester may request, each at most once, and the requester can discover exactly those. An entry's optional `accounts` list restricts the requester to those accounts on that host; absent or `null` adds no restriction beyond the manifest's, and an empty list permits none. The requester may request an account only when both the manifest entry and the registry entry permit it. An absent or empty `access` list grants nothing. An entry that names a host the manifest does not define, or an account that the manifest's own `accounts` list excludes, is rejected, and so is an `accounts` list on an entry for a `vault`. Access to a vault entry covers the list and every item in that vault; the registry has no per-item permission. The file never contains private keys or shared secrets. |
+| PRO-039 | Requester IDs and public keys MUST each be unique in durable enrollment. Pending or denied identities cannot create requests or discover hosts. An approved requester discovers and requests only its phone-approved hosts, intersected with the current broker host inventory and the approving phone's routing. For SSH, the host's optional `accounts` list is the broker-side account restriction: absent or null permits any valid account, while an empty list permits none. Account/source guardrails on the phone apply independently. Configuration cannot pre-authorize requester identities. |
 
 ### 10.4 Phone policy
 
@@ -697,7 +679,7 @@ These values are fixed by the protocol. None is a policy or configuration settin
 | Limit | Value |
 | --- | --- |
 | Request body | 64 KiB |
-| QR payload | 512 bytes |
+| Typed broker URL | 512 UTF-8 bytes |
 | Certificate blob | 4096 bytes |
 | `reason` | 256 bytes |
 | `itemName` | 256 bytes |

@@ -4,9 +4,98 @@ Roger is an open-source, self-hosted system for approving short-lived SSH access
 
 Optional secret release lets agents request a whole item from one 1Password vault, or the list of its item names, with phone approval. The phone holds the 1Password service-account token under a Secure Enclave key. After an approval it reads the item itself, with 1Password's own SDK core, and returns it sealed to the agent that asked. The broker relays the sealed result and cannot open it; no host holds a 1Password credential.
 
-**Status: M1 complete; M2 online approval flow under validation; two closed spikes.** The root Swift and Go packages build, the development-signing workflow and initial fixture generator are present, and CI targets the self-hosted NAS and Tart runners. The app, broker, and `roger` implement authenticated online certificate approval over a tailnet HTTPS endpoint. AirDrop/Files approval exchange was removed at the operator’s request. A phone-issued certificate has authenticated to a disposable Linux `sshd`; the revised online phone UX and biometric exit tests remain pending. No production host configuration has been deployed. One throwaway iPhone spike tried the approval design on a physical phone, and a second showed that the phone can read a 1Password secret by itself. Their findings are folded into the specification ([Spike findings](docs/spec/00-overview.md#spike-findings)), and their proof-of-concept code is kept under [`scratch/`](scratch/README.md) for reference only. Target OS and version compatibility is unvalidated until the device tests pass.
+**Status: M1 and revised M2 complete; M3 in progress.** The physical-phone
+online SSH flow passed on November 14, 2026, using app build 9; see the
+[M2 device evidence](docs/testing/m2-device-evidence-2026-11-14.md). M3 adds local
+phone administration and consolidates broker configuration. Automatic initial
+pairing, default routing, and APNs are agreed requirements still to implement.
+The 1Password production path and metadata discovery remain M5 work.
 
-The specification is settled for implementation. Every decision needed before the first milestones is made, including the [agreed specification choices](docs/spec/00-overview.md#agreed-specification-choices), and every requirement is covered by at least one test case. The [threat model](docs/threat-model-2026-11-13.md) assessed this specification, and an external review checked the requirements added from its findings. M1 includes bounded SSH wire primitives, all three canonical signed-message builders, shared Swift/Go vectors and signature verification, strict certificate codecs, and a software P-256 CA. The expanded Docker proof passed 1,000 stress-certificate logins plus source, PTY, forwarding, revocation and expiry controls; see the [M1 exit evidence](docs/testing/m1-evidence-2026-11-13.md). See [First slice](#first-slice).
+## Handoff for the next agent
+
+Work is on branch `m3`, based on `3b030ab` (the M2 device-evidence commit).
+Read this status first, then the [milestones](docs/spec/00-overview.md#milestones)
+and [broker requirements](docs/spec/03-broker.md). The specifications describe
+both implemented behavior and agreed future work; they are not exit evidence.
+Historical evidence records the configuration used for that run and must not be
+rewritten to imply newer behavior was tested.
+
+Implemented in this M3 checkpoint:
+
+- One private `broker.json` contains service settings and the required `hosts`
+  array. `configDir`, separate `hosts.json`, and bootstrap `requesters.json`
+  support were removed. Old configs must be migrated before running this code.
+- Requesters enroll with `roger register`; the phone approves their hosts and
+  both sides retain their enrollment state. The broker authenticates requester
+  identities from SQLite, not from configuration.
+- Local `phone list` and `phone revoke` commands work. Revocation atomically
+  expires pending certificate work; creation rechecks phone status inside its
+  write transaction. Existing certificates remain valid until expiry or host
+  revocation. Audit JSON goes to stdout and human-readable output to stderr.
+- Setup scripts, config/enrollment tests, and the relevant requirements and
+  runbooks were updated. No production hosts or running private scenario files
+  were changed by this checkpoint.
+
+Agreed work still to implement, in order:
+
+1. **Initial pairing and default routing (M3).** Keep typed HTTPS URL entry; do
+   not build pairing QR UX or mTLS. A fresh permanent broker accepts the first
+   phone without a separate `pair` command and records it as the durable default
+   for hosts without an explicit CA fingerprint. Registration/default selection
+   must be atomic across concurrent registrations and survive restart. Existing
+   installations must not reopen registration on upgrade. Revocation/deletion
+   must not reopen bootstrap or silently select another phone. Additional or
+   replacement phones still require explicit operator action. Today the code
+   still requires `pair` and explicit host CA fingerprints.
+2. **APNs as part of pairing (M3).** Move the former M4 scope into M3, including
+   real delivery tests. The broker gets the operator's Apple signing key by
+   private file path. During pairing the app requests notification permission,
+   obtains a device token, uploads it, and reports broker configuration,
+   permission, token issuance and acceptance separately. Failure leaves the
+   phone paired and usable by foreground polling. Push is a generic hint;
+   tapping it fetches work and never approves. Provider delivery, token routes,
+   and the complete app flow are not implemented; enabling APNs currently
+   prevents broker startup. M4 has no separate gate now.
+3. **Remaining M3 administration and hardening.** Implement config validation
+   administration and the outstanding GOT/INT/FLT catalog; run the remaining
+   device stage 2 and stage 3 gates. Current passing Go tests do not close M3.
+4. **1Password and optional discovery (M5).** The production SDK host is still
+   a stub in `Sources/OnePasswordCore`; the physical read spike under `scratch/`
+   is reference evidence, not the production implementation. Implement token
+   enrollment, reads, sealed releases and CLI support. An explicit per-vault app
+   action should publish/refresh a complete metadata snapshot after Face ID.
+   Optional broker `discovery.enabled` defaults off; when enabled the broker
+   retains catalogs and serves them to requesters authorized for that vault
+   without per-query approval. Secret values still require individual approval.
+   Current code does not accept `discovery` yet. The metadata field selection
+   beyond IDs, names and categories is still an open operator preference; see
+   [SEC-025 through SEC-028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
+
+Useful implementation entry points: `internal/broker/config.go` (single config),
+`phones.go`/`store.go` (registration and durable state), `admin.go` (local phone
+commands), `enrollment.go`/`auth.go` (requester grants), and
+`Sources/Roger/AppModel.swift`, `BrokerClient.swift`, and `RogerApp.swift`
+(phone setup, networking and UI). Host trust remains an explicit deployment of
+the phone CA and host-qualified principals; broker inventory does not prove a
+host accepts its certificates. The broker has no 1Password credential.
+
+Validation for this checkpoint: the complete `scripts/ci-go.sh` passed module
+verification, vet, staticcheck, govulncheck, race/shuffle tests, fault-tag tests
+and builds, and cgo-free command builds for Darwin arm64 and Linux amd64/arm64.
+Additional config/enrollment test edits passed the broker race suite; both
+modified Python setup scripts passed syntax compilation. No new physical-device,
+APNs, Docker interoperability, or Swift validation run was performed for M3.
+In the restricted local environment, use writable caches, for example
+`GOCACHE="$PWD/build/go-cache" STATICCHECK_CACHE="$PWD/build/staticcheck-cache"`;
+the vulnerability check needs network access and CLI integration tests bind
+loopback ports.
+
+M1's software-CA proof included 1,000 real Linux SSH logins and the scope,
+forwarding, revocation and expiry matrix; see the
+[M1 exit evidence](docs/testing/m1-evidence-2026-11-13.md). Earlier approval and
+1Password spikes are closed and kept under [`scratch/`](scratch/README.md).
+The [threat model](docs/threat-model-2026-11-13.md) predates these M3 scope changes;
+it does not establish validation of the revised pairing or metadata design.
 
 ## Components
 
@@ -39,7 +128,7 @@ Start with the [specification overview](docs/spec/00-overview.md), then the [arc
 
 ## First slice
 
-M0 provides the SwiftPM package, Go module, build and signing scripts, CI commands, and initial fixture generator. M1 completes canonical certificate/secret intents, HTTP authentication, sealing context bytes, account/source validation, public-key and DER conversion, fixed-shape certificate encoding and strict decoding, and independent Go verification through the specification-approved `golang.org/x/crypto/ssh`. The [interoperability harness](docs/testing/m1-interop.md) verifies 1,000 software-CA signatures through real Linux SSH logins and exercises the scope, forwarding, revocation and expiry matrix. M2 now includes the authenticated durable certificate queue, enclave-backed phone signing, foreground polling, and automatic return to `roger`; see [online approvals](docs/testing/m2-online.md). Push and secret release follow later. The [milestones](docs/spec/00-overview.md#milestones) define the exit criteria.
+M0 provides the SwiftPM package, Go module, build and signing scripts, CI commands, and initial fixture generator. M1 completes canonical certificate/secret intents, HTTP authentication, sealing context bytes, account/source validation, public-key and DER conversion, fixed-shape certificate encoding and strict decoding, and independent Go verification through the specification-approved `golang.org/x/crypto/ssh`. The [interoperability harness](docs/testing/m1-interop.md) verifies 1,000 software-CA signatures through real Linux SSH logins and exercises the scope, forwarding, revocation and expiry matrix. M2 completed the authenticated durable certificate queue, enclave-backed phone signing, foreground polling, and automatic return to `roger`; see [online approvals](docs/testing/m2-online.md). Push is now part of M3; secret release and metadata discovery are M5. The [milestones](docs/spec/00-overview.md#milestones) define the exit criteria.
 
 ## Requester enrollment
 
@@ -57,6 +146,67 @@ and config in `~/.config/roger/` unless `--config FILE` is supplied. Run
 biometric approval. Principals use `<host-id>:<account>`; host IDs are unique and
 there is no namespace or configurable principal prefix. Existing host principal
 files must use that same form.
+
+## Broker configuration
+
+The broker reads one private JSON file with service settings and a required
+`hosts` array (`[]` is allowed while preparing the service). There is no
+`configDir`, separate hosts file, or requester file. Requesters use
+`roger register`; their phone-approved grants persist in SQLite.
+
+```json
+{
+  "brokerId": "broker-01",
+  "advertisedOrigin": "https://broker.example",
+  "listen": "127.0.0.1:8443",
+  "stateDir": "/var/lib/roger",
+  "hosts": [
+    {"id": "storage-01", "name": "Storage", "kind": "ssh",
+     "address": "storage.example", "port": 22,
+     "caFingerprint": "SHA256:REPLACE_WITH_PHONE_CA_FINGERPRINT"}
+  ],
+  "limits": {"pendingPerRequester": 5, "pendingTotal": 100, "createPerMinute": 6},
+  "apns": {"enabled": false},
+  "log": {"level": "info"}
+}
+```
+
+Replace the example CA fingerprint with the actual phone CA fingerprint. Until
+default routing is implemented, each host still needs an explicit fingerprint.
+For an existing installation, move the old host array into the broker config,
+remove `configDir`, and enroll former bootstrap requesters using `roger register`
+before requesting access. Restart to apply config edits; existing database
+requests and enrolled identities are retained. Keep the config at mode `0600`.
+An APNs signing key remains a separate private file referenced by its path.
+
+Optional 1Password metadata discovery is planned with M5: a broker setting,
+`discovery.enabled` (default false), permits the app to publish a complete vault
+metadata snapshot that the broker retains and serves to authorized requesters
+without per-query approval. This is pending implementation; current binaries do
+not yet accept that setting. Secret values still require individual approval.
+
+## Phone administration
+
+M3 work has started with local phone listing and revocation. Run these as the
+broker service account, using its private configuration:
+
+```sh
+roger-broker phone list --config /etc/roger/broker.json
+roger-broker phone revoke 'SHA256:TRANSPORT-FINGERPRINT' --config /etc/roger/broker.json
+```
+
+Use the **Phone** transport fingerprint from the list. Revocation immediately
+expires that phone's pending certificate requests and prevents new work from
+being routed to it, without restarting the service. Repeating the command is
+safe. Already issued certificates remain valid until expiry; use host-side
+revocation to invalidate them. Human-readable output goes to stderr; the
+`phone.revoked` audit event goes to stdout after the transaction commits.
+The agreed M3 pairing flow uses a typed HTTPS URL, automatic first-phone
+registration and default routing, with APNs permission and token setup included.
+Config validation commands and the broader hardening/fault catalog remain M3
+work. Automatic bootstrap, default routing and APNs are requirements pending
+implementation; today registration still requires `roger-broker pair` and an
+explicit host CA fingerprint. See the [updated milestones](docs/spec/00-overview.md#milestones).
 
 ## Development
 

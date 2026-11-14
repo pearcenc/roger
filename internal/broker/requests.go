@@ -113,6 +113,15 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		// Recheck routing inside the writer transaction so revocation cannot
+		// leave new pending work behind after its cleanup commits.
+		var active int
+		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM phones WHERE id=? AND revoked=0", phone).Scan(&active); err != nil {
+			return err
+		}
+		if active != 1 {
+			return errForbidden
+		}
 		var pending, total, rate int
 		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM requests WHERE requester_id=? AND state='pending' AND expires>?", c.RequesterID, now).Scan(&pending); err != nil {
 			return err
@@ -137,6 +146,8 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, errConflict) {
 			problem(w, 409, "conflict", "")
+		} else if errors.Is(err, errForbidden) {
+			problem(w, 403, "forbidden", "")
 		} else if errors.Is(err, errRateLimited) {
 			w.Header().Set("Retry-After", "5")
 			problem(w, 429, "rate_limited", "")

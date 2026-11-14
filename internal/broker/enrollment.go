@@ -55,10 +55,6 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 		return
 	}
 	fp := ssh.FingerprintSHA256(key)
-	if s.registry.Requesters[v.ID].ID != "" || s.registry.Keys[fp] != nil {
-		problem(w, 409, "conflict", "")
-		return
-	}
 	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
 		var old []byte
 		err := tx.QueryRowContext(r.Context(), "SELECT body FROM requester_enrollments WHERE id=? OR fingerprint=?", v.ID, fp).Scan(&old)

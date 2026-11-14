@@ -13,13 +13,13 @@ A release travels through the ordinary request queue. There is no vault host, no
 5. The phone seals the item to the requester's public key and uploads the sealed result to the broker.
 6. The requester fetches the sealed result, opens it with its private key, and discards the key. It gives the fields it was told to bind to the one command it runs, and itself prints no value (MNT-015).
 
-Listing works the same way. A request for a vault entry that names no item is answered with the item IDs, names, and categories, sealed the same way. Listing therefore needs a phone approval too.
+Listing works the same way. A request for a vault entry that names no item is answered with the item IDs, names, and categories, sealed the same way. This private listing path needs a phone approval. When the broker's optional metadata discovery feature is enabled, requesters can instead read an operator-published catalog without approval (section 5.1).
 
 The unit of release is the item. The specification has no notion of fields within an item, and no notion of more than one vault per vault entry.
 
 ## 2. Trust boundary
 
-**The phone can read the vault.** The token on the phone reads the configured vault. Approval is enforced by the app, which reads only for a request the operator approved, and by the token key's access control, which makes every use of the token need the operator's biometrics. The Secure Enclave protects the token at rest only. For the length of each sign-in the plaintext token is in the app's memory, and so, until it is sealed, is whatever the phone read. Unlike the CA key, an extracted token works anywhere, without the phone, until the service account is deleted. A compromised app, a compromised build path, or a phone compromised at the moment of a release can read every item in the vault.
+**The phone can read the vault.** The token on the phone reads the configured vault. Approval is enforced by the app, which reads only for an approved request or an explicit operator-initiated catalog publication, and by the token key's access control, which makes every use of the token need the operator's biometrics. The Secure Enclave protects the token at rest only. For the length of each sign-in the plaintext token is in the app's memory, and so, until it is sealed, is whatever the phone read. Unlike the CA key, an extracted token works anywhere, without the phone, until the service account is deleted. A compromised app, a compromised build path, or a phone compromised at the moment of a release can read every item in the vault.
 
 The broker is outside this boundary. It holds no 1Password credential and sees a released item only as ciphertext for a key it never holds. It cannot change the item name the operator sees, because the requester's signature covers the name and the phone verifies that signature with its own copy of the requester's key. It can withhold a result. It can also replace one: a sealed result does not prove who sealed it, so a compromised broker can hand a requester values of its own making, though never the real ones. This is an accepted [known limitation](04-ssh-policy-and-hosts.md#3-known-limitations).
 
@@ -69,11 +69,41 @@ The core accepts `darwin`, `linux`, or `windows` as the client's operating syste
 
 ## 5. Item names
 
-Item names can themselves be sensitive, so the list is released the way an item is: after a phone approval, sealed to the requester that asked. Nothing else reads the names.
+Item names can themselves be sensitive. By default a list is released after phone approval and sealed to the requesting key. An optional, explicitly published catalog permits broker retention and approval-free discovery as described below.
 
 | ID | Requirement |
 | --- | --- |
-| SEC-006 | A list is answered from one `ItemsList` invocation alone. The app asks the core for no item, and the overviews it receives carry no field value; what the core fetches or decrypts internally to produce them is 1Password's behavior. The plaintext is the allowlisted projection of PRO-045, built member by member; the app never forwards the core's output. The phone keeps no copy of the list after sealing, shows none of it on screen, and writes none of it to history or to a log. Selection is by item ID; two items with the same name are distinct entries. A requester may instead learn an item's ID and name from the operator, without any list. |
+| SEC-006 | A list is answered from one `ItemsList` invocation alone. The app asks the core for no item, and the overviews it receives carry no field value; what the core fetches or decrypts internally to produce them is 1Password's behavior. The plaintext is the allowlisted projection of PRO-045, built member by member; the app never forwards the core's output. On the private approval-and-seal path, the phone keeps no copy of the list after sealing, shows none of it on screen, and writes none of it to history or to a log. Selection is by item ID; two items with the same name are distinct entries. A requester may instead learn an item's ID and name from the operator, without any list. |
+
+### 5.1 Optional published metadata catalog
+
+The operator may enable `discovery.enabled` in the single broker config; it is
+false when absent. This feature belongs to the M5 secret-release work and is not
+implemented by the current binaries. It requires no background APNs push or
+unattended 1Password access.
+
+1. In the app's Settings for a configured vault, the operator taps **Publish item
+   metadata** (or **Refresh published metadata** after a successful publication).
+2. The app explains that the broker will retain the metadata and serve it to
+   requesters authorized for that vault without asking again. The operator
+   authorizes the vault read with fresh biometrics.
+3. The phone reads the whole vault's item overviews, builds the explicitly
+   allowlisted metadata projection, and uploads one complete snapshot to its
+   paired broker. It sends no secret values or notes and never forwards raw SDK
+   responses.
+4. The broker atomically replaces that vault entry's previous catalog and retains
+   it in SQLite across restarts. A failed read, validation, or upload leaves the
+   previous snapshot intact; publication never silently truncates the vault.
+5. Authorized requesters query the retained catalog directly. No approval request,
+   Face ID prompt, recipient key, sealed result, or notification is involved in
+   serving a catalog already published.
+
+| ID | Requirement |
+| --- | --- |
+| SEC-025 | Catalog publication is an explicit app action per vault entry and needs fresh biometric authorization to unwrap that vault's token. It reads item overviews, never individual item values. The app states that publication discloses metadata to the broker and to requesters authorized for that vault without further approval. Publication uses a strict allowlist, never arbitrary provider JSON. The exact additional metadata fields, beyond item ID, name and category, are a separate schema decision. Secret field values and notes are excluded. |
+| SEC-026 | The broker retains the last complete accepted catalog per vault entry until replaced or removed by the operator. It serves it only when discovery is enabled and the authenticated requester has a current approved grant for that vault under its current phone routing. “Without approval” removes per-query approval, not authentication or vault authorization. The uploader must be the registered, unrevoked phone currently assigned to that vault. A catalog from a different or revoked phone is not served. |
+| SEC-027 | Discovery responses identify the vault entry and the broker-recorded publication time. The CLI and app describe the data as the last published snapshot, not a live view. Changes in 1Password do not update it until the operator republishes. A missing catalog is reported explicitly and never triggers an automatic approval request or vault read. Disabling discovery rejects both publication and reads immediately after the config restart; retained catalogs stay inaccessible and are not implicitly erased. |
+| SEC-028 | A catalog grants no permission to retrieve secret values. Actual releases still require their own signed intent, phone approval and fresh biometrics, and compare the current item name to the reviewed name. An item renamed or deleted after publication follows the existing `name_mismatch` or `item_not_found` path. Published metadata is absent from logs, audit event bodies and push payloads; audit records may contain the vault entry, uploader identity, snapshot digest and item count. |
 
 ## 6. Request and review
 

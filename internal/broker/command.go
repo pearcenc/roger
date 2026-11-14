@@ -12,13 +12,16 @@ import (
 	"time"
 )
 
-// Run provides the service and local setup-window commands. APNs and QR pairing are later slices.
+// Run provides the service and local administration commands.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger-broker:", err); return 1 }
 	if len(args) < 1 {
-		return fail(errors.New("use serve or pair --config FILE"))
+		return fail(errors.New("use serve, pair, or phone list/revoke --config FILE"))
 	}
 	command := args[0]
+	if command == "phone" {
+		return runPhone(ctx, args[1:], stdout, stderr)
+	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configPath := flags.String("config", "", "private broker config")
@@ -43,7 +46,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	defer store.Close()
 	switch command {
 	case "serve":
-		registry, err := LoadRegistry(config.ConfigDir)
+		registry, err := registryFromConfig(config)
 		if err != nil {
 			return fail(err)
 		}
@@ -90,7 +93,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 					return fail(err)
 				}
 				name := caFileName(fingerprint)
-				_, err = fmt.Fprintf(stdout, "Registered phone: %s\nCA fingerprint: %s\nPublic key directory: %s\nCompare the fingerprint with the phone; enroll the public key on intended hosts and name it in hosts.json, then restart the broker.\n", phone, fingerprint, filepath.Join(config.StateDir, "phone-ca", name))
+				_, err = fmt.Fprintf(stdout, "Registered phone: %s\nCA fingerprint: %s\nPublic key directory: %s\nCompare the fingerprint with the phone; enroll the public key on intended hosts and name it in the config hosts array, then restart the broker.\n", phone, fingerprint, filepath.Join(config.StateDir, "phone-ca", name))
 				if err != nil {
 					return fail(err)
 				}

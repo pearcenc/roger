@@ -77,27 +77,21 @@ def up(origin):
     config = json.loads((STATE / 'roger.json').read_text())
     config['sourceAddresses'] = {h: [source + '/32'] for h in ['e2e-sshd', 'e2e-other']}
     (STATE / 'roger.json').write_text(json.dumps(config, indent=2) + '\n')
-    identity = run(['ssh-keygen', '-y', '-f', STATE / 'identity'], True).strip()
-    write_new(STATE / 'policy.json', {'v': 1, 'requesters': [{'id': 'e2e-agent', 'label': 'E2E agent', 'publicKey': identity}],
-        'hosts': [{'id': h, 'name': h, 'kind': 'ssh',
-                   'requesters': [{'id': 'e2e-agent', 'allowedAccounts': ['agent-ops'], 'allowedSourceCIDRs': [source + '/32']}]}
+    write_new(STATE / 'policy.json', {'v': 1, 'requesters': [],
+        'hosts': [{'id': h, 'name': h, 'kind': 'ssh', 'requesters': []}
                   for h in ['e2e-sshd', 'e2e-other']]})
-    write_new(STATE / 'hosts.json', {'version': 1, 'hosts': [
-        {'id': h, 'name': h, 'kind': 'ssh', 'address': '127.0.0.1', 'port': 2222,
-         'caFingerprint': 'SHA256:' + 'A' * 43, 'accounts': ['agent-ops', 'other-user']}
-        for h in ['e2e-sshd', 'e2e-other']]})
     print(f'Recovery login passed. Observed source: {source}/32')
     prepare_broker(origin)
-    print('Build with POLICY_FILE=e2e/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve, open a pairing window, and register Roger in Settings. Compare the CA fingerprint and explicitly enroll it as documented in m2-online.md.')
+    print('Build with POLICY_FILE=e2e/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve, open a pairing window, and register Roger in Settings. Compare the CA fingerprint and explicitly enroll it as documented in m2-online.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
 
 
 def prepare_broker(origin):
-    policy = json.loads((STATE / 'policy.json').read_text())
-    requester = policy['requesters'][0]
-    write_new(STATE / 'requesters.json', {'version': 1, 'requesters': [
-        {'id': requester['id'], 'publicKey': requester['publicKey'], 'access': [{'host': h['id']} for h in policy['hosts'] if h['kind'] == 'ssh']}]})
+    hosts = [
+        {'id': h, 'name': h, 'kind': 'ssh', 'address': '127.0.0.1', 'port': 2222,
+         'caFingerprint': 'SHA256:' + 'A' * 43, 'accounts': ['agent-ops', 'other-user']}
+        for h in ['e2e-sshd', 'e2e-other']]
     write_new(STATE / 'broker.json', {'brokerId': 'm2-test', 'advertisedOrigin': origin,
-        'listen': '127.0.0.1:8767', 'stateDir': str(STATE / 'broker-state'), 'configDir': str(STATE),
+        'listen': '127.0.0.1:8767', 'stateDir': str(STATE / 'broker-state'), 'hosts': hosts,
         'limits': {'pendingPerRequester': 5, 'pendingTotal': 100, 'createPerMinute': 20}, 'apns': {'enabled': False}, 'log': {'level': 'info'}})
     run(['go', 'build', '-o', 'build/roger-broker', './cmd/roger-broker'])
 

@@ -21,6 +21,14 @@ func TestDynamicRequesterEnrollment(t *testing.T) {
 			t.Fatal(response.Code, response.Body.String())
 		}
 	}
+	pendingRequest := b.request(t, "e")
+	pendingRequest.RequesterID = "dynamic-agent"
+	pendingIntent, err := intents.Certificate(pendingRequest, b.config.AdvertisedOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pendingRequest.IntentSignature = agent.raw(t, pendingIntent.Message())
+	requireCode(t, b.call(t, agent, "POST", "/v1/requests", encoded(t, pendingRequest)), 403)
 	// Possession of an unknown key and a claimed name grants no access.
 	if r := b.call(t, agent, "GET", "/v1/hosts", nil); r.Code != 403 {
 		t.Fatal(r.Code)

@@ -203,9 +203,22 @@ Denying works the same way for shell, item-release, and item-list requests.
 
 | ID | Requirement |
 | --- | --- |
-| IOS-025 | The app scans the pairing QR code with the camera and also accepts a QR image from Photos or Files and a typed URL. It validates the payload under PRO-036, shows the broker origin, and saves it only after the user confirms. It bounds input size before parsing. |
-| IOS-026 | After the broker URL is saved and the CA key exists, the app registers under PRO-026 and then shows that the broker holds its registration, with the CA fingerprint to compare. It explains that requests arrive once the operator names that fingerprint for a host in the broker's manifest. It re-reads `GET /v1/phones/me` on each foreground and reports a registration the broker no longer accepts. |
+| IOS-025 | The app accepts a typed broker HTTPS URL, validates it under PRO-036, displays the origin, and saves it after the operator taps Connect. No pairing QR scanner, Photos import or Files import is required. |
+| IOS-026 | After the broker URL is saved and the CA key exists, the app registers under PRO-026, then performs notification setup under IOS-030 as part of that same pairing flow. Registration success and notification readiness are separate facts. With sending configured, alert permission allowed, an APNs device token obtained, and broker acceptance of that token, it shows “Connected — notifications ready”. Otherwise pairing still completes, and it shows “Notifications unavailable — open Roger to check requests”, with the specific cause in Settings. It shows the CA fingerprint for host enrollment and explains that default routing installs no SSH trust. It re-reads `GET /v1/phones/me` on each foreground and reports a registration no longer accepted by the broker. |
 | IOS-027 | The app exports the CA public key through the share sheet as a file holding one line of OpenSSH public-key text, and shows its fingerprint in Settings. There is no CA QR-code action. Export is available with no broker configured. |
+
+### Vault metadata publication
+
+When paired with a broker that enables metadata discovery, Settings for each
+configured vault offers **Publish item metadata** and, after publication,
+**Refresh published metadata**. The action explains broker retention and
+approval-free access by requesters authorized for that vault, then performs one
+fresh biometric-authorized overview read and publishes the complete catalog
+under SEC-025 through SEC-028. Settings reports the last successful publication
+time and upload failures without claiming a failed upload updated the catalog.
+Notification delivery and publication are separate; no background push initiates
+a vault read. Ordinary secret approvals remain unchanged. This action is M5
+scope, pending implementation.
 
 ## 7. Networking
 
@@ -218,7 +231,7 @@ Denying works the same way for shell, item-release, and item-list requests.
 
 | ID | Requirement |
 | --- | --- |
-| IOS-030 | Push is optional. When enabled, the app requests alert authorization, registers for remote notifications, and uploads the device token under PRO-027 whenever it changes. It tracks three facts separately: the system notification permission, whether APNs issued a device token, and whether the broker accepted that token (IOS-043). Tapping a notification opens the main screen and fetches from the broker; it never approves or denies. The app defines no notification actions. It uses ordinary alert notifications, not time-sensitive or critical ones. With notification permission denied, the app works by foreground refresh. |
+| IOS-030 | During initial pairing the app checks broker push configuration, requests alert permission, registers for remote notifications, and uploads the device token under PRO-027. Denial, a missing broker configuration, or token/transport failure does not undo phone registration or prevent foreground use. Failed token uploads retry automatically, and changed tokens replace the old registration. Settings tracks broker push configuration, permission, token issuance, token acceptance and APNs environment separately. “Notifications ready” describes setup, never proof of delivery. Tapping a notification opens the main screen and fetches requests; it never approves or denies. The app defines no notification actions and uses ordinary alerts, not time-sensitive or critical ones. |
 
 Receiving the device token requires a `UIApplicationDelegateAdaptor`. Sandbox and production APNs environments must match the provisioning profile; `build.sh` checks this.
 

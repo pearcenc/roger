@@ -43,9 +43,9 @@ and a locally opened registration window.
 
 ## Build and run
 
-Use the private synthetic scenario under ignored `e2e/`. `hosts.json` is the
-manifest, `requesters.json` enrolls requester keys/access, and `policy.json` is the
-independent phone policy. See the protocol's schemas. Use the container's observed
+Use the private synthetic scenario under ignored `e2e/`. The `hosts` array in `broker.json` is the
+host inventory; requester identities use phone-approved enrollment in SQLite.
+`policy.json` is the independent phone policy. See the protocol's schemas. Use the container's observed
 source address, not the Mac's localhost address, for its source guardrail.
 
 ```sh
@@ -65,7 +65,10 @@ A minimal broker config, with absolute local paths and private permissions:
   "advertisedOrigin": "https://your-mac.your-tailnet.ts.net:8445",
   "listen": "127.0.0.1:8767",
   "stateDir": "/absolute/private/path/e2e/broker-state",
-  "configDir": "/absolute/private/path/e2e",
+  "hosts": [
+    {"id": "e2e-sshd", "name": "E2E", "kind": "ssh", "address": "127.0.0.1",
+     "port": 2222, "caFingerprint": "SHA256:REPLACE_WITH_PHONE_CA_FINGERPRINT"}
+  ],
   "limits": {"pendingPerRequester": 5, "pendingTotal": 100, "createPerMinute": 20},
   "apns": {"enabled": false},
   "log": {"level": "info"}
@@ -88,8 +91,10 @@ POLICY_FILE=e2e/policy.json APNS_ENVIRONMENT='' BUILD_NUMBER=3 ./build.sh --inst
 In Roger Settings, create the CA if needed, enter the exact HTTPS origin, and tap
 Register this phone while the local pairing command waits. Compare its CA
 fingerprint with the one in Settings and explicitly enroll the public CA on the
-disposable host. `hosts.json` must name that fingerprint. Restart the broker after
-a manifest or requester-registry change; it does not reload configuration.
+disposable host. Each host in `broker.json` must name that fingerprint. Restart the broker after
+a config change; it does not reload configuration.
+
+Enroll the requester with `build/roger --config e2e/roger.json register --broker HTTPS_ORIGIN --id e2e-agent --name "E2E agent"`, and approve its hosts on the phone. No requester config file is needed.
 
 With Roger open:
 

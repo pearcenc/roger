@@ -9,8 +9,11 @@ There is no supported offline request, file import, or certificate-return flow.
 CA public-key export remains a separate host-enrollment operation.
 
 This pulls the authenticated certificate queue and foreground polling into M2.
-M3 retains the broader broker hardening/fault catalog and pairing QR UX; APNs and
-secret release remain later milestones. M2 must not substitute an unsigned demo
+The original scope left pairing QR UX in M3 and APNs later. The November 14
+[M3 scope revision](../spec/00-overview.md#milestones) supersedes that plan:
+typed URL entry, automatic first-phone registration and default routing, and
+APNs setup/delivery now belong to M3; pairing QR UX is removed. Secret release
+remains later. M2 must not substitute an unsigned demo
 helper, embedded bearer token, request-supplied principal, or simulated signing.
 The requester intent, local policy, fixed-shape certificate and enclave custody
 requirements continue to apply. Broker state and acknowledged decisions must be

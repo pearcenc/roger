@@ -53,16 +53,6 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, body []byte,
 		}
 		blob = registrationKey.Marshal()
 		identity.PhoneID = fingerprint
-	} else if key := s.registry.Keys[fingerprint]; key != nil {
-		blob = key.Marshal()
-		for id, requester := range s.registry.Requesters {
-			parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(requester.PublicKey))
-			if err == nil && ssh.FingerprintSHA256(parsed) == fingerprint {
-				identity.RequesterID = id
-				identity.Requester = requester
-				break
-			}
-		}
 	} else if enrolled, err := s.store.enrollment(ctx, fingerprint); err == nil {
 		key, err := parseKey(enrolled.PublicKey)
 		if err != nil {

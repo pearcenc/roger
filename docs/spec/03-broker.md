@@ -15,12 +15,12 @@ internal/sshcert/          strict certificate checks over golang.org/x/crypto/ss
 internal/api/              JSON request and response types; error codes
 internal/intents/          typed API request validation and canonical intent construction
 internal/config/           broker configuration loading and validation
-internal/manifest/         hosts.json and requesters.json loading and validation
+internal/manifest/         configured host inventory validation
 internal/store/            SQLite schema, migrations, repositories, compare-and-set transitions
 internal/auth/             request-signature verification; caller identity
 internal/httpserver/       routing, middleware, handlers
 internal/requests/         request lifecycle
-internal/pairing/          setup window; terminal QR rendering
+internal/pairing/          initial registration; explicit setup windows
 internal/apns/             APNs provider client
 internal/sealed/           sealed results: HPKE context and opening; used by roger only
 internal/audit/            event types; recording; JSON Lines stream
@@ -30,7 +30,7 @@ internal/testutil/         fake phone, sshd harness, fault points
 
 | ID | Requirement |
 | --- | --- |
-| BRK-001 | All Go code lives in one module at the repository root and builds two binaries, `roger-broker` and `roger`, for macOS and Linux without cgo. Packages under `internal/` follow the layout above. `roger-broker` MUST NOT import `internal/sealed`: it has no code that can open a sealed result. No Go package imports a 1Password SDK, runs `op`, or holds a 1Password credential. Dependencies are limited to the standard library, which supplies HPKE as `crypto/hpke`, `golang.org/x/crypto`, `golang.org/x/sync`, a pure-Go SQLite driver, and a QR encoder; any addition needs a recorded reason. |
+| BRK-001 | All Go code lives in one module at the repository root and builds two binaries, `roger-broker` and `roger`, for macOS and Linux without cgo. Packages under `internal/` follow the layout above. `roger-broker` MUST NOT import `internal/sealed`: it has no code that can open a sealed result. No Go package imports a 1Password SDK, runs `op`, or holds a 1Password credential. Dependencies are limited to the standard library, which supplies HPKE as `crypto/hpke`, `golang.org/x/crypto`, `golang.org/x/sync`, a pure-Go SQLite driver; any addition needs a recorded reason. |
 
 ## 2. Configuration
 
@@ -42,8 +42,12 @@ The broker reads one JSON file, given by `--config`:
   "advertisedOrigin": "https://broker.example",
   "listen": "127.0.0.1:8443",
   "stateDir": "/var/lib/roger",
-  "configDir": "/etc/roger",
+  "hosts": [
+    {"id": "storage-01", "name": "Storage", "kind": "ssh",
+     "address": "storage.example", "port": 22, "accounts": ["agent-ops"]}
+  ],
   "limits": {"pendingPerRequester": 5, "pendingTotal": 100, "createPerMinute": 6},
+  "discovery": {"enabled": false},
   "apns": {
     "enabled": false,
     "teamId": "<apple-team-id>",
@@ -56,7 +60,7 @@ The broker reads one JSON file, given by `--config`:
 
 | ID | Requirement |
 | --- | --- |
-| BRK-002 | The broker decodes configuration strictly and validates it completely at startup. An unknown member, a missing required value, an `advertisedOrigin` that is not an `https` origin, an unreadable referenced file, or an invalid manifest or requester registry prevents startup with a message naming the problem. No address, Apple identifier, key path, or storage path is compiled in. |
+| BRK-002 | The broker decodes configuration strictly and validates it completely at startup. An unknown member, a missing required value, an `advertisedOrigin` that is not an `https` origin, an unreadable referenced file, or an invalid embedded host inventory prevents startup with a message naming the problem. No address, Apple identifier, key path, or storage path is compiled in. |
 | BRK-003 | The broker serves plain HTTP on a loopback address and refuses to start with any other `listen` address. It has no flag that lifts this. It does not terminate TLS, obtain certificates, or hold TLS keys. The operator supplies HTTPS in front of it on the same host; the reference deployment is `tailscale serve` forwarding to the loopback listener. |
 | BRK-004 | The broker ignores `X-Forwarded-For`, `Forwarded`, and every other proxy identity header. It records no caller address and shows none to the phone: behind the proxy every peer is the loopback address. |
 | BRK-005 | The broker runs under a dedicated service account, separate from every agent. At startup it sets a `0077` umask, creates its state directory as `0700` and files as `0600`, and refuses to start if its configuration, private files, state directory, or database are readable or writable by group or other, or if its executable or configuration is writable by another non-root user. |
@@ -85,13 +89,13 @@ State lives in `<stateDir>/roger.db`, a SQLite database in WAL mode, and in prot
 | ID | Requirement |
 | --- | --- |
 | BRK-008 | Every `/v1` route except `POST /v1/phones` passes through one middleware that verifies the request signature under PRO-017 and attaches a typed caller identity, either requester or phone, to the request context. Handlers read identity only from that context. The middleware writes nothing to the database for a request that authenticates. Authentication failures are audited under the bounds of AUD-015. |
-| BRK-009 | Authorization is checked in the handler's service call, not only at the route. A requester's access comes from either bootstrap `requesters.json` or a phone-approved durable enrollment, intersected with the manifest under PRO-039; for a vault entry it is all or nothing, with no account and no per-item permission. An `accounts` list that is absent at either layer restricts nothing at that layer, and the broker MUST NOT turn an absent list into a denial: on an enrolled host that restricts no account, any valid account may be requested and still needs the phone's approval. A phone's work comes from the manifest entries that name its CA. A phone can never call requester routes, and a requester can never call phone routes. |
+| BRK-009 | Authorization is checked in the handler's service call, not only at the route. A requester's access comes from a phone-approved durable enrollment, intersected with the manifest under PRO-039; for a vault entry it is all or nothing, with no account and no per-item permission. An `accounts` list absent on the host restricts no accounts at the broker, and the broker MUST NOT turn an absent list into a denial: on an enrolled host that restricts no account, any valid account may be requested and still needs the phone's approval. A phone's work comes from manifest entries that resolve to its CA through an explicit fingerprint or the durable first-paired default. A phone can never call requester routes, and a requester can never call phone routes. |
 
-## 5. Manifest and requester registry
+## 5. Host inventory and requester enrollment
 
 | ID | Requirement |
 | --- | --- |
-| BRK-010 | The broker loads `hosts.json` and `requesters.json` once, at startup, validates them under PRO-038 and PRO-039, and records `config.loaded` with their digests. A change takes effect when the operator restarts the broker; pending requests survive the restart. There is no reload signal. Listing a host is an operator declaration: the broker never claims that host trust is deployed, never deploys it, and never sends manifest content to phones as policy. |
+| BRK-010 | The broker loads one config file at startup, including its required `hosts` array, validates the hosts under PRO-038, and records `config.loaded` with `configDigest`, the SHA-256 fingerprint of the complete file bytes. There is no `configDir`, separate hosts file, or bootstrap requester file. Requester identities and grants come only from durable phone-approved enrollment (PRO-039). A change takes effect when the operator restarts the broker; pending requests survive the restart. There is no reload signal. Listing a host is an operator declaration: the broker never claims that host trust is deployed, never deploys it, and never sends manifest content to phones as policy. |
 
 ## 6. Pairing and phone administration
 
@@ -100,44 +104,55 @@ Phone administration is a set of local CLI commands that operate on the state da
 | Command | Effect |
 | --- | --- |
 | `roger-broker serve --config FILE` | Run the service |
-| `roger-broker pair [--window 10m] [--png FILE]` | Open a setup window, print the pairing QR code, wait for one registration, print the result |
+| `roger-broker pair [--window 10m] --config FILE` | Explicitly open registration for an additional or replacement phone; print the HTTPS URL and registration result |
 | `roger-broker phone list` | List phones with fingerprints and whether each is revoked |
 | `roger-broker phone revoke PHONE` | Revoke a phone |
-| `roger-broker manifest validate [DIR]` | Validate `hosts.json` and `requesters.json` before a restart |
+| `roger-broker config validate --config FILE` | Validate the single config and its hosts before a restart |
 
 | ID | Requirement |
 | --- | --- |
-| BRK-011 | `pair` records a setup window with an expiry, then prints the payload of PRO-036 as a terminal QR code drawn with Unicode half-block characters and a quiet border of at least four modules. `--png` also writes the QR code as an image file. The command prints the plain URL beneath the code. The window closes when it expires, when one registration is accepted, or when the command exits. |
-| BRK-012 | On an accepted registration the broker stores the phone by fingerprint, saves the CA public key as one line of OpenSSH public-key text in `<stateDir>/phone-ca/<fingerprint>.pub`, and prints the saved path, the CA fingerprint, and instructions to install the key on intended hosts, configure host-qualified principals, and name the fingerprint in `hosts.json`. The file name uses the URL-safe base64 form of the fingerprint. Registration is handled under PRO-026: repeats are idempotent, and nothing existing is replaced. |
-| BRK-013 | A registered phone receives no request until a manifest host entry names its CA fingerprint; writing that fingerprint into `hosts.json` is the operator's grant, and there is no other. The `pair` output tells the operator to compare the printed fingerprint with the one on the phone, and to confirm that the phone itself reports a completed registration, before doing so. `revoke` takes effect on the next request and expires that phone's pending work as undeliverable. Registration and revocation each emit an audit event. |
+| BRK-011 | The permanent broker service starts in initial-registration mode on a fresh database and stays in it until the first successful phone registration. It records closure and the default phone durably and atomically under PRO-026. Existing installations remain closed on upgrade; revocation, deletion and restart do not reopen registration or change the default. For later enrollment only, `pair` opens a bounded setup window, prints the plain advertised HTTPS origin and waits for one registration. That window closes on expiry, use or command exit. No pairing QR generation or `--png` flag is required. |
+| BRK-012 | On an accepted registration the broker stores the phone by fingerprint, saves the CA public key as one line of OpenSSH public-key text in `<stateDir>/phone-ca/<fingerprint>.pub`, and prints the saved path, the CA fingerprint, and instructions to install the key on intended hosts, configure host-qualified principals, and optionally name an explicit fingerprint in the config's `hosts` array to override default routing. The file name uses the URL-safe base64 form of the fingerprint. Registration is handled under PRO-026: repeats are idempotent, and nothing existing is replaced. |
+| BRK-013 | Configured hosts without an explicit CA fingerprint route to the durably recorded first-paired phone. Explicit fingerprints override that default. Revoking the default leaves those hosts unavailable until an operator explicitly changes routing; a later phone never inherits it automatically. Registration installs no SSH trust; before installing a CA on a host the operator still compares its fingerprint with the phone and confirms completed registration. Revocation takes effect on the next request and atomically expires that phone's pending work. Registration and revocation emit audit events. |
 
-Example `pair` output after a registration:
+Example human-readable registration instructions (from `pair`, or local phone administration after automatic first pairing; service stdout remains JSONL):
 
 ```text
 Phone CA public key saved to: /var/lib/roger/phone-ca/SHA256_<fingerprint>.pub
 CA fingerprint: SHA256:<fingerprint>
 
 Compare the fingerprint above with the one shown on the phone, and check that
-the phone reports it is registered. This phone receives no request yet.
+the phone reports it is registered. The first paired phone is the default route
+for configured hosts without an explicit CA fingerprint.
 
 Install this public key in the trusted user CA configuration on each intended host.
 Configure each host/account to accept its host-qualified principals.
-To send this phone requests for a host, set that host's caFingerprint in
-/etc/roger/hosts.json to the fingerprint above and restart the broker.
+For explicit routing, set a host's caFingerprint in /etc/roger/broker.json
+to the fingerprint above and restart the broker. Routing installs no SSH trust.
 ```
 
 ## 7. Request lifecycle
 
 | ID | Requirement |
 | --- | --- |
-| BRK-014 | On `POST /v1/requests` the broker takes the request's kind from the `kind` of the named host in the manifest, validates the body for that kind under PRO-021 and PRO-049, verifies the matching intent under PRO-024, checks that the requester's bootstrap entry or approved enrollment lists the host and, for a certificate request, that the manifest and the registry permit the account, and resolves the target phone from the host's `caFingerprint`. If no registered, unrevoked phone has that CA, it answers `forbidden`. It applies the item rule of PRO-043 to a secret request. The broker checks the source addresses for form only: whether the requested account and CIDRs are acceptable is decided on the phone. The broker does not contact 1Password, does not check the item's name, and does nothing with the recipient key but check its length and store it. It then stores the exact body bytes in a transaction, then emits `request.created` on stdout and schedules a push. |
+| BRK-014 | On `POST /v1/requests` the broker takes the request's kind from the `kind` of the named host in the manifest, validates the body for that kind under PRO-021 and PRO-049, verifies the matching intent under PRO-024, checks that the requester's approved enrollment lists the host and, for a certificate request, that the configured host permits the account, and resolves the target phone from the host's explicit `caFingerprint` or durable first-paired default. If no registered, unrevoked phone has that CA, it answers `forbidden`. It applies the item rule of PRO-043 to a secret request. The broker checks the source addresses for form only: whether the requested account and CIDRs are acceptable is decided on the phone. The broker does not contact 1Password, does not check the item's name, and does nothing with the recipient key but check its length and store it. It then stores the exact body bytes in a transaction, then emits `request.created` on stdout and schedules a push. |
 | BRK-015 | State transitions use a single `UPDATE … WHERE state = ?` compare-and-set and treat zero affected rows as a lost race. A sweeper moves requests past their deadline to `expired`; handlers also apply expiry lazily on read so that a late sweeper cannot extend a deadline. |
-| BRK-016 | On an approval upload for a certificate request the broker parses the certificate with the strict checks of PRO-011 and verifies: the leaf key equals the request's key; the signature key fingerprint equals both the uploading phone's registered CA fingerprint and the manifest's `caFingerprint` for the host; the signature is valid; the key ID is `roger:<requestId>`; and `validBefore` is in the future. It compares the principal and the options with nothing: the broker holds no policy, and `sshd` is what enforces those fields. An artifact that fails is rejected, audited as `request.result.invalid`, and leaves the request `pending`. A valid artifact and the transition to `issued` are stored in one transaction. After commit, the broker attempts to emit `ssh.certificate.stored`, including the serial, before writing the response (AUD-007). |
+| BRK-016 | On an approval upload for a certificate request the broker parses the certificate with the strict checks of PRO-011 and verifies: the leaf key equals the request's key; the signature key fingerprint equals both the uploading phone's registered CA fingerprint and the resolved CA fingerprint for the host; the signature is valid; the key ID is `roger:<requestId>`; and `validBefore` is in the future. It compares the principal and the options with nothing: the broker holds no policy, and `sshd` is what enforces those fields. An artifact that fails is rejected, audited as `request.result.invalid`, and leaves the request `pending`. A valid artifact and the transition to `issued` are stored in one transaction. After commit, the broker attempts to emit `ssh.certificate.stored`, including the serial, before writing the response (AUD-007). |
 | BRK-028 | On an approval upload for a secret request the broker checks the body under PRO-051 and nothing more: it cannot open a sealed result and does not try. It stores the sealed bytes, their SHA-256, and the transition to `released` in one transaction, with idempotency under PRO-029 over that digest. After commit, it attempts to emit `secret.result.stored` with the digest before writing the response (AUD-007). An upload that fails PRO-051, such as a `certificate` for a secret request, a `sealedResult` for a certificate request, both members, or a sealed result outside the size bounds, is rejected, audited as `request.result.invalid`, and leaves the request `pending`. The sweeper deletes a sealed result's bytes when the request's `expiresAt` passes and keeps the digest; handlers apply the same rule lazily on read. Sealed results appear in no log, audit event, or error message. |
 | BRK-027 | On a denial upload the broker validates the denial code and the optional note under PRO-048, and stores the code, the note, and the transition to `denied` in one transaction before it answers `200`. Idempotency follows PRO-029 over the code and the exact note. After commit it emits `request.denied` with the denial code and without the note. The note is returned only to the owning requester, through `GET /v1/requests/{id}` and its long poll. The broker adds no route, state, or lifecycle for it. |
 | BRK-017 | Long polls wait on an in-process notification keyed by request ID, with the request's context and the `wait` bound, and always re-read state from the database before answering. The certificate, the sealed result, or a denial's code and note, is returned only to the authenticated owner. The broker records nothing about whether or when the owner fetched it. |
 | BRK-018 | The broker has no code path that generates, imports, or uses an SSH CA private key of any kind, and it never receives a requester's ephemeral private key, whether a leaf key or the private half of a recipient key. A certificate request whose `publicKey` member is not a bare `ssh-ed25519` public key is rejected. |
 | BRK-019 | The broker enforces the per-requester pending bound, the total pending bound, and the per-requester creation rate from configuration, answering `rate_limited`. It collapses pushes so that one phone receives at most one push per 5 seconds. It offers no bulk-approval facility. |
+
+### Optional metadata discovery
+
+`discovery.enabled` is optional and defaults to false. When enabled, the broker
+accepts operator-published metadata catalogs from the phone responsible for a
+vault entry and retains the latest complete snapshot in SQLite. It serves those
+catalogs to authenticated requesters with current approved access to that vault
+without creating an approval request. The broker still holds no 1Password token
+and makes no connection to 1Password. Publication, retention, authorization and
+staleness follow SEC-025 through SEC-028. This is M5 scope, pending implementation.
 
 ## 8. Notifications
 
@@ -212,7 +227,7 @@ with the proposed Ed25519 key using ordinary Roger HTTP authentication. The CA
 fingerprint selects an already paired phone; it is public, not a credential.
 It can be omitted only when exactly one unrevoked phone exists. The immutable
 ID/key proposal enters SQLite as pending. ID/key replacement is refused, including
-collisions with bootstrap requesters. Pending and denied keys can only read their
+identity/key collisions with existing durable enrollments. Pending and denied keys can only read their
 own enrollment through `GET /v1/requesters/me`; they cannot list hosts or create
 login requests. The pending enrollment count is bounded by `pendingTotal`.
 
@@ -227,7 +242,7 @@ not by itself create phone trust. Each SSH intent is independently verified with
 the locally approved key. Dynamic grants authorize asking for a host, with the
 manifest's account restrictions still applied; account and source choices are
 reviewed in each biometric approval. Host routing changes cannot transfer a
-dynamic grant to another phone. Bootstrap configuration remains supported.
+dynamic grant to another phone. There is no bootstrap requester configuration.
 
 The CLI waits for approval, returns 2 for denial, and can resume pending enrollment
 by rerunning the same command. Registration names are self-proposed until the

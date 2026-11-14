@@ -82,29 +82,12 @@ func setupBroker(t *testing.T) *testBroker {
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	b.config = Config{BrokerID: "test", AdvertisedOrigin: "https://broker.test", Listen: "127.0.0.1:0", StateDir: filepath.Join(root, "state"), ConfigDir: root}
+	b.config = Config{BrokerID: "test", AdvertisedOrigin: "https://broker.test", Listen: "127.0.0.1:0", StateDir: filepath.Join(root, "state")}
 	b.config.Limits.PendingPerRequester = 5
 	b.config.Limits.PendingTotal = 100
 	b.config.Limits.CreatePerMinute = 20
-	write := func(name string, value any) {
-		t.Helper()
-		data, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("hosts.json", struct {
-		Version int        `json:"version"`
-		Hosts   []api.Host `json:"hosts"`
-	}{1, []api.Host{{ID: "test-host", Name: "Test", Kind: "ssh", Address: "127.0.0.1", Port: 2222, CAFingerprint: ssh.FingerprintSHA256(b.ca.signer.PublicKey())}}})
-	write("requesters.json", struct {
-		Version    int         `json:"version"`
-		Requesters []requester `json:"requesters"`
-	}{1, []requester{{ID: "test-agent", PublicKey: string(ssh.MarshalAuthorizedKey(b.requester.signer.PublicKey())), Access: []access{{Host: "test-host"}}}}})
-	registry, err := LoadRegistry(root)
+	b.config.Hosts = []api.Host{{ID: "test-host", Name: "Test", Kind: "ssh", Address: "127.0.0.1", Port: 2222, CAFingerprint: ssh.FingerprintSHA256(b.ca.signer.PublicKey())}}
+	registry, err := registryFromConfig(b.config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +137,15 @@ func (b *testBroker) register(t *testing.T) {
 			t.Fatal(response.Code, response.Body.String())
 		}
 	}
+	// Queue tests use the same phone-approved enrollment as production.
+	fp := ssh.FingerprintSHA256(b.requester.signer.PublicKey())
+	if _, err := b.store.enrollment(t.Context(), fp); err == nil {
+		return
+	}
+	enrollment := api.RequesterRegistration{V: 1, ID: "test-agent", Label: "Test agent", PublicKey: string(ssh.MarshalAuthorizedKey(b.requester.signer.PublicKey())), CAFingerprint: ssh.FingerprintSHA256(b.ca.signer.PublicKey())}
+	requireCode(t, b.call(t, b.requester, "POST", "/v1/requesters", encoded(t, enrollment)), 200)
+	requireCode(t, b.call(t, b.phone, "POST", "/v1/enrollments/test-agent/result", encoded(t, api.EnrollmentDecision{V: 1, Decision: "approved", Hosts: []string{"test-host"}})), 200)
+
 }
 func (b *testBroker) request(t *testing.T, id string) api.CertificateRequest {
 	t.Helper()

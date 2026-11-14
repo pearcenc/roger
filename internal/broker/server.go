@@ -161,7 +161,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		return err
 	}
 	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192}
-	s.audit(ctx, "config.loaded", "loaded", slog.String("manifestDigest", s.registry.ManifestDigest), slog.String("registryDigest", s.registry.RegistryDigest))
+	s.audit(ctx, "config.loaded", "loaded", slog.String("configDigest", s.registry.ManifestDigest))
 	serveError := make(chan error, 1)
 	go func() { serveError <- server.Serve(listener) }()
 	ticker := time.NewTicker(time.Second)
