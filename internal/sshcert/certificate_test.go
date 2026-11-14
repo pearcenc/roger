@@ -32,7 +32,7 @@ func TestFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if certificate.KeyId != "roger:0123456789abcdef0123456789abcdef" || len(certificate.ValidPrincipals) != 1 || certificate.ValidPrincipals[0] != "example:test-host:agent" {
+			if certificate.KeyId != "roger:0123456789abcdef0123456789abcdef" || len(certificate.ValidPrincipals) != 1 || certificate.ValidPrincipals[0] != "test-host:agent" {
 				t.Fatal("unexpected reference fields")
 			}
 		})

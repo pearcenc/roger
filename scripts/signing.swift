@@ -154,6 +154,11 @@ func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
     let text = try String(contentsOfFile: "Resources/Info.plist", encoding: .utf8)
         .replacingOccurrences(of: "@BUNDLE_ID@", with: config["BUNDLE_ID"])
     var info = try plist(Data(text.utf8))
+    if let build = ProcessInfo.processInfo.environment["BUILD_NUMBER"] {
+        try require(build.range(of: "^[1-9][0-9]{0,3}(\\.[0-9]{1,2}){0,2}$", options: .regularExpression) != nil, "Invalid BUILD_NUMBER")
+        info["CFBundleVersion"] = build
+    }
+    info["RogerKeychainAccessGroup"] = config.appID
     info["DTPlatformName"] = "iphoneos"
     info["DTPlatformVersion"] = sdkVersion
     info["DTSDKName"] = "iphoneos" + sdkVersion
@@ -167,7 +172,7 @@ func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
     try fm.copyItem(atPath: "build/AppLogo.png", toPath: app + "/AppLogo.png")
     let policy = try Data(contentsOf: URL(fileURLWithPath: config["POLICY_FILE"]))
     let policyObject = try object(policy)
-    try require((policyObject["v"] as? Int) == 1 && policyObject["requesters"] is [Any] && policyObject["hosts"] is [[String: Any]], "POLICY_FILE must be a v1 phone policy; full validation begins in M1")
+    try require((policyObject["v"] as? Int) == 1 && policyObject["requesters"] is [Any] && policyObject["hosts"] is [[String: Any]], "POLICY_FILE must be a v1 phone policy; run RogerPolicyCheck for full validation")
     try policy.write(to: URL(fileURLWithPath: app + "/policy.json"))
     print("Policy SHA256 \(sha256(policy))")
     if (policyObject["hosts"] as? [[String: Any]] ?? []).contains(where: { $0["kind"] as? String == "vault" }) {

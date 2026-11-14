@@ -26,13 +26,13 @@ public struct SSHCertificatePrefix: Sendable {
     public let data: Data
     public let contents: SSHCertificateContents
 
-    public init(requestId: String, leafKey: SSHPublicKey, principalPrefix: String,
+    public init(requestId: String, leafKey: SSHPublicKey, hostID: String,
                 account: SSHAccount, sources: SourceAddresses, approvalTime: UInt64,
                 caKey: SSHPublicKey,
                 randomBytes: (Int) throws -> Data = SSHCertificatePrefix.systemRandomBytes) throws {
         guard requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil,
               leafKey.algorithm == "ssh-ed25519", caKey.algorithm == "ecdsa-sha2-nistp256",
-              CertificateCodec.principal(principalPrefix, maximum: 222),
+              CertificateIntent.identifier(hostID),
               approvalTime >= 60, approvalTime <= UInt64.max - 300 else { throw WireError.invalid }
         let nonce = try randomBytes(32)
         guard nonce.count == 32 else { throw WireError.invalid }
@@ -44,7 +44,7 @@ public struct SSHCertificatePrefix: Sendable {
         } while serial == 0
         let expected = SSHCertificateContents(
             nonce: nonce, leafKey: leafKey, serial: serial, requestId: requestId,
-            principal: principalPrefix + ":" + account.value,
+            principal: hostID + ":" + account.value,
             validAfter: approvalTime - 60, validBefore: approvalTime + 300,
             sources: sources, caKey: caKey)
         let encoded = try CertificateCodec.encode(expected)

@@ -1,0 +1,88 @@
+package broker
+
+import (
+	"bytes"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"net/http"
+	"unicode/utf8"
+
+	"github.com/joshpearce/roger/internal/api"
+	"golang.org/x/crypto/ssh"
+)
+
+var errConflict = errors.New("conflict")
+var errForbidden = errors.New("forbidden")
+
+func (s *Server) registerBody(w http.ResponseWriter, r *http.Request, body []byte) {
+	var registration api.Registration
+	if api.Decode(body, &registration) != nil || registration.V != 1 || !utf8.ValidString(registration.DeviceLabel) || len(registration.DeviceLabel) > 256 {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	transport, err := api.ParsePublicKey(registration.TransportKey)
+	if err != nil || transport.Type() != ssh.KeyAlgoECDSA256 {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	ca, err := api.ParsePublicKey(registration.CAKey)
+	if err != nil || ca.Type() != ssh.KeyAlgoECDSA256 || bytes.Equal(ca.Marshal(), transport.Marshal()) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	caller, err := s.authenticate(r.Context(), r, body, transport)
+	if err != nil {
+		problem(w, 401, "unauthenticated", "")
+		return
+	}
+	fingerprint := ssh.FingerprintSHA256(ca)
+	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
+		var existing, existingID []byte
+		err := tx.QueryRowContext(r.Context(), "SELECT registration,id FROM phones WHERE id=? OR ca_fingerprint=?", caller.PhoneID, fingerprint).Scan(&existing, &existingID)
+		if err == nil {
+			if !bytes.Equal(existing, body) || string(existingID) != caller.PhoneID {
+				return errConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var window string
+		if err = tx.QueryRowContext(r.Context(), "SELECT id FROM setup_windows WHERE consumed=0 AND expires>? ORDER BY expires LIMIT 1", s.now()).Scan(&window); errors.Is(err, sql.ErrNoRows) {
+			return errForbidden
+		} else if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(r.Context(), "INSERT INTO phones(id,transport_key,ca_fingerprint,ca_key,registration) VALUES (?,?,?,?,?)", caller.PhoneID, transport.Marshal(), fingerprint, ca.Marshal(), body); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(r.Context(), "UPDATE setup_windows SET consumed=1,phone_id=? WHERE id=? AND consumed=0", caller.PhoneID, window)
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, errConflict) {
+			problem(w, 409, "conflict", "")
+		} else if errors.Is(err, errForbidden) {
+			problem(w, 403, "forbidden", "")
+		} else {
+			problem(w, 500, "internal", "")
+		}
+		return
+	}
+	if err = s.store.saveCA(s.config.StateDir, fingerprint, string(ssh.MarshalAuthorizedKey(ca))); err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	s.audit(r.Context(), "phone.registered", "registered", slog.String("approverFingerprint", caller.PhoneID), slog.String("caFingerprint", fingerprint))
+	writeJSON(w, 200, api.Phone{V: 1, PhoneID: caller.PhoneID, CAFingerprint: fingerprint})
+}
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	c := identity(r)
+	if c.PhoneID == "" {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	writeJSON(w, 200, api.Phone{V: 1, PhoneID: c.PhoneID, CAFingerprint: c.CAFingerprint, ServerTime: s.now()})
+}

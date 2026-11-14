@@ -10,7 +10,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 
 | ID | Requirement |
 | --- | --- |
-| AUD-001 | Running services write audit events and structured operational logs as JSON Lines on stdout. Each line is one complete JSON object; a serialized writer prevents interleaving. Plain-text diagnostics go to stderr. Audit events are identified by their `event` field. Roger stores no audit table or logging cursor and provides no `audit stream` or `audit prune` command. It contains no audit file writer or syslog, OTLP, or vendor-specific exporter. CLI data output, especially the item list that `mint secrets list` prints, is not a service log stream and MUST NOT be mixed with logs. The phone is not a service and emits no audit stream: its record is its own history (IOS-031). |
+| AUD-001 | Running services write audit events and structured operational logs as JSON Lines on stdout. Each line is one complete JSON object; a serialized writer prevents interleaving. Plain-text diagnostics go to stderr. Audit events are identified by their `event` field. Roger stores no audit table or logging cursor and provides no `audit stream` or `audit prune` command. It contains no audit file writer or syslog, OTLP, or vendor-specific exporter. CLI data output, especially the item list that `roger secrets list` prints, is not a service log stream and MUST NOT be mixed with logs. The phone is not a service and emits no audit stream: its record is its own history (IOS-031). |
 | AUD-016 | No log-level or verbosity setting can disable, sample, or filter a required audit event family, except for the explicit flood bounds of AUD-015. |
 
 ## 2. Event schema

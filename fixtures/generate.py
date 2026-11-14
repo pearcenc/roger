@@ -68,7 +68,7 @@ def bootstrap(refresh):
         ('several-sources', '192.0.2.10/32,198.51.100.0/24'),
     ], start=1):
         ssh('-q', '-s', ca, '-I', 'roger:' + REQUEST_ID,
-            '-n', 'example:test-host:agent', '-z', str(serial),
+            '-n', 'test-host:agent', '-z', str(serial),
             '-V', '20260101000000Z:20260101000500Z',
             '-O', 'clear', '-O', 'permit-pty', '-O', 'source-address=' + addresses,
             str(leaf) + '.pub')
@@ -233,7 +233,7 @@ def generated(producer='all'):
     requester = {'id': 'test-agent', 'label': 'Synthetic requester',
                  'publicKey': ' '.join((ROOT / 'leaf.pub').read_text().split()[:2])}
     host = {'id': 'test-host', 'name': 'Synthetic host', 'kind': 'ssh',
-            'principalPrefix': 'example:test-host', 'requesters': [{'id': 'test-agent'}]}
+            'requesters': [{'id': 'test-agent'}]}
     policy = {'v': 1, 'requesters': [requester], 'hosts': [host]}
     policies = {'absent': copy.deepcopy(policy)}
     for name, value in [('null', None), ('empty', []), ('populated', ['agent', 'deploy'])]:
@@ -254,10 +254,10 @@ def generated(producer='all'):
         emit(path, value)
         digests[name + '.json'] = 'SHA256:' + base64.b64encode(hashlib.sha256(output[path]).digest()).decode().rstrip('=')
     emit('policy/digests.json', digests)
-    for name in ['missing-prefix', 'unknown-requester', 'token-member']:
+    for name in ['legacy-prefix', 'unknown-requester', 'token-member']:
         value = copy.deepcopy(policy)
-        if name == 'missing-prefix':
-            del value['hosts'][0]['principalPrefix']
+        if name == 'legacy-prefix':
+            value['hosts'][0]['principalPrefix'] = 'example:test-host'
         elif name == 'unknown-requester':
             value['hosts'][0]['requesters'][0]['id'] = 'unknown'
         elif name == 'token-member':

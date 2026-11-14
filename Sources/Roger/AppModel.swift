@@ -1,0 +1,383 @@
+#if os(iOS)
+import Foundation
+import Observation
+import UserNotifications
+import os
+import RogerCore
+
+@MainActor @Observable final class AppModel {
+    private let logger = Logger(subsystem: "Roger", category: "approval")
+    var loaded = false
+    var policy: PhonePolicy?
+    var digest = ""
+    var ca: SSHPublicKey?
+    var keyInvalidated = false
+    var pending: [CertificateRequest] = []
+    var selected: String?
+    var enrollments: [RequesterEnrollment] = []
+    var requesterTrust: [RequesterTrust] = []
+    private var trustURL: URL?
+    private var bundledPolicy: PhonePolicy?
+    var history: [HistoryRecord] = []
+    var message: String?
+    var fatal: String?
+    var busy = false
+    var approvalTime: UInt64?
+    var share: SharedFile?
+    var brokerURLInput = ""
+    var configuredOrigin: String?
+    var connection = "Not configured"
+    var registered = false
+    var hasBrokerRegistration = false
+    var lastContact: Date?
+    var notificationPermission = "Not requested"
+    var notificationsAllowed = false
+    var notificationsDenied = false
+    var serverTime: UInt64?
+    private var keys: KeyStore?
+    private var store: ApprovalLedger?
+    private var client: BrokerClient?
+    private var exportDirectory: URL?
+    private var refreshing = false
+    var now: UInt64 { UInt64(Date().timeIntervalSince1970) }
+
+    func load() async {
+        do {
+            let fm = FileManager.default
+            let directory = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                .appendingPathComponent("Roger", isDirectory: true)
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.complete])
+            var protected = directory; var values = URLResourceValues(); values.isExcludedFromBackup = true
+            try protected.setResourceValues(values)
+            let disk = HistoryStore(directory: directory)
+            let archive = try await disk.load()
+            let store = try ApprovalLedger(records: archive.records, retiredRequestIDs: archive.retiredRequestIDs, storage: disk)
+            let keys = try KeyStore(directory: directory)
+            guard let url = Bundle.main.url(forResource: "policy", withExtension: "json") else { throw KeyFailure(message: "Bundled policy is missing.") }
+            let data = try Data(contentsOf: url)
+            policy = try PhonePolicy.load(data); bundledPolicy = policy; digest = PhonePolicy.digest(data)
+            trustURL = directory.appendingPathComponent("requester-trust.json")
+            if fm.fileExists(atPath: trustURL!.path) {
+                requesterTrust = try JSONDecoder().decode([RequesterTrust].self, from: Data(contentsOf: trustURL!))
+            }
+            self.store = store; self.keys = keys
+            ca = try await keys.publicKey(); keyInvalidated = await keys.isInvalidated(); history = await store.all()
+            exportDirectory = directory.appendingPathComponent("PublicCA", isDirectory: true)
+            try fm.createDirectory(at: exportDirectory!, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+            if let origin = UserDefaults.standard.string(forKey: "brokerOrigin") {
+                brokerURLInput = origin; configuredOrigin = origin
+                hasBrokerRegistration = ca.map { $0.fingerprint == UserDefaults.standard.string(forKey: "registeredBrokerCA") } ?? false
+                client = try BrokerClient(origin: origin, keys: keys)
+                try rebuildPolicy(origin: origin)
+                connection = "Configured; checking registration"
+                await checkConnection()
+            }
+        } catch { fatal = "Approvals disabled: \(error.localizedDescription)" }
+        loaded = true
+    }
+    func refreshNotificationPermission() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        notificationsAllowed = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
+        notificationsDenied = settings.authorizationStatus == .denied
+        switch settings.authorizationStatus {
+        case .notDetermined: notificationPermission = "Not requested"
+        case .denied: notificationPermission = "Off"
+        case .authorized: notificationPermission = "On"
+        case .provisional: notificationPermission = "Quiet delivery"
+        case .ephemeral: notificationPermission = "Temporary permission"
+        @unknown default: notificationPermission = "Unknown"
+        }
+    }
+    func requestNotifications() async {
+        do {
+            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            await refreshNotificationPermission()
+        } catch { message = "Could not request notification permission. Check iOS Settings." }
+    }
+    func register() async {
+        guard !busy, !hasBrokerRegistration, let keys, let ca else { return }
+        busy = true; defer { busy = false }
+        do {
+            let client = try BrokerClient(origin: brokerURLInput, keys: keys)
+            try rebuildPolicy(origin: brokerURLInput)
+            pending = []; enrollments = []; selected = nil
+            self.client = client; configuredOrigin = brokerURLInput
+            UserDefaults.standard.set(brokerURLInput, forKey: "brokerOrigin")
+            _ = try await client.register(ca: ca)
+            rememberRegistration(); registered = true; connection = "Connected and registered"; lastContact = Date()
+            message = "Phone registered. Requests arrive when the broker's host manifest names this CA fingerprint."
+        } catch { registered = false; connection = "Registration failed"; message = explain(error) }
+    }
+    private func rememberRegistration() {
+        hasBrokerRegistration = true
+        UserDefaults.standard.set(ca?.fingerprint, forKey: "registeredBrokerCA")
+    }
+    func removeBroker() {
+        guard !busy else { return }
+        client = nil; configuredOrigin = nil; brokerURLInput = ""
+        registered = false; hasBrokerRegistration = false
+        connection = "Not configured"; lastContact = nil; serverTime = nil
+        pending = []; enrollments = []; selected = nil; message = nil
+        UserDefaults.standard.removeObject(forKey: "brokerOrigin")
+        UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
+        do { try rebuildPolicy(origin: "") } catch { fatal = explain(error) }
+    }
+    func checkConnection() async {
+        guard !busy, let client, let origin = configuredOrigin else { return }
+        do {
+            let result = try await client.me()
+            guard configuredOrigin == origin else { return }
+            guard result.v == 1, result.caFingerprint == ca?.fingerprint, let timestamp = result.serverTime else { throw ApprovalError.invalidRequest }
+            rememberRegistration(); registered = true; serverTime = timestamp; connection = "Connected and registered"; lastContact = Date()
+        } catch {
+            guard !Task.isCancelled, configuredOrigin == origin else { return }
+            registered = false; connection = "Not connected"; message = explain(error)
+        }
+    }
+    private func rebuildPolicy(origin: String) throws {
+        guard let bundledPolicy else { throw ApprovalError.policyRejected }
+        policy = try bundledPolicy.enrolling(requesterTrust, origin: origin)
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        digest = PhonePolicy.digest(try encoder.encode(policy!))
+    }
+    private func saveTrust(_ values: [RequesterTrust]) throws {
+        guard let trustURL else { throw ApprovalError.invalidRequest }
+        try JSONEncoder().encode(values).write(to: trustURL, options: [.atomic, .completeFileProtection])
+        requesterTrust = values
+    }
+    func decideEnrollment(_ enrollment: RequesterEnrollment, hosts: [String], approve: Bool) async {
+        guard !busy, let origin = configuredOrigin, let bundledPolicy,
+              !requesterTrust.contains(where: { $0.origin == origin && $0.enrollment.id == enrollment.id }) else { return }
+        busy = true; defer { busy = false }
+        do {
+            let trust = try RequesterTrust(origin: origin, enrollment: enrollment, decision: approve ? "approved" : "denied", hosts: approve ? hosts.sorted() : [])
+            let values = requesterTrust + [trust]
+            _ = try bundledPolicy.enrolling(values, origin: origin)
+            // Local approval must be durable before the broker receives the grant.
+            try saveTrust(values); try rebuildPolicy(origin: origin)
+            await deliverEnrollment(trust)
+        } catch { message = explain(error) }
+    }
+    private func deliverEnrollment(_ trust: RequesterTrust) async {
+        guard let client, trust.origin == configuredOrigin else { return }
+        do {
+            let result = try await client.enroll(trust)
+            guard result.id == trust.enrollment.id, result.publicKey == trust.enrollment.publicKey,
+                  result.fingerprint == trust.enrollment.fingerprint, result.label == trust.enrollment.label,
+                  result.state == trust.decision, result.hosts == trust.hosts else { throw ApprovalError.invalidRequest }
+            var values = requesterTrust
+            guard let index = values.firstIndex(where: { $0.origin == trust.origin && $0.enrollment.id == trust.enrollment.id }) else { throw ApprovalError.invalidRequest }
+            values[index].acknowledged = true; try saveTrust(values)
+            enrollments.removeAll { $0.id == trust.enrollment.id }
+            message = trust.decision == "approved" ? "Requester registered. Each SSH request still needs your approval." : "Requester enrollment denied."
+        } catch { message = "Enrollment decision saved. Delivery will retry without changing your decision." }
+    }
+    func review(_ request: CertificateRequest) throws -> CertificateReview {
+        guard let policy, let origin = configuredOrigin, let serverTime else { throw ApprovalError.policyRejected }
+        return try CertificateReview(request: request, policy: policy, audience: origin, serverTime: serverTime, now: now)
+    }
+    func refresh() async {
+        guard !busy, !refreshing, fatal == nil, let client, let store, let origin = configuredOrigin else { return }
+        refreshing = true; defer { refreshing = false }
+        do {
+            for trust in requesterTrust where trust.origin == origin && !trust.acknowledged {
+                guard !busy, configuredOrigin == origin else { return }
+                busy = true; await deliverEnrollment(trust); busy = false
+            }
+            let proposed = try await client.enrollments()
+            guard !busy, configuredOrigin == origin else { return }
+            enrollments = proposed.filter { e in !requesterTrust.contains(where: { $0.origin == origin && $0.enrollment.id == e.id }) }
+            // A committed broker decision disappears from its pending queue even when
+            // the upload response never reached us. Recover from durable local history.
+            let recoveries = try await store.pendingDeliveries(audience: origin)
+            for record in recoveries {
+                guard !busy, configuredOrigin == origin else { return }
+                busy = true; await deliver(record); busy = false
+                if stored(record.id)?.needsDelivery == true, record.request.expiresAt > now,
+                   !pending.contains(where: { $0.requestId == record.id }) { pending.append(record.request) }
+            }
+            let response = try await client.pending()
+            guard !busy, configuredOrigin == origin else { return }
+            serverTime = response.serverTime; connection = "Connected and registered"; rememberRegistration(); registered = true; lastContact = Date()
+            history = await store.all()
+            let unresolved = history.filter { $0.audience == origin && $0.needsDelivery && $0.request.expiresAt > now }
+            let incoming = Set(response.approvals.map(\.requestId)).union(unresolved.map(\.id))
+            let vanished = pending.filter { !incoming.contains($0.requestId) }
+            pending.removeAll { !incoming.contains($0.requestId) }
+            if !vanished.isEmpty { message = "Request no longer pending at the broker." }
+            for summary in response.approvals {
+                guard !busy, configuredOrigin == origin else { return }
+                if await store.isRetired(summary.requestId) { continue }
+                if let record = try await store.record(summary.requestId) {
+                    guard !busy, configuredOrigin == origin else { return }
+                    if record.audience == origin, record.needsDelivery, record.request.expiresAt > now,
+                       !pending.contains(where: { $0.requestId == record.id }) { pending.append(record.request) }
+                    continue
+                }
+                if pending.contains(where: { $0.requestId == summary.requestId }) { continue }
+                let envelope = try await client.request(summary.requestId)
+                guard !busy, configuredOrigin == origin else { return }
+                serverTime = envelope.serverTime
+                guard envelope.state == "pending" else { continue }
+                let request = envelope.request
+                do { _ = try review(request); pending.append(request) }
+                catch {
+                    let code: String
+                    switch error as? ApprovalError {
+                    case .unknownRequester: code = "unknown_requester"
+                    case .clockSkew: code = "clock_skew"
+                    default: code = "policy_rejected"
+                    }
+                    busy = true
+                    do {
+                        try await store.deny(request, digest: digest, note: "", now: now, audience: origin, code: code)
+                        if let record = try await store.record(request.requestId) { await deliver(record) }
+                        busy = false
+                    } catch { busy = false; throw error }
+                    message = "Request rejected by local policy or intent validation."
+                }
+            }
+            history = await store.all()
+            if let selected, !pending.contains(where: { $0.requestId == selected }) { self.selected = nil }
+        } catch {
+            guard !Task.isCancelled, !busy, configuredOrigin == origin else { return }
+            history = await store.all(); connection = "Not connected"; message = explain(error)
+        }
+    }
+    func stored(_ id: String) -> HistoryRecord? { history.first { $0.id == id && !$0.offline } }
+    func approve(_ request: CertificateRequest) async {
+        guard !busy, let keys, let store else { return }
+        logger.info("approval_started request_id=\(request.requestId, privacy: .public)")
+        busy = true; approvalTime = now
+        defer { busy = false; approvalTime = nil }
+        do {
+            let review = try review(request)
+            let signer = try await keys.signer()
+            let record = try await store.approve(review, signer: signer, digest: digest, now: approvalTime!)
+            logger.info("certificate_stored request_id=\(request.requestId, privacy: .public)")
+            history = await store.all()
+            message = "Certificate signed and stored. Sending to broker."
+            await deliver(record)
+        } catch {
+            history = await store.all(); keyInvalidated = await keys.isInvalidated()
+            if let record = stored(request.requestId), !record.isDurable { message = record.deliveryDescription + " Retry saves the same decision." }
+            else { message = explain(error) }
+        }
+    }
+    func deny(_ request: CertificateRequest, note: String) async {
+        guard !busy, let store, let origin = configuredOrigin else { return }
+        busy = true; defer { busy = false }
+        do {
+            try await store.deny(request, digest: digest, note: note, now: now, audience: origin)
+            history = await store.all()
+            if let record = try await store.record(request.requestId) { await deliver(record) }
+        } catch {
+            history = await store.all()
+            if let record = stored(request.requestId), !record.isDurable { message = record.deliveryDescription + " Retry saves the same decision." }
+            else { message = explain(error) }
+        }
+    }
+    func retry(_ request: CertificateRequest) async {
+        guard !busy, let store else { return }
+        busy = true; defer { busy = false }
+        do { if let record = try await store.record(request.requestId) { await deliver(record) } }
+        catch { message = explain(error) }
+    }
+    private func deliver(_ record: HistoryRecord) async {
+        guard let client, let store, record.audience == configuredOrigin, !record.offline else { return }
+        var brokerAccepted = false
+        do {
+            try await store.flushPending()
+            let state = try await client.submit(record)
+            guard state.requestId == record.id, state.v == 1,
+                  state.state == (record.certificate == nil ? "denied" : "issued") else { throw ApprovalError.invalidRequest }
+            guard state.certificate == record.certificate, state.denialCode == record.denialCode,
+                  state.denialReason == record.denialReason else { throw ApprovalError.invalidRequest }
+            brokerAccepted = true
+            try await store.acknowledge(record.id)
+            pending.removeAll { $0.requestId == record.id }; selected = nil
+            connection = "Connected and registered"; rememberRegistration(); registered = true; lastContact = Date()
+            if let expiry = record.validBefore {
+                message = "Certificate signed; broker acknowledged. Valid until \(Date(timeIntervalSince1970: Double(expiry)).formatted())."
+            } else { message = "Denial acknowledged by the broker." }
+        } catch {
+            connection = "Decision not acknowledged"
+            if brokerAccepted {
+                connection = "Connected; local history update failed"; rememberRegistration(); registered = true; lastContact = Date()
+                message = "Broker acknowledged, but the local history update could not be saved. No additional signature will be made."
+            } else if let failure = error as? BrokerFailure, failure.state == "expired" {
+                let status = record.certificate == nil ? "Denied, not delivered before expiry" : "Signed, not accepted by broker; certificate remains valid until expiry; revocation is the remedy"
+                try? await store.delivery(record.id, status: status, outcome: .rejected)
+                pending.removeAll { $0.requestId == record.id }; selected = nil
+                message = status
+            } else if let failure = error as? BrokerFailure, let state = failure.state, ["issued", "denied"].contains(state) {
+                let status = "Broker reports a conflicting \(state) decision. This phone's stored decision is retained in History."
+                try? await store.delivery(record.id, status: status, outcome: .rejected)
+                pending.removeAll { $0.requestId == record.id }; selected = nil
+                message = status
+            } else { message = "Decision stored but not acknowledged. Retry sends the same decision and needs no new signature." }
+        }
+        history = await store.all()
+    }
+    func expire() {
+        guard !busy else { return }
+        let expired = pending.filter { $0.expiresAt <= now }
+        pending.removeAll { $0.expiresAt <= now }
+        if !expired.isEmpty {
+            message = expired.contains(where: { stored($0.requestId)?.certificate != nil })
+                ? "Request deadline passed. A signed certificate stays valid until its own expiry; delivery status is in History."
+                : "Request expired."
+        }
+        if let selected, !pending.contains(where: { $0.requestId == selected }) { self.selected = nil }
+    }
+    func createCA(replace: Bool = false) async {
+        guard !busy, let keys else { return }
+        busy = true; defer { busy = false }
+        do { ca = try await (replace ? keys.replaceCA() : keys.createCA()); keyInvalidated = await keys.isInvalidated(); registered = false
+            hasBrokerRegistration = false
+            UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
+        }
+        catch { message = explain(error) }
+    }
+    func deleteHistory(_ record: HistoryRecord) async {
+        do { try await store?.deleteHistory(record.id); history = await store?.all() ?? [] }
+        catch { message = explain(error) }
+    }
+    func exportCA() {
+        guard let ca, let directory = exportDirectory else { return }
+        do {
+            let url = directory.appendingPathComponent("roger-ca.pub")
+            try Data((ca.text + "\n").utf8).write(to: url, options: [.atomic, .completeFileProtection])
+            share = SharedFile(url: url)
+        } catch { message = explain(error) }
+    }
+    func isDuplicate(_ r: CertificateRequest) -> Bool {
+        pending.filter { $0.requesterId == r.requesterId && $0.hostId == r.hostId && $0.account == r.account }.count > 1
+    }
+    func explain(_ error: Error) -> String {
+        if let error = error as? ApprovalError {
+            switch error {
+            case .unknownRequester: return "Unknown requester or invalid intent signature. Approval refused."
+            case .policyRejected: return "Policy rejected this host, requester, account, or source range."
+            case .expired: return "Request expired. Nothing was issued."
+            case .clockSkew: return "Clock check failed. Check phone and broker time."
+            case .alreadyDecided: return "This request already has a final decision."
+            case .invalidRequest: return "Invalid request."
+            }
+        }
+        if let error = error as? BrokerFailure {
+            switch error.code {
+            case "forbidden": return "Broker refused access. Open a pairing window for registration, and check host routing."
+            case "unauthenticated": return "Broker no longer accepts this phone registration. Register again through a setup window."
+            case "invalid_origin": return "Enter an HTTPS origin with no path, query, or credentials."
+            default: return "Broker response failed validation or refused the operation."
+            }
+        }
+        if error is KeyFailure { return error.localizedDescription }
+        if error is URLError { return "Broker connection failed. Stored decisions can be retried." }
+        return "Operation failed. No further artifact was delivered. Check device storage and connection."
+    }
+}
+struct SharedFile: Identifiable { var id: URL { url }; let url: URL }
+#endif

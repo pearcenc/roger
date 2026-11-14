@@ -1,0 +1,298 @@
+package broker
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/joshpearce/roger/internal/intents"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/wire"
+)
+
+func uintText(value uint64) string { return strconv.FormatUint(value, 10) }
+func (s *Server) allowed(c caller, hostID, account string) bool {
+	h, ok := s.registry.Hosts[hostID]
+	if !ok || !accountAllowed(h.Accounts, account) {
+		return false
+	}
+	for _, a := range c.Requester.Access {
+		if a.Host == hostID {
+			return accountAllowed(a.Accounts, account)
+		}
+	}
+	return false
+}
+func (s *Server) hosts(w http.ResponseWriter, r *http.Request) {
+	c := identity(r)
+	if c.RequesterID == "" {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	response := api.Hosts{V: 1, ManifestDigest: s.registry.ManifestDigest, Hosts: []api.Host{}}
+	for _, access := range c.Requester.Access {
+		if c.Enrollment != nil && !s.dynamicHostAllowed(r.Context(), c, access.Host) {
+			continue
+		}
+		h := s.registry.Hosts[access.Host]
+		h.CAFingerprint = ""
+		if access.Accounts != nil {
+			h.Accounts = access.Accounts
+		}
+		response.Hosts = append(response.Hosts, h)
+	}
+	sort.Slice(response.Hosts, func(i, j int) bool { return response.Hosts[i].ID < response.Hosts[j].ID })
+	s.audit(r.Context(), "catalog.hosts.listed", "listed", slog.String("requesterId", c.RequesterID))
+	writeJSON(w, 200, response)
+}
+func (s *Server) create(w http.ResponseWriter, r *http.Request) {
+	c := identity(r)
+	if c.RequesterID == "" {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	body := requestBody(r)
+	var request api.CertificateRequest
+	if api.Decode(body, &request) != nil || request.V != 1 {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	intent, err := intents.Certificate(request, s.config.AdvertisedOrigin)
+	key, keyErr := parseKey(c.Requester.PublicKey)
+	if err != nil || keyErr != nil || request.RequesterID != c.RequesterID || key == nil || !wire.VerifyApplicationSignature(key.Marshal(), intent.Message(), request.IntentSignature) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	if err = s.store.expire(r.Context(), s.now()); err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	existing, lookupErr := s.store.getRequest(r.Context(), request.RequestID)
+	if lookupErr == nil {
+		if !bytes.Equal(existing.Body, body) {
+			problem(w, 409, "conflict", existing.State)
+			return
+		}
+		writeJSON(w, 200, stateResponse(existing))
+		return
+	}
+	if !errors.Is(lookupErr, sql.ErrNoRows) {
+		problem(w, 500, "internal", "")
+		return
+	}
+	now := s.now()
+	if request.ExpiresAt <= now || (request.CreatedAt > now && request.CreatedAt-now > 90) || (now > request.CreatedAt && now-request.CreatedAt > 90) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	if !s.allowed(c, request.HostID, request.Account) || (c.Enrollment != nil && !s.dynamicHostAllowed(r.Context(), c, request.HostID)) {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	var phone string
+	if err = s.store.read.QueryRowContext(r.Context(), "SELECT id FROM phones WHERE ca_fingerprint=? AND revoked=0", s.registry.Hosts[request.HostID].CAFingerprint).Scan(&phone); err != nil {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	created := false
+	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
+		var existing []byte
+		err := tx.QueryRowContext(r.Context(), "SELECT body FROM requests WHERE id=?", request.RequestID).Scan(&existing)
+		if err == nil {
+			if !bytes.Equal(existing, body) {
+				return errConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var pending, total, rate int
+		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM requests WHERE requester_id=? AND state='pending' AND expires>?", c.RequesterID, now).Scan(&pending); err != nil {
+			return err
+		}
+		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM requests WHERE state='pending' AND expires>?", now).Scan(&total); err != nil {
+			return err
+		}
+		minute := uint64(0)
+		if now >= 60 {
+			minute = now - 60
+		}
+		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM requests WHERE requester_id=? AND created>?", c.RequesterID, minute).Scan(&rate); err != nil {
+			return err
+		}
+		if pending >= s.config.Limits.PendingPerRequester || total >= s.config.Limits.PendingTotal || rate >= s.config.Limits.CreatePerMinute {
+			return errRateLimited
+		}
+		_, err = tx.ExecContext(r.Context(), "INSERT INTO requests(id,requester_id,host_id,phone_id,body,state,created,expires) VALUES (?,?,?,?,?,'pending',?,?)", request.RequestID, c.RequesterID, request.HostID, phone, body, request.CreatedAt, request.ExpiresAt)
+		created = err == nil
+		return err
+	})
+	if err != nil {
+		if errors.Is(err, errConflict) {
+			problem(w, 409, "conflict", "")
+		} else if errors.Is(err, errRateLimited) {
+			w.Header().Set("Retry-After", "5")
+			problem(w, 429, "rate_limited", "")
+		} else {
+			problem(w, 500, "internal", "")
+		}
+		return
+	}
+	stored, err := s.store.getRequest(r.Context(), request.RequestID)
+	if err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	status := 200
+	if created {
+		status = 201
+		s.audit(r.Context(), "request.created", "created", slog.String("requestId", request.RequestID), slog.String("requesterId", request.RequesterID), slog.String("hostId", request.HostID))
+	}
+	writeJSON(w, status, stateResponse(stored))
+}
+
+var errRateLimited = errors.New("rate_limited")
+
+func stateResponse(r storedRequest) api.State {
+	response := api.State{V: 1, RequestID: r.ID, State: r.State, CreatedAt: r.Created, ExpiresAt: r.Expires, Certificate: r.Certificate.String, CAFingerprint: r.CAFingerprint.String, Serial: r.Serial.String}
+	if r.Decided.Valid {
+		response.DecidedAt = uint64(r.Decided.Int64)
+	}
+	if len(r.Decision) > 0 {
+		var decision api.Decision
+		if json.Unmarshal(r.Decision, &decision) == nil {
+			if decision.DenialCode != nil {
+				response.DenialCode = *decision.DenialCode
+			}
+			response.DenialReason = decision.DenialReason
+		}
+	}
+	return response
+}
+func (s *Server) get(w http.ResponseWriter, r *http.Request) {
+	c := identity(r)
+	id := r.PathValue("id")
+	if c.RequesterID == "" {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	if !requestPattern.MatchString(id) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	wait := 0
+	if len(r.URL.Query()) > 1 || (len(r.URL.Query()) == 1 && !r.URL.Query().Has("wait")) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	if r.URL.Query().Has("wait") {
+		values := r.URL.Query()["wait"]
+		if len(values) != 1 {
+			problem(w, 400, "bad_request", "")
+			return
+		}
+		parsed, err := strconv.Atoi(values[0])
+		if err != nil || parsed < 0 || parsed > 30 {
+			problem(w, 400, "bad_request", "")
+			return
+		}
+		wait = parsed
+	}
+	deadline := time.NewTimer(time.Duration(wait) * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := s.store.expire(r.Context(), s.now()); err != nil {
+			problem(w, 500, "internal", "")
+			return
+		}
+		stored, err := s.store.getRequest(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) || stored.RequesterID != c.RequesterID {
+			problem(w, 404, "not_found", "")
+			return
+		}
+		if err != nil {
+			problem(w, 500, "internal", "")
+			return
+		}
+		if stored.State != "pending" || wait == 0 {
+			writeJSON(w, 200, stateResponse(stored))
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-deadline.C:
+			wait = 0
+		case <-ticker.C:
+		}
+	}
+}
+func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
+	c := identity(r)
+	if c.PhoneID == "" {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	if err := s.store.expire(r.Context(), s.now()); err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	rows, err := s.store.read.QueryContext(r.Context(), "SELECT id,host_id,created,expires FROM requests WHERE phone_id=? AND state='pending' ORDER BY created,id LIMIT 50", c.PhoneID)
+	if err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	defer rows.Close()
+	response := api.Approvals{V: 1, ServerTime: s.now(), Approvals: []api.ApprovalSummary{}}
+	for rows.Next() {
+		var entry api.ApprovalSummary
+		var host string
+		if rows.Scan(&entry.RequestID, &host, &entry.CreatedAt, &entry.ExpiresAt) != nil {
+			problem(w, 500, "internal", "")
+			return
+		}
+		if s.registry.Hosts[host].CAFingerprint == c.CAFingerprint {
+			response.Approvals = append(response.Approvals, entry)
+		}
+	}
+	if rows.Err() != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	writeJSON(w, 200, response)
+}
+func (s *Server) approval(w http.ResponseWriter, r *http.Request) {
+	c := identity(r)
+	if c.PhoneID == "" {
+		problem(w, 403, "forbidden", "")
+		return
+	}
+	id := r.PathValue("id")
+	if !requestPattern.MatchString(id) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	if s.store.expire(r.Context(), s.now()) != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	stored, err := s.store.getRequest(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) || stored.PhoneID != c.PhoneID || s.registry.Hosts[stored.HostID].CAFingerprint != c.CAFingerprint {
+		problem(w, 404, "not_found", "")
+		return
+	}
+	if err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	writeJSON(w, 200, api.Approval{V: 1, ServerTime: s.now(), State: stored.State, Request: stored.Body})
+}

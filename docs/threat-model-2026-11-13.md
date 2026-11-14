@@ -1,5 +1,7 @@
 # Roger threat model: preliminary report
 
+Terminology note (2026-11-14): the CLI is now named `roger`. This historical assessment retains the original `mint` terminology and scope.
+
 | | |
 | --- | --- |
 | Date | 2026-11-13, revision 2, updated for the operator's second answers and the three spec changes that followed |

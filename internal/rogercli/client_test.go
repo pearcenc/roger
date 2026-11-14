@@ -1,0 +1,273 @@
+package rogercli
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"github.com/joshpearce/roger/internal/intents"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/wire"
+	"golang.org/x/crypto/ssh"
+)
+
+func TestSignedHTTPAndRedirectRejection(t *testing.T) {
+	t.Parallel()
+	path, c := testConfig(t)
+	var out bytes.Buffer
+	if err := identity(c, &out); err != nil {
+		t.Fatal(err)
+	}
+	var server *httptest.Server
+	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pattern := regexp.MustCompile(`^Roger1 key="([^"]+)", ts="([0-9]+)", sig="([^"]+)"$`)
+		parts := pattern.FindStringSubmatch(r.Header.Get("Authorization"))
+		if parts == nil {
+			t.Error("missing auth")
+			w.WriteHeader(401)
+			return
+		}
+		timestamp, err := strconv.ParseUint(parts[2], 10, 64)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		sig, err := base64.StdEncoding.DecodeString(parts[3])
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		private, err := os.ReadFile(c.IdentityFile)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		signer, err := ssh.ParsePrivateKey(private)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		message, err := wire.HTTPAuthMessage(wire.HTTPAuthFields{Audience: server.URL, Key: parts[1], Method: r.Method, Target: r.URL.RequestURI(), TS: timestamp, Body: body})
+		if err != nil || !wire.VerifyApplicationSignature(signer.PublicKey().Marshal(), message, sig) {
+			t.Error("wrong signature")
+			w.WriteHeader(401)
+			return
+		}
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, server.URL+"/should-not-follow", http.StatusFound)
+			return
+		}
+		if r.URL.Path == "/should-not-follow" {
+			t.Error("redirect followed")
+		}
+		_, _ = io.WriteString(w, `{"v":1,"manifestDigest":"SHA256:test","hosts":[]}`)
+	}))
+	defer server.Close()
+	c.BrokerURL = server.URL
+	client, err := newBrokerClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = &http.Client{Transport: server.Client().Transport, Timeout: time.Second, CheckRedirect: client.client.CheckRedirect}
+	var catalog api.Hosts
+	if err = client.call(t.Context(), "GET", "/v1/hosts?x=1", nil, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if err = client.call(t.Context(), "GET", "/redirect", nil, &catalog); err == nil {
+		t.Fatal("redirect accepted")
+	}
+	if _, err = os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestOnlineDenialAndLeafCleanup(t *testing.T) {
+	t.Parallel()
+	path, c := testConfig(t)
+	var output, stderr bytes.Buffer
+	if err := identity(c, &output); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var saved api.CertificateRequest
+	var creation []byte
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/v1/hosts":
+			_, _ = io.WriteString(w, `{"v":1,"manifestDigest":"SHA256:test","hosts":[{"id":"test-host","name":"Test","kind":"ssh","address":"127.0.0.1","port":2222,"accounts":["agent"]}]}`)
+		case r.Method == "POST" && r.URL.Path == "/v1/requests":
+			var err error
+			creation, err = io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(500)
+				return
+			}
+			if err = api.Decode(creation, &saved); err != nil {
+				t.Error(err)
+				w.WriteHeader(400)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"v":1,"requestId":%q,"state":"pending","createdAt":%d,"expiresAt":%d}`, saved.RequestID, saved.CreatedAt, saved.ExpiresAt)
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/requests/"):
+			note := "change direction\u001b[31m"
+			body, err := json.Marshal(api.State{V: 1, RequestID: saved.RequestID, State: "denied", CreatedAt: saved.CreatedAt, ExpiresAt: saved.ExpiresAt, DenialCode: "user_denied", DenialReason: &note})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = w.Write(body)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	c.BrokerURL = server.URL
+	client, err := newBrokerClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = server.Client()
+	root := runtimeDir(path)
+	if err = sweep(root, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	output.Reset()
+	status := onlineWithClient(t.Context(), c, root, []string{"ssh", "test-host", "--reason", "test", "--", "id"}, &output, &stderr, client)
+	if status != 2 || output.Len() != 0 {
+		t.Fatal(status, output.String(), stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "user_denied") || strings.ContainsRune(stderr.String(), '\u001b') {
+		t.Fatal("unsafe denial rendering", stderr.String())
+	}
+	if _, err = os.Stat(filepath.Join(root, saved.RequestID)); !os.IsNotExist(err) {
+		t.Fatal("leaf retained after denial")
+	}
+	intent, err := intents.Certificate(saved, c.BrokerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := readFile(c.IdentityFile, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.ParsePrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !wire.VerifyApplicationSignature(signer.PublicKey().Marshal(), intent.Message(), saved.IntentSignature) {
+		t.Fatal("online intent not bound to broker")
+	}
+}
+func TestNoSourceMakesNoNetworkRequest(t *testing.T) {
+	t.Parallel()
+	path, c := testConfig(t)
+	var out bytes.Buffer
+	if err := identity(c, &out); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("network called without source CIDRs") }))
+	defer server.Close()
+	c.BrokerURL = server.URL
+	c.SourceAddresses = nil
+	client, err := newBrokerClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = server.Client()
+	if code := onlineWithClient(t.Context(), c, runtimeDir(path), []string{"ssh", "test-host", "--account", "agent"}, &out, &out, client); code != 1 {
+		t.Fatal(code)
+	}
+}
+func TestCertificateRejectionRemovesOnlineLeaf(t *testing.T) {
+	t.Parallel()
+	path, c := testConfig(t)
+	var out bytes.Buffer
+	if err := identity(c, &out); err != nil {
+		t.Fatal(err)
+	}
+	_, caPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := ssh.NewSignerFromKey(caPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved api.CertificateRequest
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/hosts":
+			_, _ = io.WriteString(w, `{"v":1,"manifestDigest":"x","hosts":[{"id":"test-host","name":"Test","kind":"ssh","address":"127.0.0.1","port":22}]}`)
+		case "/v1/requests":
+			b, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err = api.Decode(b, &saved); err != nil {
+				t.Error(err)
+				return
+			}
+			leaf, _, err := keyPEM()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			wrong, err := ssh.ParsePrivateKey(leaf)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			cert := &ssh.Certificate{Key: wrong.PublicKey(), CertType: ssh.UserCert, KeyId: "roger:" + saved.RequestID, ValidAfter: 1, ValidBefore: uint64(time.Now().Unix()) + 300}
+			if err = cert.SignCert(rand.Reader, ca); err != nil {
+				t.Error(err)
+				return
+			}
+			b, err = json.Marshal(api.State{V: 1, RequestID: saved.RequestID, State: "issued", CreatedAt: saved.CreatedAt, ExpiresAt: saved.ExpiresAt, Certificate: string(ssh.MarshalAuthorizedKey(cert))})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = w.Write(b)
+		}
+	}))
+	defer server.Close()
+	c.BrokerURL = server.URL
+	client, err := newBrokerClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = server.Client()
+	root := runtimeDir(path)
+	if err = sweep(root, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if code := onlineWithClient(t.Context(), c, root, []string{"ssh", "test-host", "--account", "agent"}, &out, &out, client); code != 4 {
+		t.Fatal(code, out.String())
+	}
+	if _, err = os.Stat(filepath.Join(root, saved.RequestID)); !os.IsNotExist(err) {
+		t.Fatal("rejected certificate retained leaf")
+	}
+}

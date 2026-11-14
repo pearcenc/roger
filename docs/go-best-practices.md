@@ -1,6 +1,6 @@
 # Go best practices for Roger
 
-This is the engineering standard for all Go code in the repository: `roger-broker`, `mint`, and their shared packages. It applies general Go practice to a small security-sensitive service. Reviewers hold changes to it. Where a rule here conflicts with a requirement in the [specification](spec/00-overview.md), the requirement governs.
+This is the engineering standard for all Go code in the repository: `roger-broker`, `roger`, and their shared packages. It applies general Go practice to a small security-sensitive service. Reviewers hold changes to it. Where a rule here conflicts with a requirement in the [specification](spec/00-overview.md), the requirement governs.
 
 ## 1. Toolchain and module
 
@@ -100,7 +100,7 @@ Parse at the boundary and carry validated types inward.
 
 - Use `crypto/rand` for every identifier, nonce, and key. Never use `math/rand` for anything security-relevant.
 - Use `crypto/ed25519`, `crypto/ecdsa`, `crypto/ecdh`, `crypto/hpke`, `crypto/sha256`, and `golang.org/x/crypto/ssh`. Do not implement primitives.
-- No Go code holds a 1Password credential or talks to 1Password (SEC-001). `mint` opens a sealed result with `crypto/hpke` and a per-request X25519 key that never leaves process memory (MNT-014); the broker stores sealed results and has no code that can open one.
+- No Go code holds a 1Password credential or talks to 1Password (SEC-001). `roger` opens a sealed result with `crypto/hpke` and a per-request X25519 key that never leaves process memory (MNT-014); the broker stores sealed results and has no code that can open one.
 - Verify P-256 application signatures from their fixed 64-byte `r‖s` form with explicit range checks before calling `ecdsa.Verify` (PRO-015).
 - Compare secrets and MACs with `crypto/subtle.ConstantTimeCompare`. Fingerprint lookups of public keys need no constant-time treatment.
 - Parse certificates with `ssh.ParsePublicKey`, then apply the stricter checks in `internal/sshcert`. Library acceptance alone is not sufficient (PRO-011).
@@ -110,7 +110,7 @@ Parse at the boundary and carry validated types inward.
 
 ## 12. Subprocesses
 
-`mint`'s `ssh` invocation is the only subprocess call site.
+`roger`'s `ssh` invocation is the only subprocess call site.
 
 - Use `exec.CommandContext` with an absolute, configured executable path and an explicit argument slice. Never invoke a shell, and never join arguments into one string.
 - Set `cmd.Env` explicitly.

@@ -90,7 +90,7 @@ milestones rather than stub assertions.
 | IOP-006/008/009 | Live scope, forwarding, revocation, configuration and expiry matrix |
 
 Phone intake, policy, review, custody and UI tests follow in M2 and later slices.
-IOP-010/014/015/016 need functional `mint` orchestration; IOP-011 and sealing
+IOP-010/014/015/016 need functional `roger` orchestration; IOP-011 and sealing
 operations in SWT-046 need M5. These are not claimed by the M1 exit.
 
 ## Evidence files and implementation notes

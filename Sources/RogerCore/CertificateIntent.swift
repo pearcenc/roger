@@ -27,7 +27,7 @@ public struct SourceAddresses: Sendable {
         }
         self.values = values
     }
-    private static func network(_ value: String) throws -> (UInt32, Int) {
+    static func network(_ value: String) throws -> (UInt32, Int) {
         let parts = value.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let bits = decimal(parts[1]), bits <= 32 else { throw WireError.invalid }
         let octets = parts[0].split(separator: ".", omittingEmptySubsequences: false)

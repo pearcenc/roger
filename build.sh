@@ -36,14 +36,13 @@ if [ "$NEW_IDENTITY" = 1 ]; then PREFLIGHT+=(--new-identity); fi
 swift scripts/signing.swift "${PREFLIGHT[@]}"
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+swift run --configuration release RogerPolicyCheck "$POLICY_FILE"
 FLAGS=(--scratch-path "$PWD/build/swift-ios" --product Roger --configuration release
   --triple arm64-apple-ios18.0 --sdk "$SDK"
   -Xlinker -platform_version -Xlinker ios -Xlinker 18.0 -Xlinker "$SDK_VERSION")
 swift build "${FLAGS[@]}"
 BIN="$(swift build "${FLAGS[@]}" --show-bin-path)"
-mkdir -p build/logo-preview
-qlmanage -t -s 1024 -o "$PWD/build/logo-preview" "$PWD/Resources/Logo.svg" >/dev/null
-swift scripts/icons.swift build/logo-preview/Logo.svg.png
+scripts/render-logo.sh
 swift scripts/signing.swift prepare "$BIN/Roger" "$SDK_VERSION"
 codesign --force --timestamp=none --sign "$DEV_IDENTITY" --entitlements build/Roger.entitlements build/Roger.app
 swift scripts/signing.swift verify "${PREFLIGHT[@]:1}"

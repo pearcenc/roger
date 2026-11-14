@@ -1,6 +1,6 @@
 # 01 Protocol
 
-This document defines every byte format, signature, API route, state machine, and file format that the phone, the broker, and `mint` share. The [iOS](02-ios-app.md), [broker](03-broker.md), and [secret release](05-secret-release.md) specifications say how each side implements them.
+This document defines every byte format, signature, API route, state machine, and file format that the phone, the broker, and `roger` share. The [iOS](02-ios-app.md), [broker](03-broker.md), and [secret release](05-secret-release.md) specifications say how each side implements them.
 
 ## 1. General conventions
 
@@ -19,10 +19,9 @@ This document defines every byte format, signature, API route, state machine, an
 | `account` | `[a-z_][a-z0-9_-]{0,31}` |
 | CIDR | An IPv4 network in canonical text: four decimal octets without leading zeros, `/`, and a prefix length from 0 to 32 without leading zeros, with every host bit zero; for example `100.64.0.10/32` or `10.0.0.0/8` |
 | Principal | 1 to 255 bytes in the range `0x21` to `0x7E`, excluding `,` |
-| `principalPrefix` | 1 to 222 bytes in the range `0x21` to `0x7E`, excluding `,` |
 | `itemId`, `vaultId` | `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
 
-Roger v1 is IPv4 only (D40). A receiver rejects an IPv6 CIDR, and `mint` makes every SSH connection over IPv4 (MNT-006), so that the source address a host's `sshd` observes can always be expressed in a certificate.
+Roger v1 is IPv4 only (D40). A receiver rejects an IPv6 CIDR, and `roger` makes every SSH connection over IPv4 (MNT-006), so that the source address a host's `sshd` observes can always be expressed in a certificate.
 
 ## 2. Wire primitives
 
@@ -55,8 +54,8 @@ Roger signs with two key types. Every public key that verifies a signature, what
 | CA key | Phone Secure Enclave | P-256 | OpenSSH user certificates only |
 | Transport key | Phone Secure Enclave | P-256 | HTTP request authentication |
 | Requester identity key | Requester machine | Ed25519 | HTTP request authentication and request intents |
-| Leaf key | `mint`, per certificate request | Ed25519 | SSH authentication only |
-| Recipient key | `mint`, per secret request | X25519 | Nothing; it opens one sealed result (section 9.2) |
+| Leaf key | `roger`, per certificate request | Ed25519 | SSH authentication only |
+| Recipient key | `roger`, per secret request | X25519 | Nothing; it opens one sealed result (section 9.2) |
 
 The recipient key is the one key that is not an SSH key. Its public half is 32 raw bytes, carried in JSON as base64 (PRO-002) in the member `recipientKey`. It has no OpenSSH text form, signs nothing, and is never accepted where a signing key is expected.
 
@@ -117,7 +116,7 @@ The Security framework returns an X9.62 DER `SEQUENCE { INTEGER r, INTEGER s }`.
 | PRO-009 | Option names MUST be sorted bytewise ascending within their sequence and appear at most once. The encoder and decoder support only the two names in 4.2. The decoder MUST reject any other critical option or extension name, including `force-command` and the forwarding and `permit-user-rc` extensions that OpenSSH defines, a flag with non-empty data, and a valued option whose data is not exactly one nested `string`. |
 | PRO-010 | The signature MUST cover fields 1 through 13 and be computed with ECDSA over SHA-256, hashing exactly once. The DER converter MUST reject long-form lengths, trailing bytes, negative or zero integers, non-minimal integers, and integers longer than 33 bytes. |
 | PRO-011 | The strict decoder MUST reject: any algorithm other than `ssh-ed25519-cert-v01@openssh.com`; a type other than `1`; serial `0`; no principals, an empty principal, or more than one principal; `validAfter ≥ validBefore`; a non-empty reserved field; a signature key that is not a P-256 blob; a signature algorithm other than `ecdsa-sha2-nistp256`; and trailing bytes at any nesting level. |
-| PRO-012 | The text form is the algorithm name, a space, the base64 of fields 1 through 14, and an optional comment. `mint` stores it as `<keyfile>-cert.pub`. A certificate blob MUST NOT exceed 4096 bytes. |
+| PRO-012 | The text form is the algorithm name, a space, the base64 of fields 1 through 14, and an optional comment. `roger` stores it as `<keyfile>-cert.pub`. A certificate blob MUST NOT exceed 4096 bytes. |
 | PRO-013 | The key ID MUST be `roger:<requestId>`. The serial MUST be a uniformly random nonzero `uint64`. |
 
 ## 5. Roger signed messages
@@ -206,6 +205,10 @@ Errors have one shape:
 | --- | --- | --- | --- |
 | `GET /healthz` | Anyone | Nothing | Liveness; body is `{"status":"ok"}` or `{"status":"degraded"}` only |
 | `GET /v1/hosts` | Requester | Enrolled | Manifest entries the requester may request |
+| `POST /v1/requesters` | Proposed requester key | Self-signed; existing paired phone selected | Propose a requester enrollment |
+| `GET /v1/requesters/me` | Proposed requester key | Own enrollment only | Read pending, approved or denied enrollment |
+| `GET /v1/enrollments` | Phone | Registered | List own pending requester enrollments |
+| `POST /v1/enrollments/{id}/result` | Phone | Enrollment belongs to this phone | Persist approved host grants or denial |
 | `POST /v1/requests` | Requester | Access to the host and account, or to the vault entry | Create an immutable request |
 | `GET /v1/requests/{id}` | Requester | Ownership | State and result; optional long poll |
 | `POST /v1/phones` | Phone | Open setup window | Register public keys (section 8.1) |
@@ -351,7 +354,7 @@ string  itemName         empty for a list
 
 Each intent covers every member of its request body except `v` and the signature itself. Everything that authorizes something exists only inside it: the account and the source addresses of a certificate, and the item and the recipient key of a release.
 
-Offline requests exchanged as files use the audience `offline`.
+Certificate requests use the broker’s exact advertised HTTPS origin as their audience. File approval exchange is not supported. The legacy `offline` wire vectors remain codec regression fixtures only.
 
 | ID | Requirement |
 | --- | --- |
@@ -586,7 +589,7 @@ The phone's CA public key has no Roger file format. It is exported and stored as
 }
 ```
 
-`kind` is `ssh` or `vault`. It tells the broker which kind of request an entry accepts (PRO-021) and tells `mint` which entries are vaults. `caFingerprint` names the phone that receives requests for the entry (PRO-028); a phone is identified by its CA fingerprint whether or not a certificate is involved. The manifest holds no principal and no certificate option; those exist only in phone policy and on the hosts.
+`kind` is `ssh` or `vault`. It tells the broker which kind of request an entry accepts (PRO-021) and tells `roger` which entries are vaults. `caFingerprint` names the phone that receives requests for the entry (PRO-028); a phone is identified by its CA fingerprint whether or not a certificate is involved. The manifest holds no principal and no certificate option; those exist only in phone policy and on the hosts.
 
 An entry of kind `vault` stands for a 1Password vault that the named phone can read. It is not a machine: it has no `address`, no `port`, and no `accounts`. It sits in the `hosts` array and is named by `hostId` in a request, like any other entry. The manifest does not hold the 1Password vault ID or any credential; the vault ID is in phone policy and the token is on the phone.
 
@@ -624,7 +627,7 @@ An entry of kind `vault` stands for a 1Password vault that the named phone can r
 
 ```json
 {
-  "schemaVersion": 1,
+  "v": 1,
   "requesters": [
     {"id": "agent-host-03", "label": "Agent on host 03", "publicKey": "ssh-ed25519 AAAA..."},
     {"id": "agent-host-04", "label": "Agent on host 04", "publicKey": "ssh-ed25519 AAAA..."}
@@ -634,7 +637,6 @@ An entry of kind `vault` stands for a 1Password vault that the named phone can r
       "id": "storage-01",
       "name": "Example storage host",
       "kind": "ssh",
-      "principalPrefix": "example:storage-01",
       "requesters": [
         {
           "id": "agent-host-03",
@@ -657,23 +659,23 @@ An entry of kind `vault` stands for a 1Password vault that the named phone can r
 }
 ```
 
-The policy answers five questions and nothing else: which requester keys the phone trusts, which requesters may ask for which host or vault entry, which principal prefix each SSH host's certificates carry, which optional guardrails bound the account and the source addresses a requester may ask for, and which 1Password vault each vault entry reads. What a certificate permits is fixed ([04 section 2](04-ssh-policy-and-hosts.md)); the policy has no profiles, validity settings, or option lists. It lists no items, holds no host address, and holds no token: the phone never contacts a target host, and the 1Password token is enrolled on the phone at run time (SEC-020), never bundled.
+The policy answers five questions and nothing else: which requester keys the phone trusts, which requesters may ask for which host or vault entry, which unique host IDs certificates name, which optional guardrails bound the account and the source addresses a requester may ask for, and which 1Password vault each vault entry reads. What a certificate permits is fixed ([04 section 2](04-ssh-policy-and-hosts.md)); the policy has no profiles, validity settings, or option lists. It lists no items, holds no host address, and holds no token: the phone never contacts a target host, and the 1Password token is enrolled on the phone at run time (SEC-020), never bundled.
 
 In the example, `agent-host-03` may ask `storage-01` only for `agent-ops` or `deploy`, from inside either range. `agent-host-04` has no guardrail: it may ask for any account from any source addresses, and the operator decides each request.
 
-The policy names no account and no source address of its own. A certificate request carries both, inside the signed intent. The phone derives the principal as the host's `principalPrefix`, a colon, and the requested account (SSH-017). A vault entry has no principal prefix and no guardrail, because a release involves no login.
+The policy names no account and no source address of its own. A certificate request carries both, inside the signed intent. The phone derives the principal as the host's unique `id`, a colon, and the requested account (SSH-017). A vault entry has no SSH guardrail, because a release involves no login.
 
 `allowedAccounts` and `allowedSourceCIDRs` are optional guardrails (SSH-016). Absent or `null`, a guardrail adds no restriction on that dimension and the operator decides each request. An empty array permits nothing. A guardrail can only refuse a request: it adds no account and no address to a certificate, and nothing in the policy changes a certificate's options or validity.
 
 | ID | Requirement |
 | --- | --- |
-| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate requester or host ID, a duplicate requester within a host, a host entry naming an undefined requester, an `ssh` host with a missing or invalid `principalPrefix`, a `principalPrefix` that two hosts share, an `allowedAccounts` entry that is not a valid account or is repeated, an `allowedSourceCIDRs` entry that is not a canonical CIDR or is repeated, a `kind` other than `ssh` or `vault`, a `vault` entry without a valid `vaultId`, a `vault` entry with a `principalPrefix` or a guardrail, an `ssh` host with a `vaultId`, or any member that could hold a token. An absent or `null` guardrail and an empty one are both valid, and the two are never treated alike (SSH-016). The policy digest is the SHA-256 fingerprint of the file's exact bytes. |
+| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate requester or host ID, a duplicate requester within a host, a host entry naming an undefined requester, an `allowedAccounts` entry that is not a valid account or is repeated, an `allowedSourceCIDRs` entry that is not a canonical CIDR or is repeated, a `kind` other than `ssh` or `vault`, a `vault` entry without a valid `vaultId`, a legacy `principalPrefix` member or a `vault` entry with a guardrail, an `ssh` host with a `vaultId`, or any member that could hold a token. An absent or `null` guardrail and an empty one are both valid, and the two are never treated alike (SSH-016). The bundled policy digest is the SHA-256 fingerprint of the file's exact bytes. Effective policy including local requester enrollment is canonically JSON-encoded and fingerprinted for decision history. Dynamic enrollment is specified in [03 Broker](03-broker.md#dynamic-requester-enrollment-m2-revision-2026-11-14) and IOS-032. |
 
-### 10.5 Offline exchange files
+### 10.5 No file approval exchange
 
 | ID | Requirement |
 | --- | --- |
-| PRO-041 | An offline request file, `<requestId>.roger-request.json`, holds exactly the body of a certificate request to `POST /v1/requests` with an intent whose audience is `offline`. A file that names a `vault` entry or holds a secret request is rejected: secret release has no offline form. The offline response is the certificate text file of section 4. Both sides apply the same validation as the online path. An offline request is never uploaded to a broker. |
+| PRO-041 | Approval requests and results travel only through the authenticated HTTPS API. The app exposes no approval-file importer, document handler, or certificate-return share sheet, and `roger` provides no offline request/complete commands. CA public-key export for explicit host enrollment is separate and remains supported. This replaces the initial manual-exchange design at the operator’s request on 2026-11-13. |
 
 ### 10.6 APNs payload
 

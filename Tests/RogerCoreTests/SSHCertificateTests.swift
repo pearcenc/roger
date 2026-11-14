@@ -38,11 +38,11 @@ private struct SoftwareCA {
 }
 
 private func freshPrefix(ca: SSHPublicKey, leaf: SSHPublicKey? = nil,
-                         principalPrefix: String = "example:test-host",
+                         hostID: String = "test-host",
                          sources: [String] = ["0.0.0.0/0"], approvalTime: UInt64? = nil) throws -> SSHCertificatePrefix {
     try SSHCertificatePrefix(requestId: "0123456789abcdef0123456789abcdef",
                              leafKey: leaf ?? SSHPublicKey(text: fixtureText("leaf.pub")),
-                             principalPrefix: principalPrefix, account: SSHAccount("agent"),
+                             hostID: hostID, account: SSHAccount("agent"),
                              sources: SourceAddresses(sources),
                              approvalTime: approvalTime ?? UInt64(Date().timeIntervalSince1970), caKey: ca)
 }
@@ -121,7 +121,7 @@ func fingerprintsMatchOpenSSH() throws {
         let cert = try SSHCertificate(text: fixtureText("certs/valid/\(name).pub"))
         #expect(try SSHCertificate(blob: cert.blob).contents == cert.contents)
         #expect(try SSHCertificate(text: cert.text).blob == cert.blob)
-        #expect(cert.contents.principal == "example:test-host:agent")
+        #expect(cert.contents.principal == "test-host:agent")
         #expect(cert.contents.requestId == "0123456789abcdef0123456789abcdef")
     }
     let cases = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: fixture("certs/malformed/expected.json")))
@@ -138,7 +138,7 @@ func fingerprintsMatchOpenSSH() throws {
         var calls = 0
         let prefix = try SSHCertificatePrefix(
             requestId: reference.requestId, leafKey: reference.leafKey,
-            principalPrefix: "example:test-host", account: SSHAccount("agent"),
+            hostID: "test-host", account: SSHAccount("agent"),
             sources: reference.sources, approvalTime: reference.validAfter + 60, caKey: reference.caKey,
             randomBytes: { count in
                 calls += 1
@@ -190,11 +190,11 @@ func fingerprintsMatchOpenSSH() throws {
         let untrusted = try freshPrefix(ca: wrongCA.publicKey, leaf: leaf).sign(usingDER: wrongCA.sign)
         try (untrusted.text + "\n").write(to: output.appendingPathComponent("wrong-ca.pub"), atomically: true, encoding: .utf8)
         for (name, host, sources, time) in [
-            ("wrong-host", "example:other-host", ["0.0.0.0/0"], UInt64(Date().timeIntervalSince1970)),
-            ("wrong-source", "example:test-host", ["192.0.2.0/24"], UInt64(Date().timeIntervalSince1970)),
-            ("expired", "example:test-host", ["0.0.0.0/0"], UInt64(Date().timeIntervalSince1970) - 1000),
+            ("wrong-host", "other-host", ["0.0.0.0/0"], UInt64(Date().timeIntervalSince1970)),
+            ("wrong-source", "test-host", ["192.0.2.0/24"], UInt64(Date().timeIntervalSince1970)),
+            ("expired", "test-host", ["0.0.0.0/0"], UInt64(Date().timeIntervalSince1970) - 1000),
         ] {
-            let certificate = try freshPrefix(ca: ca.publicKey, leaf: leaf, principalPrefix: host,
+            let certificate = try freshPrefix(ca: ca.publicKey, leaf: leaf, hostID: host,
                                               sources: sources, approvalTime: time).sign(usingDER: ca.sign)
             try (certificate.text + "\n").write(to: output.appendingPathComponent(name + ".pub"), atomically: true, encoding: .utf8)
         }
@@ -270,22 +270,22 @@ func fingerprintsMatchOpenSSH() throws {
     let ca = try SoftwareCA()
     let leaf = try SSHPublicKey(text: fixtureText("leaf.pub"))
     for (id, host, time) in [
-        ("INVALID", "example:test-host", UInt64(1000)),
+        ("INVALID", "test-host", UInt64(1000)),
         (String(repeating: "a", count: 32), "", UInt64(1000)),
         (String(repeating: "a", count: 32), "host,name", UInt64(1000)),
-        (String(repeating: "a", count: 32), String(repeating: "h", count: 223), UInt64(1000)),
-        (String(repeating: "a", count: 32), "example:test-host", UInt64(59)),
-        (String(repeating: "a", count: 32), "example:test-host", UInt64.max),
+        (String(repeating: "a", count: 32), String(repeating: "h", count: 64), UInt64(1000)),
+        (String(repeating: "a", count: 32), "test-host", UInt64(59)),
+        (String(repeating: "a", count: 32), "test-host", UInt64.max),
     ] {
         #expect(throws: (any Error).self) {
-            try SSHCertificatePrefix(requestId: id, leafKey: leaf, principalPrefix: host,
+            try SSHCertificatePrefix(requestId: id, leafKey: leaf, hostID: host,
                                      account: SSHAccount("agent"), sources: SourceAddresses(["0.0.0.0/0"]),
                                      approvalTime: time, caKey: ca.publicKey)
         }
     }
     #expect(throws: (any Error).self) {
         try SSHCertificatePrefix(requestId: String(repeating: "a", count: 32), leafKey: leaf,
-                                 principalPrefix: "example:test-host", account: SSHAccount("agent"),
+                                 hostID: "test-host", account: SSHAccount("agent"),
                                  sources: SourceAddresses(["0.0.0.0/0"]), approvalTime: 1000,
                                  caKey: ca.publicKey, randomBytes: { _ in Data() })
     }

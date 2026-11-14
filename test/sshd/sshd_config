@@ -1,0 +1,21 @@
+Port 22
+ListenAddress 0.0.0.0
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/sshd.pid
+TrustedUserCAKeys /etc/ssh/roger/privileged-ca.pub
+AuthorizedPrincipalsFile /etc/ssh/roger/principals/%u
+RevokedKeys /etc/ssh/roger/revoked.krl
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PermitRootLogin no
+StrictModes yes
+AllowUsers agent-ops other-user recovery
+LogLevel VERBOSE
+AllowTcpForwarding yes
+AllowAgentForwarding yes
+X11Forwarding yes
+AuthorizedKeysFile none
+Match User recovery
+    AuthorizedKeysFile .ssh/authorized_keys

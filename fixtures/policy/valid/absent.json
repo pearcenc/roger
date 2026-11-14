@@ -4,7 +4,6 @@
       "id": "test-host",
       "kind": "ssh",
       "name": "Synthetic host",
-      "principalPrefix": "example:test-host",
       "requesters": [
         {
           "id": "test-agent"
@@ -16,7 +15,7 @@
     {
       "id": "test-agent",
       "label": "Synthetic requester",
-      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEDH6rwAOmcSs1RCJxB5t8ybh8PrMzq/gf1lbu2ARmC"
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICyzpBdc2IopXoX7WLTvVD6ptKvRfGlTxc4g6n2G1qr1"
     }
   ],
   "v": 1

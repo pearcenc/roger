@@ -13,6 +13,7 @@ let package = Package(
     targets: [
         .target(name: "RogerCore"),
         .target(name: "OnePasswordCore", dependencies: [.product(name: "WasmKit", package: "WasmKit")]),
+        .executableTarget(name: "RogerPolicyCheck", dependencies: ["RogerCore"]),
         .executableTarget(name: "Roger", dependencies: ["RogerCore", "OnePasswordCore"]),
         .testTarget(name: "RogerCoreTests", dependencies: ["RogerCore"]),
         .testTarget(name: "OnePasswordCoreTests", dependencies: ["OnePasswordCore"]),

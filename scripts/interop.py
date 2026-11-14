@@ -49,7 +49,7 @@ def main():
         # OpenSSH inspection is useful independent parsing evidence, not a login.
         for certificate in sorted(public.glob('cert-*.pub')):
             listing = run(['ssh-keygen', '-L', '-f', certificate], capture=True).stdout
-            for field in ['user certificate', 'example:test-host:agent', 'source-address 0.0.0.0/0', 'permit-pty']:
+            for field in ['user certificate', 'test-host:agent', 'source-address 0.0.0.0/0', 'permit-pty']:
                 if field not in listing:
                     raise RuntimeError(f'{certificate.name}: OpenSSH listing lacks {field}')
         network = container + '-net'
@@ -140,7 +140,7 @@ def main():
             run(['ssh-keygen', '-q', '-t', 'ecdsa', '-b', '256', '-N', '', '-f', reference_ca])
             stamp = lambda raw: datetime.datetime.fromtimestamp(int.from_bytes(raw, 'big'), datetime.timezone.utc).strftime('%Y%m%d%H%M%SZ')
             run(['ssh-keygen', '-q', '-s', reference_ca, '-I', 'roger:0123456789abcdef0123456789abcdef',
-                 '-n', 'example:test-host:agent', '-z', str(int.from_bytes(swift_fields[3], 'big')),
+                 '-n', 'test-host:agent', '-z', str(int.from_bytes(swift_fields[3], 'big')),
                  '-V', stamp(swift_fields[7]) + ':' + stamp(swift_fields[8]), '-O', 'clear', '-O', 'permit-pty',
                  '-O', 'source-address=0.0.0.0/0', str(leaf) + '.pub'])
             reference_fields = fields(Path(str(leaf) + '-cert.pub').read_text())
@@ -152,7 +152,7 @@ def main():
 
             # A separate, explicitly permissive certificate is a positive
             # control for every forwarding test; it is never produced by Roger.
-            run(['ssh-keygen', '-q', '-s', reference_ca, '-I', 'forwarding-control', '-n', 'example:test-host:agent',
+            run(['ssh-keygen', '-q', '-s', reference_ca, '-I', 'forwarding-control', '-n', 'test-host:agent',
                  '-V', '-1m:+5m', '-O', 'clear', '-O', 'permit-pty', '-O', 'permit-agent-forwarding',
                  '-O', 'permit-port-forwarding', '-O', 'permit-X11-forwarding', str(leaf) + '.pub'])
             shutil.copyfile(str(leaf) + '-cert.pub', public / 'forwarding-control.pub')

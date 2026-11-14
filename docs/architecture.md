@@ -15,7 +15,7 @@ flowchart LR
     end
     subgraph agenthost ["Requester machine"]
         AGENT["Agent"]
-        MINT["mint CLI"]
+        MINT["roger CLI"]
         AGENT --> MINT
     end
     subgraph brokerhost ["Broker host"]
@@ -52,7 +52,7 @@ The phone always initiates its connections: to the broker, and, during an approv
 | Component | Holds | If compromised, an attacker can | Cannot |
 | --- | --- | --- | --- |
 | Phone app and enclave | CA key, transport key, policy, history; where secret release is configured, the 1Password token encrypted to its token key, and the 1Password core | Misrepresent a request to the operator and obtain signatures the operator did not intend; read every item in the vault whenever the token is unwrapped; take the token, which then reads the vault without the phone | Extract private keys; unwrap the token without the operator's biometrics |
-| Broker | Queue, public keys, artifacts, sealed results until their deadline, denial notes, APNs key | Lie about inventory; drop or delay requests; point `mint` at another address, which then fails host-key checking because `mint` looks keys up by host ID; withhold a sealed result, or replace it with one of its own making, so that a requester receives fabricated values | Sign an SSH certificate; forge or alter a requester's intent, including the account and source addresses it names; add fields to a certificate the phone builds; open a sealed result; read the vault; change the item name the operator sees |
+| Broker | Queue, public keys, artifacts, sealed results until their deadline, denial notes, APNs key | Lie about inventory; drop or delay requests; point `roger` at another address, which then fails host-key checking because `roger` looks keys up by host ID; withhold a sealed result, or replace it with one of its own making, so that a requester receives fabricated values | Sign an SSH certificate; forge or alter a requester's intent, including the account and source addresses it names; add fields to a certificate the phone builds; open a sealed result; read the vault; change the item name the operator sees |
 | Requester machine | Identity key, ephemeral leaf keys and recipient keys, released items | Request access as that requester, for any account and source addresses that the phone's guardrails do not refuse; reuse a valid certificate until expiry; ask for an item under a false name; keep and reuse a released value | Approve its own request; hide the account or source addresses from the review; obtain an item whose real name the operator did not approve; read the vault without an approval |
 | 1Password service | The vault and the service account | Refuse or delay a read; whatever a compromise of 1Password itself allows, which Roger does not limit | Sign an SSH certificate; approve a request; reach vaults the token cannot |
 | App build path, including the pinned 1Password core and the WebAssembly interpreter | The code that runs on the phone | Everything the phone app can do | Nothing here limits it; the core is pinned by digest and the interpreter by exact version, and both need the same protection as the app's own source |
@@ -189,13 +189,13 @@ flowchart TB
 
 `RogerCore` never imports `OnePasswordCore` and never sees a token. It asks for one read through `VaultReading`, checks the name, builds the allowlisted projection, and seals it.
 
-### 4.2 Broker and mint
+### 4.2 Broker and roger
 
 ```mermaid
 flowchart TB
     subgraph cmds ["cmd"]
         BMAIN["roger-broker"]
-        MMAIN["mint"]
+        MMAIN["roger"]
     end
     subgraph internal ["internal"]
         HTTP["httpserver"]
@@ -237,7 +237,7 @@ flowchart TB
     SEALED --> WIREG
 ```
 
-Dependencies point one way. `wire`, `sshcert`, and `api` import nothing else in the module, so `mint` shares them without pulling in the server. Only `mint` reaches `sealed`, the package that opens a sealed result; the broker never imports it. No Go package talks to 1Password.
+Dependencies point one way. `wire`, `sshcert`, and `api` import nothing else in the module, so `roger` shares them without pulling in the server. Only `roger` reaches `sealed`, the package that opens a sealed result; the broker never imports it. No Go package talks to 1Password.
 
 ## 5. Deployment
 
@@ -256,7 +256,7 @@ flowchart LR
             RB --> AS
         end
         subgraph ah ["Agent host, agent account"]
-            MI["mint and identity key"]
+            MI["roger and identity key"]
         end
         subgraph th ["Target host"]
             SD["sshd with TrustedUserCAKeys, AuthorizedPrincipalsFile, RevokedKeys"]
@@ -331,7 +331,6 @@ classDiagram
     class PolicyHost {
         hostId
         kind
-        principalPrefix
         vaultId
     }
     class PolicyRequester {
@@ -354,7 +353,7 @@ classDiagram
     Request "1" --> "*" AuditEvent : produces
 ```
 
-A host appears twice on purpose, and the two copies hold different things. `HostEntry` in the broker's manifest holds what discovery and routing need: the address, the phone CA, and the accounts when the operator restricts them. `PolicyHost` in the phone's policy holds what authority needs: the principal prefix, the requesters that may ask for the host, and their optional guardrails, or, for a vault entry, the 1Password vault ID. Only the phone's copy decides what gets signed or read. The account and the source addresses of a certificate come from the request, inside its signed intent. The options and validity are in neither copy; they are fixed. A request carries a leaf key, an account, and source addresses when it asks for a certificate, and a recipient key and an optional item when it asks for a secret; never both sets.
+A host appears twice on purpose, and the two copies hold different things. `HostEntry` in the broker's manifest holds what discovery and routing need: the address, the phone CA, and the accounts when the operator restricts them. `PolicyHost` in the phone's policy holds what authority needs: the unique host ID, the requesters that may ask for the host, and their optional guardrails, or, for a vault entry, the 1Password vault ID. Only the phone's copy decides what gets signed or read. The account and the source addresses of a certificate come from the request, inside its signed intent. The options and validity are in neither copy; they are fixed. A request carries a leaf key, an account, and source addresses when it asks for a certificate, and a recipient key and an optional item when it asks for a secret; never both sets.
 
 ## 7. Flows
 
@@ -412,7 +411,7 @@ Enrollment is an explicit operator change on each host. A key the broker receive
 
 ```mermaid
 sequenceDiagram
-    participant C as Caller: mint or phone
+    participant C as Caller: roger or phone
     participant B as Broker auth middleware
     participant DB as State database
     C->>C: Build http-auth message: audience, key, method, target, ts, body hash
@@ -436,7 +435,7 @@ There is no nonce and no replay cache. Every route is read-only or idempotent, s
 ```mermaid
 sequenceDiagram
     actor Op as Operator
-    participant M as mint
+    participant M as roger
     participant B as Broker
     participant A as APNs
     participant P as Phone app
@@ -474,7 +473,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant M as mint
+    participant M as roger
     participant S as ssh client
     participant D as sshd on target
     M->>S: exec ssh with identity, certificate, IdentitiesOnly, no multiplexing
@@ -498,10 +497,10 @@ The broker and the phone play no part in authentication. A broker outage stops n
 ```mermaid
 sequenceDiagram
     actor Op as Operator
-    participant M as mint
+    participant M as roger
     participant P as Phone app
     participant SE as Secure Enclave
-    M->>M: mint offline request, audience offline
+    M->>M: roger offline request, audience offline
     M-->>Op: Request file
     Op->>P: Share file to Roger
     P->>P: Same validation, policy, and review as online
@@ -509,7 +508,7 @@ sequenceDiagram
     P->>SE: Sign prefix, biometric authorization
     P->>P: Verify, persist certificate
     P-->>Op: Certificate file by share sheet
-    Op->>M: mint offline complete
+    Op->>M: roger offline complete
     M->>M: Check leaf key and validity window, run ssh
 ```
 
@@ -520,7 +519,7 @@ This path needs no broker and no APNs. It is the bootstrap and recovery route.
 ```mermaid
 sequenceDiagram
     actor Op as Operator
-    participant M as mint
+    participant M as roger
     participant B as Broker
     participant P as Phone app
     participant SE as Secure Enclave
@@ -580,14 +579,14 @@ sequenceDiagram
     Op->>Op: Compare the two digests
 ```
 
-The app has no policy import and no policy editor. The broker is never a source of phone policy, and neither is a file, the share sheet, a QR code, or a settings screen. Guardrails change the same way as the rest of the policy. Reinstalling the app keeps the enclave keys and the history.
+The app has no policy import or general policy editor. The broker proposes requester enrollments; only an explicit operator decision on the phone creates local key trust and selected host grants. The broker cannot supply host inventory or guardrails as policy. Guardrails change the same way as the rest of the policy. Reinstalling the app keeps the enclave keys and the history.
 
 ### 7.9 Denial
 
 ```mermaid
 sequenceDiagram
     actor Op as Operator
-    participant M as mint
+    participant M as roger
     participant B as Broker
     participant P as Phone app
     M->>B: GET /v1/requests/ID?wait=30
@@ -694,7 +693,7 @@ The main screen is the pending queue and nothing else. It shows no history, and 
 | Request expires during review | The phone refuses to sign; if it already signed, the broker rejects the upload and the phone reports a signed, undelivered certificate |
 | Request decided or expired while its review is open | The phone leaves the review, says why, and returns to the remaining queue; a refresh never swaps the request under an active biometric prompt or denial dialog |
 | Denial upload fails | The request stays visible as denied and undelivered, with its note; a retry sends the same decision, and the request cannot be approved afterwards |
-| `mint` interrupted while a request is pending | `mint` deletes its key and sends nothing; the request waits until it is decided or expires, and a certificate approved afterwards is unusable, as is a sealed result, which no one can then open |
+| `roger` interrupted while a request is pending | `roger` deletes its key and sends nothing; the request waits until it is decided or expires, and a certificate approved afterwards is unusable, as is a sealed result, which no one can then open |
 | 1Password read fails after approval: network, sign-in, timeout, or a trap in the core | Nothing is sealed or uploaded; the request stays pending on the phone with an error category; the operator retries with a new biometric authorization, or denies |
 | Item renamed between request and approval, or deleted | The phone releases nothing and uploads `name_mismatch` or `item_not_found`; a new request is required |
 | Request expires during a read | Nothing is sealed or uploaded; the phone reports the request as expired |
@@ -722,7 +721,7 @@ It does not store the privileged CA private key, requester private keys, TLS key
 
 Backups of the state directory hold no signing key, but they still need protection against tampering and disclosure.
 
-A certificate is public and useless without its private key, so authenticated HTTPS is enough to deliver it. Encrypting certificates end to end would add metadata privacy only. A released item is the opposite case: it is the secret, so the phone seals it to the requester's per-request key before it leaves the phone, and the broker stores ciphertext. `mint` does not verify the CA signature: a certificate the phone did not sign for that leaf key fails at `sshd`, which is the verifier that matters.
+A certificate is public and useless without its private key, so authenticated HTTPS is enough to deliver it. Encrypting certificates end to end would add metadata privacy only. A released item is the opposite case: it is the secret, so the phone seals it to the requester's per-request key before it leaves the phone, and the broker stores ciphertext. `roger` does not verify the CA signature: a certificate the phone did not sign for that leaf key fails at `sshd`, which is the verifier that matters.
 
 ## 11. Alternatives considered
 

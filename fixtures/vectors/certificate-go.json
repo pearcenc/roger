@@ -6,7 +6,7 @@
       "createdAt": 1794480000,
       "expiresAt": 1794480300,
       "hostId": "test-host",
-      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
       "reason": "Rotate storage logs",
       "requestId": "0123456789abcdef0123456789abcdef",
       "requesterId": "test-agent",
@@ -14,10 +14,10 @@
         "192.0.2.10/32"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAATUm90YXRlIHN0b3JhZ2UgbG9ncwAAADMAAAALc3NoLWVkMjU1MTkAAAAgcQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYIAAAAJdGVzdC1ob3N0AAAACWFnZW50LW9wcwAAAA0xOTIuMC4yLjEwLzMy",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAATUm90YXRlIHN0b3JhZ2UgbG9ncwAAADMAAAALc3NoLWVkMjU1MTkAAAAgLLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvUAAAAJdGVzdC1ob3N0AAAACWFnZW50LW9wcwAAAA0xOTIuMC4yLjEwLzMy",
     "name": "one-source",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDZYIjrA1PaPBISqq1JZrTEwQSmnsvsedXNWHXuK7p6u",
-    "signature": "PFfbi8TuS81epF+u4JOF0gWvkoNDv9jyFOr2KSz+RdIF7NrvDKypNc8t4LKEltTLfSmYA0E84yZ06gXCzdSPDQ=="
+    "signature": "WinMZI5lN6UXD/71/WuhaSTvQWMbUB6pQNoVeIFE35yJ+n86unH/46lEfdDLIUB0rP5pYRflhvqar1lS79kpCw=="
   },
   {
     "fields": {
@@ -26,7 +26,7 @@
       "createdAt": 1794480000,
       "expiresAt": 1794480300,
       "hostId": "test-host",
-      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
       "reason": "Approve café 🔑",
       "requestId": "0123456789abcdef0123456789abcdef",
       "requesterId": "test-agent",
@@ -35,10 +35,10 @@
         "198.51.100.0/24"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAG2h0dHBzOi8vYnJva2VyLmV4YW1wbGU6ODQ0MwAAAAp0ZXN0LWFnZW50AAAAAGr1l4AAAAAAavWYrAAAABJBcHByb3ZlIGNhZsOpIPCflJEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIHEDH6rwAOmcSs1RCJxB5t8ybh8PrMzq/gf1lbu2ARmCAAAACXRlc3QtaG9zdAAAAAlhZ2VudC1vcHMAAAAdMTkyLjAuMi4xMC8zMiwxOTguNTEuMTAwLjAvMjQ=",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAG2h0dHBzOi8vYnJva2VyLmV4YW1wbGU6ODQ0MwAAAAp0ZXN0LWFnZW50AAAAAGr1l4AAAAAAavWYrAAAABJBcHByb3ZlIGNhZsOpIPCflJEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAICyzpBdc2IopXoX7WLTvVD6ptKvRfGlTxc4g6n2G1qr1AAAACXRlc3QtaG9zdAAAAAlhZ2VudC1vcHMAAAAdMTkyLjAuMi4xMC8zMiwxOTguNTEuMTAwLjAvMjQ=",
     "name": "several-sources",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDZYIjrA1PaPBISqq1JZrTEwQSmnsvsedXNWHXuK7p6u",
-    "signature": "FRJr+4YSsZXXYh8eXUwIgofdKTCbhi54HAKUBgHayaY93SNagNjqX/uc7k3JQYXhE+9cwIyaZT6kiKpPAwCHCQ=="
+    "signature": "ECbm7JXOb6KN+z7tW8L466R1YncNRM31FG2QDzh0XN+THK0E2LWhE2fcHzFkffdDHidJKNnzsBkos2Bs3bvYCA=="
   },
   {
     "fields": {
@@ -47,7 +47,7 @@
       "createdAt": 1794480000,
       "expiresAt": 1794480300,
       "hostId": "test-host",
-      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
       "reason": "",
       "requestId": "0123456789abcdef0123456789abcdef",
       "requesterId": "test-agent",
@@ -58,10 +58,10 @@
         "255.255.255.255/32"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAAAAAAMwAAAAtzc2gtZWQyNTUxOQAAACBxAx+q8ADpnErNUQicQebfMm4fD6zM6v4H9ZW7tgEZggAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAMzAuMC4wLjAvMCwxMC4wLjAuMC84LDEwLjEuMC4wLzE2LDI1NS4yNTUuMjU1LjI1NS8zMg==",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAAAAAAMwAAAAtzc2gtZWQyNTUxOQAAACAss6QXXNiKKV6F+1i071Q+qbSr0XxpU8XOIOp9htaq9QAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAMzAuMC4wLjAvMCwxMC4wLjAuMC84LDEwLjEuMC4wLzE2LDI1NS4yNTUuMjU1LjI1NS8zMg==",
     "name": "overlap",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDZYIjrA1PaPBISqq1JZrTEwQSmnsvsedXNWHXuK7p6u",
-    "signature": "37VtbvCRF4d/frjQtjYk5efok6JeCltI0lK+WFqiHWtkKEIgCwVbXkuSgKP7+rSznXzTokIK/bSwYw7grvA0Bw=="
+    "signature": "B7J4jh90z3//UDa6TPKtyGPmPKbgcMG3vqAsykKFCVaxXpiDQyAOwCu4Q2iL6LgsWgoYe18fnD06RZv5qJY0Ag=="
   },
   {
     "fields": {
@@ -70,7 +70,7 @@
       "createdAt": 1794480000,
       "expiresAt": 1794480300,
       "hostId": "test-host",
-      "leafKey": "cQMfqvAA6ZxKzVEInEHm3zJuHw+szOr+B/WVu7YBGYI=",
+      "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
       "reason": "Manual exchange",
       "requestId": "0123456789abcdef0123456789abcdef",
       "requesterId": "test-agent",
@@ -79,9 +79,9 @@
         "192.0.2.0/32"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAB29mZmxpbmUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAPTWFudWFsIGV4Y2hhbmdlAAAAMwAAAAtzc2gtZWQyNTUxOQAAACBxAx+q8ADpnErNUQicQebfMm4fD6zM6v4H9ZW7tgEZggAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAGTE5Mi4wLjIuMC8yNCwxOTIuMC4yLjAvMzI=",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAB29mZmxpbmUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAPTWFudWFsIGV4Y2hhbmdlAAAAMwAAAAtzc2gtZWQyNTUxOQAAACAss6QXXNiKKV6F+1i071Q+qbSr0XxpU8XOIOp9htaq9QAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAGTE5Mi4wLjIuMC8yNCwxOTIuMC4yLjAvMzI=",
     "name": "offline",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDZYIjrA1PaPBISqq1JZrTEwQSmnsvsedXNWHXuK7p6u",
-    "signature": "z1jFnAyd0QUTMdUuQIuivB3ixiWSiYmETYY6Aff0Qfz3zK4h2mDOrpUEUnYHF3FjwlpUbCvZz2lH7ahgbOLEDQ=="
+    "signature": "YJjXzZU7hYPSBoGPVM2fIvXW0HIR2ipp/QmX0rie+oGMyohzuaLrUWdOtRpmw65MYYF+EOrLiOHY5IO3ael/Aw=="
   }
 ]

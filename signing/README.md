@@ -1,7 +1,10 @@
 # Build and install Roger
 
-M0 supplies a buildable app shell. It cannot approve requests, issue certificates,
-pair with a broker, or read a vault yet. `scratch/` remains reference material.
+The app supports authenticated online certificate requests and enclave-backed
+approval. Physical-device M2 exit tests remain pending; see
+[online approvals](../docs/testing/m2-online.md). Approval-file import and
+certificate-return share sheets are not supported.
+`scratch/` remains reference material.
 
 Use macOS with Xcode selected by `xcode-select`, Swift 6.3 or newer, and a paid
 Apple Developer membership. Enable Developer Mode on a physical iPhone running
@@ -39,7 +42,7 @@ assemble the icon catalog and bundle, embed the exact policy bytes and profile,
 and verify the signed entitlements. A vault policy causes the public SDK core
 to be read from `third_party/onepassword/`, digest-verified, and bundled with its
 license; without one, no core is bundled. A corrupt vendored or staged core fails
-verification. The full policy validator begins in M1.
+verification. The RogerCore policy validator runs during the build and at app launch.
 
 A profile must have the exact application identifier `<TEAM_ID>.<BUNDLE_ID>` and
 use the team ID as its App ID prefix. A legacy prefix is refused: register a new

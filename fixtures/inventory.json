@@ -19,7 +19,7 @@
     "der/signatures.json",
     "onepassword/item.json",
     "policy/digests.json",
-    "policy/invalid/missing-prefix.json",
+    "policy/invalid/legacy-prefix.json",
     "policy/invalid/token-member.json",
     "policy/invalid/unknown-requester.json",
     "policy/valid/1-vaults.json",
