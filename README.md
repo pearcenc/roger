@@ -64,12 +64,21 @@ Implemented in this M3 checkpoint:
   screen; the corrected **Broker unreachable** state and reconnection were
   verified on the phone with real SSH login. Remaining device checks were
   explicitly made optional by the operator on 2026-11-14.
+- The first hardening follow-up bounds audit/operational stdout waits and
+  buffering, including logger contention and blocked stderr diagnostics.
+  Failure and dropped-line counts are sanitized and bounded. Tests retain a
+  committed certificate across output failure and database restart without
+  recreating a missing audit event. See the
+  [logging checkpoint](docs/testing/m3-hardening-audit-2026-11-14.md#follow-up-bounded-log-output).
 
 Agreed work still to implement, in order:
 
 1. **Remaining M3 hardening and fault coverage.** Start with the
    [initial hardening audit](docs/testing/m3-hardening-audit-2026-11-14.md), then
    complete the outstanding M3 GOT/INT/FLT coverage and implementation gaps.
+   Bounded log output (AUD-008 / SSH portion of FLT-003) is complete; required
+   event families, rejection flood bounds and tagged process-crash coverage
+   remain next.
    The physical walkthrough is accepted; optional device follow-ups do not block
    progress. Passing the current CI suite alone does not close software gaps.
 2. **1Password and optional discovery (M5).** The production SDK host is still

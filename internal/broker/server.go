@@ -20,17 +20,6 @@ import (
 	"github.com/joshpearce/roger/internal/apns"
 )
 
-type lockedWriter struct {
-	mu  sync.Mutex
-	out io.Writer
-}
-
-func (w *lockedWriter) Write(b []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.out.Write(b)
-}
-
 type Server struct {
 	pushSender  pushSender
 	pushQueue   chan string
@@ -40,18 +29,23 @@ type Server struct {
 	routes      *http.ServeMux
 	logger      *slog.Logger
 	auditLogger *slog.Logger
-	auditMu     sync.Mutex
+	output      *logOutput
+	auditGate   logGate
 	processID   string
 	sequence    uint64
 	now         func() uint64
 }
 
 func New(config Config, registry Registry, store *Store, output io.Writer) (*Server, error) {
+	return newServer(config, registry, store, output, os.Stderr)
+}
+
+func newServer(config Config, registry Registry, store *Store, output, diagnostics io.Writer) (*Server, error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return nil, err
 	}
-	writer := &lockedWriter{out: output}
+	writer := newLogOutput(output, diagnostics)
 	level := slog.LevelInfo
 	switch config.Log.Level {
 	case "debug":
@@ -61,9 +55,9 @@ func New(config Config, registry Registry, store *Store, output io.Writer) (*Ser
 	case "error":
 		level = slog.LevelError
 	}
-	s := &Server{config: config, registry: registry, store: store,
-		logger:      slog.New(slog.NewJSONHandler(writer, &slog.HandlerOptions{Level: level})),
-		auditLogger: slog.New(slog.NewJSONHandler(writer, nil)), processID: hex.EncodeToString(id[:]), now: func() uint64 { return uint64(time.Now().Unix()) }}
+	s := &Server{config: config, registry: registry, store: store, output: writer, auditGate: make(logGate, 1),
+		logger:      slog.New(newLogHandler(writer, level)),
+		auditLogger: slog.New(newLogHandler(writer, slog.LevelInfo)), processID: hex.EncodeToString(id[:]), now: func() uint64 { return uint64(time.Now().Unix()) }}
 
 	provider, err := loadPushProvider(config)
 	if err != nil {
@@ -91,8 +85,11 @@ func New(config Config, registry Registry, store *Store, output io.Writer) (*Ser
 	return s, nil
 }
 func (s *Server) audit(ctx context.Context, event, outcome string, attrs ...slog.Attr) {
-	s.auditMu.Lock()
-	defer s.auditMu.Unlock()
+	if !s.auditGate.acquire() {
+		s.output.report("dropped")
+		return
+	}
+	defer s.auditGate.release()
 	s.sequence++
 	fields := []slog.Attr{slog.Int("schemaVersion", 1), slog.String("processId", s.processID), slog.String("sequence", uintText(s.sequence)), slog.String("timestamp", time.Now().UTC().Format(time.RFC3339Nano)), slog.String("brokerId", s.config.BrokerID), slog.String("event", event), slog.String("outcome", outcome)}
 	s.auditLogger.LogAttrs(ctx, slog.LevelInfo, "audit", append(fields, attrs...)...)
@@ -168,6 +165,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) register(w http.ResponseWriter, r *http.Request) { problem(w, 400, "bad_request", "") }
 func (s *Server) Serve(ctx context.Context) error {
+	defer s.closeOutput()
 	listener, err := net.Listen("tcp", s.config.Listen)
 	if err != nil {
 		return err
@@ -213,6 +211,13 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 	}
 }
+
+func (s *Server) closeOutput() {
+	ctx, cancel := context.WithTimeout(context.Background(), logWriteWait)
+	defer cancel()
+	s.output.close(ctx)
+}
+
 func executableSafe() error {
 	path, err := os.Executable()
 	if err != nil {

@@ -123,10 +123,11 @@ func runPhone(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}
 		return 0
 	}
-	server, err := New(config, Registry{}, store, stdout)
+	server, err := newServer(config, Registry{}, store, stdout, stderr)
 	if err != nil {
 		return fail(err)
 	}
+	defer server.closeOutput()
 	phone, changed, err := store.revokePhone(ctx, id, uint64(time.Now().Unix()))
 	if errors.Is(err, sql.ErrNoRows) {
 		return fail(errors.New("phone not found"))

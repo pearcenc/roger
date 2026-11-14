@@ -72,7 +72,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		server, err := New(config, registry, store, stdout)
+		server, err := newServer(config, registry, store, stdout, stderr)
 		if err != nil {
 			return fail(err)
 		}
