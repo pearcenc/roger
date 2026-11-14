@@ -192,6 +192,11 @@ func TestConfigValidationMatrix(t *testing.T) {
 		if err := os.WriteFile(path, encoded(t, b.config), mode); err != nil {
 			t.Fatal(err)
 		}
+		// Creation modes are filtered by the process umask. Set the exact
+		// unsafe mode so this rejection case also runs under a private umask.
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := LoadConfig(path); err == nil {
 			t.Fatal("public config accepted", mode)
 		}

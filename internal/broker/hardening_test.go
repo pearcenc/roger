@@ -486,6 +486,15 @@ func TestStoreModesMigrationsAndPragmas(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// Chmod bypasses the caller's umask without changing the
+			// process-global umask while other tests may be running.
+			unsafeMode := mode
+			if directory {
+				unsafeMode |= 0100
+			}
+			if err := os.Chmod(path, unsafeMode); err != nil {
+				t.Fatal(err)
+			}
 			if err := private(path, directory); err == nil {
 				t.Fatal("unsafe path accepted")
 			}
