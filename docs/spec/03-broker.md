@@ -6,6 +6,13 @@ The broker never holds the privileged SSH CA private key, any requester's epheme
 
 ## 1. Layout
 
+The tree below is the target package decomposition. The current implementation
+has `internal/broker` for configuration, host validation, SQLite, authentication,
+HTTP handling, pairing, request lifecycle and audit emission, alongside `api`,
+`apns`, `intents`, `rogercli`, `sshcert` and `wire`. The separate broker packages
+and M5 `sealed` package below are not implemented yet; the current import diagram
+is in [architecture section 4.2](../architecture.md#42-broker-and-roger).
+
 ```text
 go.mod
 cmd/roger-broker/         main: flag parsing and wiring only

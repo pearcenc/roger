@@ -110,7 +110,7 @@ flowchart TD
     H --> I["Biometric key use and signature"]
     I --> J["Convert, assemble, verify against CA key"]
     J --> K["Persist signed certificate"]
-    K --> L["Upload or export"]
+    K --> L["Upload stored certificate to broker"]
 ```
 
 | ID | Requirement |
@@ -122,8 +122,8 @@ flowchart TD
 | IOS-013 | The app draws the nonce and serial from the system random generator and regenerates a serial that is zero. |
 | IOS-014 | The review screen is populated from the values the app will encode: the account and the source addresses of the verified request, and the fixed shape; the principal is derived internally from host ID and account. It is never populated from a request member the intent does not cover, from display text, or from the broker. |
 | IOS-015 | When the user taps Approve, the app encodes the certificate prefix once, with validity anchored to that instant, decodes those exact bytes with the strict decoder, and confirms that every decoded field equals the value the review showed and that the validity window has the reviewed duration. Any difference aborts without a biometric prompt. Only then does it request biometric authorization for those bytes. |
-| IOS-016 | After the enclave signs the prefix, the app converts the signature, assembles the certificate, and verifies the signature against its own CA public key. A certificate that fails is discarded and never uploaded or exported. |
-| IOS-017 | The app writes the signed certificate to durable storage before any upload or export. A transport retry sends the stored artifact again. The app MUST NOT sign a second certificate for a request ID that already has a stored signed artifact. A cancelled or failed biometric prompt stores nothing, and the request may be approved again. |
+| IOS-016 | After the enclave signs the prefix, the app converts the signature, assembles the certificate, and verifies the signature against its own CA public key. A certificate that fails is discarded and never uploaded. |
+| IOS-017 | The app writes the signed certificate to durable storage before any upload. A transport retry sends the stored artifact again. The app MUST NOT sign a second certificate for a request ID that already has a stored signed artifact. A cancelled or failed biometric prompt stores nothing, and the request may be approved again. |
 | IOS-018 | Deny decides nothing by itself: it opens the denial dialog of section 5.4. A confirmed denial is recorded locally with its note, then uploaded. Denial requires no biometric authorization, never issues a certificate, and never unwraps a token or contacts 1Password. Policy and validation failures upload the matching denial code so that the requester stops waiting. |
 
 ### 4.2 Secret release

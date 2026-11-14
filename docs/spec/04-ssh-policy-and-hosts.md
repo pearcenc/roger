@@ -92,9 +92,10 @@ The CA public key travels as one line of OpenSSH public-key text. There is no Ro
 | Transport | Use | Verification |
 | --- | --- | --- |
 | Share sheet or AirDrop of the public key file | First deployment | Compare `ssh-keygen -lf` output with the fingerprint on the phone |
-| QR code shown by the phone, scanned at a workstation | No shared storage | The same comparison, then an explicit install |
 | The file the broker saved at registration | Repeatable export | The broker is transport only; compare with the phone |
 | Configuration change generated from the public key | Auditable fleet rollout | Review the fingerprint and the exact hosts and accounts affected |
+
+The phone shares the CA public key as a file and shows its fingerprint; it has no CA QR-code action (IOS-027).
 
 The phone does not edit servers over SSH in v1. That would put deployment credentials and platform logic on the phone.
 
