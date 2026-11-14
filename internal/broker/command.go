@@ -93,7 +93,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 					return fail(err)
 				}
 				name := caFileName(fingerprint)
-				_, err = fmt.Fprintf(stdout, "Registered phone: %s\nCA fingerprint: %s\nPublic key directory: %s\nCompare the fingerprint with the phone; enroll the public key on intended hosts and name it in the config hosts array, then restart the broker.\n", phone, fingerprint, filepath.Join(config.StateDir, "phone-ca", name))
+				_, err = fmt.Fprintf(stdout, "Registered phone: %s\nCA fingerprint: %s\nCA public key: %s\nCompare the fingerprint with the phone and confirm registration. Install the public key on intended hosts and configure host-qualified principals. The first phone on a fresh database is the durable default; additional phones require an explicit host caFingerprint and broker restart.\n", phone, fingerprint, filepath.Join(config.StateDir, "phone-ca", name))
 				if err != nil {
 					return fail(err)
 				}

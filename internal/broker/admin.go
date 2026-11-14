@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -16,10 +17,11 @@ import (
 type phoneSummary struct {
 	ID, CAFingerprint string
 	Revoked           bool
+	Default           bool
 }
 
 func (s *Store) listPhones(ctx context.Context) ([]phoneSummary, error) {
-	rows, err := s.read.QueryContext(ctx, "SELECT id,ca_fingerprint,revoked FROM phones ORDER BY id")
+	rows, err := s.read.QueryContext(ctx, "SELECT id,ca_fingerprint,revoked,coalesce(id=(SELECT default_phone_id FROM meta),0) FROM phones ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +29,7 @@ func (s *Store) listPhones(ctx context.Context) ([]phoneSummary, error) {
 	var phones []phoneSummary
 	for rows.Next() {
 		var phone phoneSummary
-		if err = rows.Scan(&phone.ID, &phone.CAFingerprint, &phone.Revoked); err != nil {
+		if err = rows.Scan(&phone.ID, &phone.CAFingerprint, &phone.Revoked, &phone.Default); err != nil {
 			return nil, err
 		}
 		phones = append(phones, phone)
@@ -115,7 +117,7 @@ func runPhone(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return fail(err)
 		}
 		for _, phone := range phones {
-			if _, err = fmt.Fprintf(stderr, "Phone: %s\nCA fingerprint: %s\nRevoked: %t\n\n", phone.ID, phone.CAFingerprint, phone.Revoked); err != nil {
+			if _, err = fmt.Fprintf(stderr, "Phone: %s\nCA fingerprint: %s\nRevoked: %t\nDefault route: %t\nCA public key: %s\nCompare the fingerprint with the phone and confirm registration. Install this key on intended hosts and configure host-qualified principals. Explicit host caFingerprint values override the default route.\n\n", phone.ID, phone.CAFingerprint, phone.Revoked, phone.Default, filepath.Join(config.StateDir, "phone-ca", caFileName(phone.CAFingerprint))); err != nil {
 				return fail(err)
 			}
 		}

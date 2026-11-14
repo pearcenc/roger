@@ -7,8 +7,8 @@ Optional secret release lets agents request a whole item from one 1Password vaul
 **Status: M1 and revised M2 complete; M3 in progress.** The physical-phone
 online SSH flow passed on November 14, 2026, using app build 9; see the
 [M2 device evidence](docs/testing/m2-device-evidence-2026-11-14.md). M3 adds local
-phone administration and consolidates broker configuration. Automatic initial
-pairing, default routing, and APNs are agreed requirements still to implement.
+phone administration, consolidated broker configuration, automatic first-phone
+pairing and durable default routing. APNs remains to implement.
 The 1Password production path and metadata discovery remain M5 work.
 
 ## Handoff for the next agent
@@ -22,6 +22,16 @@ rewritten to imply newer behavior was tested.
 
 Implemented in this M3 checkpoint:
 
+- A fresh database accepts its first phone automatically and atomically records
+  that phone as the durable default while permanently closing bootstrap. Hosts
+  may omit `caFingerprint`; every authorization and approval route resolves the
+  default from SQLite. Explicit fingerprints override it. Retries and restarts
+  preserve the default; revocation/deletion never reopens bootstrap or transfers
+  authority to another phone. Later registrations require `pair`.
+- Schema v1/v2 upgrades stay closed and retain explicit routing. No default is
+  guessed for legacy installations, even with one phone; keep their host CA
+  fingerprints. `phone list` reports default status and the exported CA path,
+  plus host trust instructions. The iPhone app and wire format are unchanged.
 - One private `broker.json` contains service settings and the required `hosts`
   array. `configDir`, separate `hosts.json`, and bootstrap `requesters.json`
   support were removed. Old configs must be migrated before running this code.
@@ -38,16 +48,7 @@ Implemented in this M3 checkpoint:
 
 Agreed work still to implement, in order:
 
-1. **Initial pairing and default routing (M3).** Keep typed HTTPS URL entry; do
-   not build pairing QR UX or mTLS. A fresh permanent broker accepts the first
-   phone without a separate `pair` command and records it as the durable default
-   for hosts without an explicit CA fingerprint. Registration/default selection
-   must be atomic across concurrent registrations and survive restart. Existing
-   installations must not reopen registration on upgrade. Revocation/deletion
-   must not reopen bootstrap or silently select another phone. Additional or
-   replacement phones still require explicit operator action. Today the code
-   still requires `pair` and explicit host CA fingerprints.
-2. **APNs as part of pairing (M3).** Move the former M4 scope into M3, including
+1. **APNs as part of pairing (M3).** Move the former M4 scope into M3, including
    real delivery tests. The broker gets the operator's Apple signing key by
    private file path. During pairing the app requests notification permission,
    obtains a device token, uploads it, and reports broker configuration,
@@ -56,10 +57,10 @@ Agreed work still to implement, in order:
    tapping it fetches work and never approves. Provider delivery, token routes,
    and the complete app flow are not implemented; enabling APNs currently
    prevents broker startup. M4 has no separate gate now.
-3. **Remaining M3 administration and hardening.** Implement config validation
+2. **Remaining M3 administration and hardening.** Implement config validation
    administration and the outstanding GOT/INT/FLT catalog; run the remaining
    device stage 2 and stage 3 gates. Current passing Go tests do not close M3.
-4. **1Password and optional discovery (M5).** The production SDK host is still
+3. **1Password and optional discovery (M5).** The production SDK host is still
    a stub in `Sources/OnePasswordCore`; the physical read spike under `scratch/`
    is reference evidence, not the production implementation. Implement token
    enrollment, reads, sealed releases and CLI support. An explicit per-vault app
@@ -79,12 +80,17 @@ commands), `enrollment.go`/`auth.go` (requester grants), and
 the phone CA and host-qualified principals; broker inventory does not prove a
 host accepts its certificates. The broker has no 1Password credential.
 
-Validation for this checkpoint: the complete `scripts/ci-go.sh` passed module
-verification, vet, staticcheck, govulncheck, race/shuffle tests, fault-tag tests
-and builds, and cgo-free command builds for Darwin arm64 and Linux amd64/arm64.
-Additional config/enrollment test edits passed the broker race suite; both
-modified Python setup scripts passed syntax compilation. No new physical-device,
-APNs, Docker interoperability, or Swift validation run was performed for M3.
+Validation for automatic pairing: the full `scripts/ci-go.sh` passed, including
+race/shuffle, fault tests, vulnerability checks and cross-platform builds.
+Simulated phones cover concurrent registration through separate database pools,
+legacy v1/v2 migration, restarts, key collisions, transactional rollback,
+CA-export recovery and revoked-default routing. The updated
+`scripts/m2-interop.py` passed a real Swift software-phone/Tailscale HTTPS/CLI/
+Docker OpenSSH exchange without a setup window or host CA fingerprint, including
+lost-acknowledgment replay. Swift CI also passed unit tests, the unsigned iPhone
+build, signing-workflow tests and fixture verification. See [pairing evidence](docs/testing/m3-pairing-evidence-2026-11-14.md).
+No physical phone or production configuration was changed; APNs and the remaining
+M3 device gates are still open.
 In the restricted local environment, use writable caches, for example
 `GOCACHE="$PWD/build/go-cache" STATICCHECK_CACHE="$PWD/build/staticcheck-cache"`;
 the vulnerability check needs network access and CLI integration tests bind
@@ -201,12 +207,17 @@ being routed to it, without restarting the service. Repeating the command is
 safe. Already issued certificates remain valid until expiry; use host-side
 revocation to invalidate them. Human-readable output goes to stderr; the
 `phone.revoked` audit event goes to stdout after the transaction commits.
-The agreed M3 pairing flow uses a typed HTTPS URL, automatic first-phone
-registration and default routing, with APNs permission and token setup included.
-Config validation commands and the broader hardening/fault catalog remain M3
-work. Automatic bootstrap, default routing and APNs are requirements pending
-implementation; today registration still requires `roger-broker pair` and an
-explicit host CA fingerprint. See the [updated milestones](docs/spec/00-overview.md#milestones).
+A fresh broker accepts its first phone using the existing typed HTTPS URL setup;
+no `pair` command is needed. Hosts without `caFingerprint` use that phone as the
+durable default immediately, including after restart. Run `phone list` to inspect
+the CA fingerprint and exported public key, compare with the phone, and install
+host trust and host-qualified principals explicitly. Additional/replacement phones
+require `roger-broker pair`; they never inherit default routing. If the default
+is revoked, set explicit host fingerprints for the intended replacement and
+restart. Upgraded v1/v2 databases stay closed and keep their explicit routes;
+no legacy default is inferred. APNs permission/token setup, config validation
+commands and remaining hardening/device gates are still M3 work. See the
+[updated milestones](docs/spec/00-overview.md#milestones).
 
 ## Development
 

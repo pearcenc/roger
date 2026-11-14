@@ -37,9 +37,10 @@ certificate has been used for SSH.
 
 Roger polls while active. A single pending request opens directly as a review;
 several appear as a queue. Files, manual certificate export, APNs and secret
-release are not part of this approval path. APNs, pairing QR UX and the larger
-broker hardening/fault catalog remain later slices; M2 uses a typed HTTPS origin
-and a locally opened registration window.
+release are not part of this approval path. M2 used a typed HTTPS origin and a
+locally opened registration window. Current M3 code automatically pairs the first
+phone on a fresh database and supports durable default routing; APNs and the
+remaining hardening/fault catalog are still M3 work. Pairing QR UX was removed.
 
 ## Build and run
 
@@ -54,6 +55,7 @@ go build -o build/roger-broker ./cmd/roger-broker
 build/roger-broker serve --config e2e/broker.json
 # In another terminal; choose unused ports and preserve existing Serve routes:
 tailscale serve --bg --https=8445 http://127.0.0.1:8767
+# For additional/replacement phones or an upgraded database only:
 build/roger-broker pair --config e2e/broker.json
 ```
 
@@ -67,7 +69,7 @@ A minimal broker config, with absolute local paths and private permissions:
   "stateDir": "/absolute/private/path/e2e/broker-state",
   "hosts": [
     {"id": "e2e-sshd", "name": "E2E", "kind": "ssh", "address": "127.0.0.1",
-     "port": 2222, "caFingerprint": "SHA256:REPLACE_WITH_PHONE_CA_FINGERPRINT"}
+     "port": 2222}
   ],
   "limits": {"pendingPerRequester": 5, "pendingTotal": 100, "createPerMinute": 20},
   "apns": {"enabled": false},
@@ -89,10 +91,13 @@ POLICY_FILE=e2e/policy.json APNS_ENVIRONMENT='' BUILD_NUMBER=3 ./build.sh --inst
 ```
 
 In Roger Settings, create the CA if needed, enter the exact HTTPS origin, and tap
-Register this phone while the local pairing command waits. Compare its CA
-fingerprint with the one in Settings and explicitly enroll the public CA on the
-disposable host. Each host in `broker.json` must name that fingerprint. Restart the broker after
-a config change; it does not reload configuration.
+Register this phone. A fresh database accepts its first phone automatically;
+additional phones need the local pairing command. Run `roger-broker phone list --config e2e/broker.json` to inspect the default and exported CA path. Compare its CA
+fingerprint with Settings and explicitly install the public CA and host-qualified
+principals on the disposable host. Omitted host fingerprints use the durable
+first-phone default. Upgraded databases have no inferred default: retain their
+explicit host fingerprints. Restart the broker after a config change; it does
+not reload configuration.
 
 Enroll the requester with `build/roger --config e2e/roger.json register --broker HTTPS_ORIGIN --id e2e-agent --name "E2E agent"`, and approve its hosts on the phone. No requester config file is needed.
 

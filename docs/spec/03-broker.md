@@ -72,7 +72,7 @@ State lives in `<stateDir>/roger.db`, a SQLite database in WAL mode, and in prot
 
 | Table | Contents |
 | --- | --- |
-| `meta` | Schema version, broker ID |
+| `meta` | Broker ID, permanent bootstrap closure, durable default phone ID (schema version uses SQLite `user_version`) |
 | `setup_windows` | Open pairing windows: expiry, consumed flag |
 | `phones` | Transport key, CA key, fingerprints, label, revoked flag, registration body hash |
 | `push_tokens` | Phone, token, environment, topic, validity |
@@ -114,6 +114,11 @@ Phone administration is a set of local CLI commands that operate on the state da
 | BRK-011 | The permanent broker service starts in initial-registration mode on a fresh database and stays in it until the first successful phone registration. It records closure and the default phone durably and atomically under PRO-026. Existing installations remain closed on upgrade; revocation, deletion and restart do not reopen registration or change the default. For later enrollment only, `pair` opens a bounded setup window, prints the plain advertised HTTPS origin and waits for one registration. That window closes on expiry, use or command exit. No pairing QR generation or `--png` flag is required. |
 | BRK-012 | On an accepted registration the broker stores the phone by fingerprint, saves the CA public key as one line of OpenSSH public-key text in `<stateDir>/phone-ca/<fingerprint>.pub`, and prints the saved path, the CA fingerprint, and instructions to install the key on intended hosts, configure host-qualified principals, and optionally name an explicit fingerprint in the config's `hosts` array to override default routing. The file name uses the URL-safe base64 form of the fingerprint. Registration is handled under PRO-026: repeats are idempotent, and nothing existing is replaced. |
 | BRK-013 | Configured hosts without an explicit CA fingerprint route to the durably recorded first-paired phone. Explicit fingerprints override that default. Revoking the default leaves those hosts unavailable until an operator explicitly changes routing; a later phone never inherits it automatically. Registration installs no SSH trust; before installing a CA on a host the operator still compares its fingerprint with the phone and confirms completed registration. Revocation takes effect on the next request and atomically expires that phone's pending work. Registration and revocation emit audit events. |
+
+Schema v3 migration keeps v1/v2 installations closed and leaves their default
+unset. Their explicit host fingerprints remain authoritative; a default is never
+guessed from surviving phones. Fresh databases record the initial phone's
+transport ID as the default. This metadata is not deleted with the phone.
 
 Example human-readable registration instructions (from `pair`, or local phone administration after automatic first pairing; service stdout remains JSONL):
 

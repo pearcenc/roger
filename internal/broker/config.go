@@ -178,7 +178,7 @@ func registryFromConfig(config Config) (Registry, error) {
 				return registry, errors.New("invalid address in hosts")
 			}
 		}
-		if !authFingerprint(h.CAFingerprint) {
+		if h.CAFingerprint != "" && !authFingerprint(h.CAFingerprint) {
 			return registry, errors.New("invalid caFingerprint in hosts")
 		}
 		registry.Hosts[h.ID] = h

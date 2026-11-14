@@ -65,7 +65,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stored, err := s.store.getRequest(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) || stored.PhoneID != c.PhoneID || s.registry.Hosts[stored.HostID].CAFingerprint != c.CAFingerprint {
+	if errors.Is(err, sql.ErrNoRows) || stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
 		problem(w, 404, "not_found", "")
 		return
 	}

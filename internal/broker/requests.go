@@ -95,11 +95,6 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "forbidden", "")
 		return
 	}
-	var phone string
-	if err = s.store.read.QueryRowContext(r.Context(), "SELECT id FROM phones WHERE ca_fingerprint=? AND revoked=0", s.registry.Hosts[request.HostID].CAFingerprint).Scan(&phone); err != nil {
-		problem(w, 403, "forbidden", "")
-		return
-	}
 	created := false
 	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
 		var existing []byte
@@ -115,11 +110,14 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		}
 		// Recheck routing inside the writer transaction so revocation cannot
 		// leave new pending work behind after its cleanup commits.
-		var active int
-		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM phones WHERE id=? AND revoked=0", phone).Scan(&active); err != nil {
+		phone, err := routedPhone(r.Context(), tx, s.registry.Hosts[request.HostID].CAFingerprint)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errForbidden
+		}
+		if err != nil {
 			return err
 		}
-		if active != 1 {
+		if c.Enrollment != nil && phone != c.Enrollment.PhoneID {
 			return errForbidden
 		}
 		var pending, total, rate int
@@ -264,6 +262,11 @@ func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	response := api.Approvals{V: 1, ServerTime: s.now(), Approvals: []api.ApprovalSummary{}}
+	type candidate struct {
+		entry api.ApprovalSummary
+		host  string
+	}
+	var candidates []candidate
 	for rows.Next() {
 		var entry api.ApprovalSummary
 		var host string
@@ -271,13 +274,21 @@ func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 			problem(w, 500, "internal", "")
 			return
 		}
-		if s.registry.Hosts[host].CAFingerprint == c.CAFingerprint {
-			response.Approvals = append(response.Approvals, entry)
-		}
+		candidates = append(candidates, candidate{entry: entry, host: host})
 	}
 	if rows.Err() != nil {
 		problem(w, 500, "internal", "")
 		return
+	}
+	// Release the queue cursor before resolving routes through the read pool.
+	if err := rows.Close(); err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	for _, candidate := range candidates {
+		if s.hostRoutedTo(r.Context(), candidate.host, c.PhoneID) {
+			response.Approvals = append(response.Approvals, candidate.entry)
+		}
 	}
 	writeJSON(w, 200, response)
 }
@@ -297,7 +308,7 @@ func (s *Server) approval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stored, err := s.store.getRequest(r.Context(), id)
-	if errors.Is(err, sql.ErrNoRows) || stored.PhoneID != c.PhoneID || s.registry.Hosts[stored.HostID].CAFingerprint != c.CAFingerprint {
+	if errors.Is(err, sql.ErrNoRows) || stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
 		problem(w, 404, "not_found", "")
 		return
 	}

@@ -36,7 +36,7 @@ func TestPhoneAdministration(t *testing.T) {
 		diagnostic.Reset()
 		return Run(t.Context(), args, &out, &diagnostic)
 	}
-	if code := run("phone", "list", "--config", configPath); code != 0 || out.Len() != 0 || !strings.Contains(diagnostic.String(), id) || !strings.Contains(diagnostic.String(), "Revoked: false") {
+	if code := run("phone", "list", "--config", configPath); code != 0 || out.Len() != 0 || !strings.Contains(diagnostic.String(), id) || !strings.Contains(diagnostic.String(), "Revoked: false") || !strings.Contains(diagnostic.String(), "Default route: true") || !strings.Contains(diagnostic.String(), caFileName(ssh.FingerprintSHA256(b.ca.signer.PublicKey()))) {
 		t.Fatalf("list: %d %s %s", code, &out, &diagnostic)
 	}
 	if code := run("phone", "revoke", id, "--config", configPath); code != 0 {

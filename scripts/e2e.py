@@ -82,7 +82,7 @@ def up(origin):
                   for h in ['e2e-sshd', 'e2e-other']]})
     print(f'Recovery login passed. Observed source: {source}/32')
     prepare_broker(origin)
-    print('Build with POLICY_FILE=e2e/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve, open a pairing window, and register Roger in Settings. Compare the CA fingerprint and explicitly enroll it as documented in m2-online.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
+    print('Build with POLICY_FILE=e2e/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve and register Roger in Settings; a fresh database accepts its first phone automatically. Additional phones require a pairing window. Compare the CA fingerprint and explicitly enroll it as documented in m2-online.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
 
 
 def prepare_broker(origin):

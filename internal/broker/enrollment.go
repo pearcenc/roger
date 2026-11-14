@@ -176,8 +176,8 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i, h := range d.Hosts {
-		host, ok := s.registry.Hosts[h]
-		if !ok || host.CAFingerprint != c.CAFingerprint || (i > 0 && h == d.Hosts[i-1]) {
+		_, ok := s.registry.Hosts[h]
+		if !ok || !s.hostRoutedTo(r.Context(), h, c.PhoneID) || (i > 0 && h == d.Hosts[i-1]) {
 			problem(w, 403, "forbidden", "")
 			return
 		}
@@ -221,6 +221,5 @@ func (s *Server) dynamicHostAllowed(ctx context.Context, c caller, host string) 
 	if c.Enrollment == nil {
 		return true
 	}
-	_, ca, _, err := s.store.phone(ctx, c.Enrollment.PhoneID)
-	return err == nil && s.registry.Hosts[host].CAFingerprint == ca
+	return s.hostRoutedTo(ctx, host, c.Enrollment.PhoneID)
 }

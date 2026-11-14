@@ -63,7 +63,7 @@ def main():
         local_port = listener.getsockname()[1]
     name = 'roger-m2-' + uuid.uuid4().hex[:12]
     run(['docker', 'network', 'create', name], stdout=subprocess.DEVNULL)
-    broker = phone = pair = None
+    broker = phone = None
     exposed = False
     with tempfile.TemporaryDirectory(prefix='m2-online-', dir=ROOT / 'build') as temporary:
         directory = Path(temporary)
@@ -93,7 +93,7 @@ def main():
             key = run(['docker', 'exec', name, 'cat', '/etc/ssh/ssh_host_ed25519_key.pub'], capture_output=True).stdout.split()
             (directory / 'known_hosts').write_text(f'test-host {key[0]} {key[1]}\n')
             hosts = [{'id': 'test-host', 'name': 'Test host', 'kind': 'ssh',
-                'address': '127.0.0.1', 'port': port, 'accounts': ['agent'], 'caFingerprint': fingerprint}]
+                'address': '127.0.0.1', 'port': port, 'accounts': ['agent']}]
             write_json(directory / 'policy.json', {'v': 1, 'requesters': [],
                 'hosts': [{'id': 'test-host', 'name': 'Test host', 'kind': 'ssh', 'requesters': []}]})
             config = directory / 'broker.json'
@@ -118,19 +118,6 @@ def main():
             exposed = True
             with urllib.request.urlopen(origin + '/healthz', timeout=10) as response:
                 assert json.load(response) == {'status': 'ok'}
-            pair_log = (ROOT / 'build/m2-interop-pair.log').open('w'); logs.append(pair_log)
-            pair = subprocess.Popen([ROOT / 'build/roger-broker', 'pair', '--config', config, '--window', '1m'], cwd=ROOT, stdout=pair_log, stderr=subprocess.STDOUT)
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
-                if pair.poll() is not None:
-                    raise RuntimeError('pair command stopped before opening a window')
-                with sqlite3.connect(f'file:{directory}/state/roger.db?mode=ro', uri=True) as database:
-                    count = database.execute('SELECT count(*) FROM setup_windows WHERE consumed=0 AND expires>?', (int(time.time()),)).fetchone()[0]
-                if count:
-                    break
-                time.sleep(0.1)
-            else:
-                raise RuntimeError('no setup window')
             (directory / 'broker-ready').touch()
             wait_file(directory / 'registered', phone)
             registered = run([*roger, 'register', '--broker', origin, '--id', 'test-agent', '--name', 'Test agent'], capture_output=True)
@@ -150,13 +137,20 @@ def main():
                 raise RuntimeError('SSH could not load the generated identity files')
             if phone.wait(timeout=15) != 0:
                 raise RuntimeError('Swift software phone test failed')
-            if pair.wait(timeout=5) != 0:
-                raise RuntimeError('pair command failed')
+            with sqlite3.connect(f'file:{directory}/state/roger.db?mode=ro', uri=True) as database:
+                closed, default = database.execute('SELECT bootstrap_closed,default_phone_id FROM meta').fetchone()
+                ca = database.execute('SELECT ca_fingerprint FROM phones WHERE id=?', (default,)).fetchone()
+                windows = database.execute('SELECT count(*) FROM setup_windows').fetchone()[0]
+                if closed != 1 or ca != (fingerprint,) or windows != 0:
+                    raise RuntimeError('automatic bootstrap/default routing did not persist')
+            exported = run([ROOT / 'build/roger-broker', 'phone', 'list', '--config', config], capture_output=True)
+            if 'Default route: true' not in exported.stderr or fingerprint not in exported.stderr:
+                raise RuntimeError('local administration did not report the default CA')
             if list((directory / 'runtime').iterdir()):
                 raise RuntimeError('requester retained a temporary leaf key')
-            print('PASS: dynamic roger register -> durable phone trust -> real roger -> authenticated Tailscale HTTPS -> durable broker -> independently verified Swift intent/policy -> automatic certificate return -> pinned real SSH login -> leaf cleanup; lost-acknowledgment recovery reused the same certificate with one signature. No physical phone used.')
+            print('PASS: automatic first-phone pairing (no setup window) -> durable default routing (no host CA fingerprint) -> dynamic roger register -> durable phone trust -> real roger -> authenticated Tailscale HTTPS -> durable broker -> independently verified Swift intent/policy -> automatic certificate return -> pinned real SSH login -> leaf cleanup; lost-acknowledgment recovery reused the same certificate with one signature. No physical phone used.')
         finally:
-            stop(phone); stop(pair); stop(broker)
+            stop(phone); stop(broker)
             for stream in logs:
                 stream.close()
             if exposed:

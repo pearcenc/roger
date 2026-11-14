@@ -49,14 +49,25 @@ func (s *Server) registerBody(w http.ResponseWriter, r *http.Request, body []byt
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		var closed bool
+		if err = tx.QueryRowContext(r.Context(), "SELECT bootstrap_closed FROM meta").Scan(&closed); err != nil {
+			return err
+		}
 		var window string
 		if err = tx.QueryRowContext(r.Context(), "SELECT id FROM setup_windows WHERE consumed=0 AND expires>? ORDER BY expires LIMIT 1", s.now()).Scan(&window); errors.Is(err, sql.ErrNoRows) {
-			return errForbidden
+			if closed {
+				return errForbidden
+			}
 		} else if err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(r.Context(), "INSERT INTO phones(id,transport_key,ca_fingerprint,ca_key,registration) VALUES (?,?,?,?,?)", caller.PhoneID, transport.Marshal(), fingerprint, ca.Marshal(), body); err != nil {
 			return err
+		}
+		if !closed {
+			if _, err = tx.ExecContext(r.Context(), "UPDATE meta SET bootstrap_closed=1,default_phone_id=?", caller.PhoneID); err != nil {
+				return err
+			}
 		}
 		_, err = tx.ExecContext(r.Context(), "UPDATE setup_windows SET consumed=1,phone_id=? WHERE id=? AND consumed=0", caller.PhoneID, window)
 		return err

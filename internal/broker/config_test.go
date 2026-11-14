@@ -86,6 +86,16 @@ func TestSingleBrokerConfigRejectsInvalidInput(t *testing.T) {
 	if _, err := registryFromConfig(config); err != nil {
 		t.Fatal(err)
 	}
+	// Omitted fingerprints are resolved from durable state, including before pairing.
+	config.Hosts = append([]api.Host(nil), b.config.Hosts...)
+	config.Hosts[0].CAFingerprint = ""
+	path := filepath.Join(t.TempDir(), "broker.json")
+	if err := os.WriteFile(path, encoded(t, config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err != nil {
+		t.Fatal(err)
+	}
 	// An omitted account list permits any valid account; an empty one permits none.
 	if !accountAllowed(nil, "agent") || accountAllowed(new([]string), "agent") {
 		t.Fatal("account restrictions changed")

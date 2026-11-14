@@ -76,7 +76,7 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return nil, err
 	}
-	if version > 2 {
+	if version > 3 {
 		return nil, errors.New("unsupported database schema")
 	}
 	if version == 0 {
@@ -105,6 +105,21 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
           PRAGMA user_version=2;`)
 		if err != nil {
 			return nil, err
+		}
+	}
+	if version < 3 {
+		// Only a newly created database may bootstrap automatically. Legacy
+		// installations stay closed even if their phones have been deleted.
+		_, err = tx.ExecContext(ctx, `ALTER TABLE meta ADD COLUMN bootstrap_closed INTEGER NOT NULL DEFAULT 1 CHECK(bootstrap_closed IN (0,1));
+          ALTER TABLE meta ADD COLUMN default_phone_id TEXT;
+          PRAGMA user_version=3;`)
+		if err != nil {
+			return nil, err
+		}
+		if version == 0 {
+			if _, err = tx.ExecContext(ctx, "UPDATE meta SET bootstrap_closed=0"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	var savedID string

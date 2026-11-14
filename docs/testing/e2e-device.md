@@ -151,10 +151,11 @@ pairing notification gate. There is no requester file: enroll `e2e-agent` and
 `e2e-stranger` using `roger register` and approve their host grants on the phone.
 Use isolated phone policy when checking an unknown-requester guardrail. For
 E2E-202 initially set explicit host CA fingerprints to a throwaway CA, then test
-default routing separately. Default routing and automatic first-phone pairing
-remain pending M3 implementation; the current executable still needs explicit
-fingerprints and a local setup window. Historical M2 evidence retains its
-original multi-file setup.
+default routing separately. Automatic first-phone pairing and durable default
+routing are implemented and software-tested; their physical-device checks remain
+open. Fresh databases need no setup window. Upgraded databases retain explicit
+fingerprints and require a setup window for additional phones. Historical M2
+evidence retains its original multi-file setup.
 
 ```sh
 go build -tags faultinject -o build/roger-broker ./cmd/roger-broker

@@ -177,52 +177,64 @@ func requireCode(t *testing.T, response *httptest.ResponseRecorder, want int) {
 	}
 }
 func TestCertificateQueueAndDurability(t *testing.T) {
-	t.Parallel()
-	b := setupBroker(t)
-	b.register(t)
-	r := b.request(t, "a")
-	body := encoded(t, r)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 201)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 200)
-	requireCode(t, b.call(t, b.requester, "GET", "/v1/approvals", nil), 403)
-	response := b.call(t, b.phone, "GET", "/v1/approvals", nil)
-	requireCode(t, response, 200)
-	var pending api.Approvals
-	if err := api.Decode(response.Body.Bytes(), &pending); err != nil || len(pending.Approvals) != 1 {
-		t.Fatal(err, response.Body.String())
-	}
-	response = b.call(t, b.phone, "GET", "/v1/approvals/"+r.RequestID, nil)
-	requireCode(t, response, 200)
-	var approval api.Approval
-	if err := api.Decode(response.Body.Bytes(), &approval); err != nil || !bytes.Equal(approval.Request, body) {
-		t.Fatal(err, "immutable request changed")
-	}
-	cert := b.certificate(t, r, 42)
-	decision := encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &cert})
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
-	if err := b.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	var err error
-	b.store, err = Open(t.Context(), b.config.StateDir, b.config.BrokerID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.server.store = b.store
-	response = b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID, nil)
-	requireCode(t, response, 200)
-	var state api.State
-	if err = api.Decode(response.Body.Bytes(), &state); err != nil || state.State != "issued" || state.Serial != "42" || state.Certificate != cert {
-		t.Fatal(err, state)
-	}
-	b.clock.Store(1400)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 200)
-	if strings.Contains(b.logs.String(), "NEVER LOG REASON") {
-		t.Fatal("reason leaked to service log")
+	for _, routing := range []string{"explicit", "default"} {
+		t.Run(routing, func(t *testing.T) {
+			t.Parallel()
+			b := setupBroker(t)
+			clearWindows(t, b)
+			if routing == "default" {
+				h := b.server.registry.Hosts["test-host"]
+				h.CAFingerprint = ""
+				b.server.registry.Hosts[h.ID] = h
+			}
+			b.register(t)
+			restartBroker(t, b)
+			r := b.request(t, "a")
+			body := encoded(t, r)
+			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 200)
+			requireCode(t, b.call(t, b.requester, "GET", "/v1/approvals", nil), 403)
+			response := b.call(t, b.phone, "GET", "/v1/approvals", nil)
+			requireCode(t, response, 200)
+			var pending api.Approvals
+			if err := api.Decode(response.Body.Bytes(), &pending); err != nil || len(pending.Approvals) != 1 {
+				t.Fatal(err, response.Body.String())
+			}
+			response = b.call(t, b.phone, "GET", "/v1/approvals/"+r.RequestID, nil)
+			requireCode(t, response, 200)
+			var approval api.Approval
+			if err := api.Decode(response.Body.Bytes(), &approval); err != nil || !bytes.Equal(approval.Request, body) {
+				t.Fatal(err, "immutable request changed")
+			}
+			cert := b.certificate(t, r, 42)
+			decision := encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &cert})
+			requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
+			requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
+			if err := b.store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			b.store, err = Open(t.Context(), b.config.StateDir, b.config.BrokerID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.server.store = b.store
+			response = b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID, nil)
+			requireCode(t, response, 200)
+			var state api.State
+			if err = api.Decode(response.Body.Bytes(), &state); err != nil || state.State != "issued" || state.Serial != "42" || state.Certificate != cert {
+				t.Fatal(err, state)
+			}
+			b.clock.Store(1400)
+			requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
+			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 200)
+			if strings.Contains(b.logs.String(), "NEVER LOG REASON") {
+				t.Fatal("reason leaked to service log")
+			}
+		})
 	}
 }
+
 func TestDenialAndIdempotentConflict(t *testing.T) {
 	t.Parallel()
 	b := setupBroker(t)
