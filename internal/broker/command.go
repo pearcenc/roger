@@ -16,11 +16,20 @@ import (
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger-broker:", err); return 1 }
 	if len(args) < 1 {
-		return fail(errors.New("use serve, pair, or phone list/revoke --config FILE"))
+		return fail(errors.New("use serve, pair, phone list/revoke, or config validate --config FILE"))
 	}
 	command := args[0]
 	if command == "phone" {
 		return runPhone(ctx, args[1:], stdout, stderr)
+	}
+	if command == "config" {
+		if len(args) < 2 || args[1] != "validate" {
+			return fail(errors.New("use config validate --config FILE"))
+		}
+		command = "validate"
+		args = append([]string{command}, args[2:]...)
+	} else if command != "serve" && command != "pair" {
+		return fail(errors.New("unknown command"))
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -38,6 +47,19 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if err = executableSafe(); err != nil {
 		return fail(err)
+	}
+	if command == "validate" {
+		provider, err := loadPushProvider(config)
+		if err != nil {
+			return fail(err)
+		}
+		if provider != nil {
+			provider.Close()
+		}
+		if _, err = fmt.Fprintln(stderr, "Configuration valid. Host trust must be installed separately."); err != nil {
+			return fail(err)
+		}
+		return 0
 	}
 	store, err := Open(ctx, config.StateDir, config.BrokerID)
 	if err != nil {

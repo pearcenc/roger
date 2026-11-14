@@ -26,10 +26,11 @@ type Registration struct {
 	CAKey        string `json:"caKey"`
 }
 type Phone struct {
-	V             int    `json:"v"`
-	PhoneID       string `json:"phoneId"`
-	CAFingerprint string `json:"caFingerprint"`
-	ServerTime    uint64 `json:"serverTime,omitempty"`
+	V              int    `json:"v"`
+	PhoneID        string `json:"phoneId"`
+	CAFingerprint  string `json:"caFingerprint"`
+	ServerTime     uint64 `json:"serverTime,omitempty"`
+	PushConfigured *bool  `json:"pushConfigured,omitempty"`
 }
 type ApprovalSummary struct {
 	RequestID string `json:"requestId"`

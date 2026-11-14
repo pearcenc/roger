@@ -5,10 +5,11 @@ import RogerCore
 @main
 struct RogerApp: App {
     @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     var body: some Scene {
         WindowGroup {
             MainView(model: model)
-                .task { await model.load() }
+                .task { pushDelegate.model = model; await model.load() }
 
         }
     }
@@ -73,6 +74,9 @@ struct MainView: View {
                         }
                     }
                 }
+            }
+            .onChange(of: model.notificationOpenCount) {
+                settings = false; selectedEnrollment = nil
             }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top) {
@@ -349,7 +353,15 @@ struct SettingsView: View {
                 } else if !model.notificationsAllowed {
                     Button("Enable notifications") { Task { await model.requestNotifications() } }
                 }
-                Text("Requests refresh while Roger is open. Background push is not configured in this build.").font(.subheadline).foregroundStyle(.secondary)
+                PlainValue(title: "Broker sending", value: model.pushSetup.brokerConfigured.map { $0 ? "Configured" : "Disabled" } ?? "Not confirmed")
+                PlainValue(title: "APNs environment", value: model.pushSetup.environment ?? "Not enabled in this build")
+                PlainValue(title: "Device token", value: model.pushSetup.tokenIssued ? "Issued" : "Not issued")
+                PlainValue(title: "Broker acceptance", value: model.pushSetup.tokenAccepted ? "Accepted" : "Not accepted")
+                Text(model.pushSetup.summary).font(.subheadline)
+                Text(model.pushSetup.detail).font(.subheadline).foregroundStyle(.secondary)
+                if model.notificationsAllowed {
+                    Button("Retry notification setup") { Task { await model.checkConnection(); await model.requestNotifications() } }
+                }
             }
             Section("Certificate authority") {
                 if let ca = model.ca {
@@ -405,7 +417,14 @@ struct SettingsView: View {
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.caption)
             }
         }
-        .task(id: phase) { if phase == .active { await model.refreshNotificationPermission() } }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            await model.refreshNotificationPermission()
+            while !Task.isCancelled {
+                await model.checkConnection()
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            }
+        }
         .navigationTitle("Settings")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .confirmationDialog("Replace the CA key?", isPresented: $replace, titleVisibility: .visible) {

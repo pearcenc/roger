@@ -76,7 +76,7 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return nil, err
 	}
-	if version > 3 {
+	if version > 4 {
 		return nil, errors.New("unsupported database schema")
 	}
 	if version == 0 {
@@ -120,6 +120,16 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 			if _, err = tx.ExecContext(ctx, "UPDATE meta SET bootstrap_closed=0"); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if version < 4 {
+		_, err = tx.ExecContext(ctx, `CREATE TABLE push_tokens (
+   phone_id TEXT PRIMARY KEY REFERENCES phones(id), token TEXT NOT NULL,
+   environment TEXT NOT NULL, topic TEXT NOT NULL, valid INTEGER NOT NULL DEFAULT 1,
+   generation INTEGER NOT NULL DEFAULT 1, next_push_at INTEGER NOT NULL DEFAULT 0);
+   PRAGMA user_version=4;`)
+		if err != nil {
+			return nil, err
 		}
 	}
 	var savedID string

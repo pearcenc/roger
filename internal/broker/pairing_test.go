@@ -190,7 +190,7 @@ func TestLegacyPairingMigrationStaysClosed(t *testing.T) {
 				}
 				clearWindows(t, b)
 				// Restore the exact pre-M3 meta schema; leave all other legacy tables intact.
-				sql := `ALTER TABLE meta RENAME TO new_meta; CREATE TABLE meta (broker_id TEXT NOT NULL); INSERT INTO meta SELECT broker_id FROM new_meta; DROP TABLE new_meta;`
+				sql := `DROP TABLE push_tokens; ALTER TABLE meta RENAME TO new_meta; CREATE TABLE meta (broker_id TEXT NOT NULL); INSERT INTO meta SELECT broker_id FROM new_meta; DROP TABLE new_meta;`
 				if version == 1 {
 					sql += `DROP TABLE requester_enrollments;`
 				}

@@ -247,6 +247,7 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
         info = plistlib.loads((app / 'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleDisplayName'], 'Roger')
         self.assertEqual(info['CFBundleIdentifier'], BUNDLE)
+        self.assertEqual(info['RogerAPNSEnvironment'], self.env['APNS_ENVIRONMENT'])
         entitlements = plistlib.loads((self.root / 'build/Roger.entitlements').read_bytes())
         self.assertEqual(entitlements['keychain-access-groups'], [TEAM + '.' + BUNDLE])
 

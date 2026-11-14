@@ -159,6 +159,7 @@ func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
         info["CFBundleVersion"] = build
     }
     info["RogerKeychainAccessGroup"] = config.appID
+    info["RogerAPNSEnvironment"] = config["APNS_ENVIRONMENT"]
     info["DTPlatformName"] = "iphoneos"
     info["DTPlatformVersion"] = sdkVersion
     info["DTSDKName"] = "iphoneos" + sdkVersion

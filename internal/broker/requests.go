@@ -163,6 +163,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if created {
 		status = 201
 		s.audit(r.Context(), "request.created", "created", slog.String("requestId", request.RequestID), slog.String("requesterId", request.RequesterID), slog.String("hostId", request.HostID))
+		s.schedulePush(request.RequestID)
 	}
 	writeJSON(w, status, stateResponse(stored))
 }

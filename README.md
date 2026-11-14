@@ -8,7 +8,8 @@ Optional secret release lets agents request a whole item from one 1Password vaul
 online SSH flow passed on November 14, 2026, using app build 9; see the
 [M2 device evidence](docs/testing/m2-device-evidence-2026-11-14.md). M3 adds local
 phone administration, consolidated broker configuration, automatic first-phone
-pairing and durable default routing. APNs remains to implement.
+pairing, durable default routing, APNs provider/token support and notification
+setup in the app. Real-device notification delivery remains to validate.
 The 1Password production path and metadata discovery remain M5 work.
 
 ## Handoff for the next agent
@@ -31,7 +32,16 @@ Implemented in this M3 checkpoint:
 - Schema v1/v2 upgrades stay closed and retain explicit routing. No default is
   guessed for legacy installations, even with one phone; keep their host CA
   fingerprints. `phone list` reports default status and the exported CA path,
-  plus host trust instructions. The iPhone app and wire format are unchanged.
+  plus host trust instructions. The pairing request format is unchanged.
+- Optional APNs uses a private `.p8` file, ES256 provider tokens and HTTP/2.
+  Pushes are bounded hints scheduled after request commit, collapsed per phone,
+  retried at most three total attempts and stopped at expiry. Token replacement
+  is durable; obsolete failures cannot invalidate newer token registrations.
+  The app now requests notification permission during pairing, obtains/uploads
+  tokens, retries failed uploads, reports setup facts separately and fetches the
+  queue on notification tap. No notification action approves a request.
+- `config validate` checks the single config, hosts and enabled APNs key without
+  creating database state or making network calls. Schema v4 adds token state.
 - One private `broker.json` contains service settings and the required `hosts`
   array. `configDir`, separate `hosts.json`, and bootstrap `requesters.json`
   support were removed. Old configs must be migrated before running this code.
@@ -48,18 +58,16 @@ Implemented in this M3 checkpoint:
 
 Agreed work still to implement, in order:
 
-1. **APNs as part of pairing (M3).** Move the former M4 scope into M3, including
-   real delivery tests. The broker gets the operator's Apple signing key by
-   private file path. During pairing the app requests notification permission,
-   obtains a device token, uploads it, and reports broker configuration,
-   permission, token issuance and acceptance separately. Failure leaves the
-   phone paired and usable by foreground polling. Push is a generic hint;
-   tapping it fetches work and never approves. Provider delivery, token routes,
-   and the complete app flow are not implemented; enabling APNs currently
-   prevents broker startup. M4 has no separate gate now.
-2. **Remaining M3 administration and hardening.** Implement config validation
-   administration and the outstanding GOT/INT/FLT catalog; run the remaining
-   device stage 2 and stage 3 gates. Current passing Go tests do not close M3.
+1. **Remaining M3 hardening and fault coverage.** Complete the outstanding
+   GOT/INT/FLT catalog and remaining E2E stage 2 cases. Software APNs coverage
+   and passing CI do not close M3.
+2. **Physical APNs and pairing validation (M3).** The app changed and must be
+   rebuilt/installed before these device checks. Configure the operator's own
+   private APNs key and a matching push-enabled provisioning profile; then run
+   E2E-201 and E2E-301–307, including denied permission, Focus, stale tokens,
+   offline/force-quit recovery and actual notification icons. No real APNs
+   credential or device was used for the software checkpoint. See the
+   [APNs evidence and setup](docs/testing/m3-apns-evidence-2026-11-14.md).
 3. **1Password and optional discovery (M5).** The production SDK host is still
    a stub in `Sources/OnePasswordCore`; the physical read spike under `scratch/`
    is reference evidence, not the production implementation. Implement token
@@ -89,8 +97,10 @@ CA-export recovery and revoked-default routing. The updated
 Docker OpenSSH exchange without a setup window or host CA fingerprint, including
 lost-acknowledgment replay. Swift CI also passed unit tests, the unsigned iPhone
 build, signing-workflow tests and fixture verification. See [pairing evidence](docs/testing/m3-pairing-evidence-2026-11-14.md).
-No physical phone or production configuration was changed; APNs and the remaining
-M3 device gates are still open.
+APNs software validation and config administration are recorded in the
+[APNs checkpoint](docs/testing/m3-apns-evidence-2026-11-14.md). No physical phone
+or production configuration was changed; real APNs delivery and remaining M3
+device gates are still open.
 In the restricted local environment, use writable caches, for example
 `GOCACHE="$PWD/build/go-cache" STATICCHECK_CACHE="$PWD/build/staticcheck-cache"`;
 the vulnerability check needs network access and CLI integration tests bind
@@ -197,6 +207,7 @@ M3 work has started with local phone listing and revocation. Run these as the
 broker service account, using its private configuration:
 
 ```sh
+roger-broker config validate --config /etc/roger/broker.json
 roger-broker phone list --config /etc/roger/broker.json
 roger-broker phone revoke 'SHA256:TRANSPORT-FINGERPRINT' --config /etc/roger/broker.json
 ```
@@ -215,8 +226,9 @@ host trust and host-qualified principals explicitly. Additional/replacement phon
 require `roger-broker pair`; they never inherit default routing. If the default
 is revoked, set explicit host fingerprints for the intended replacement and
 restart. Upgraded v1/v2 databases stay closed and keep their explicit routes;
-no legacy default is inferred. APNs permission/token setup, config validation
-commands and remaining hardening/device gates are still M3 work. See the
+no legacy default is inferred. APNs permission/token setup and config validation
+are implemented; actual APNs delivery and remaining hardening/device gates are
+still M3 work. See the
 [updated milestones](docs/spec/00-overview.md#milestones).
 
 ## Development

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/apns"
 )
 
 type lockedWriter struct {
@@ -31,6 +32,8 @@ func (w *lockedWriter) Write(b []byte) (int, error) {
 }
 
 type Server struct {
+	pushSender  pushSender
+	pushQueue   chan string
 	config      Config
 	registry    Registry
 	store       *Store
@@ -62,10 +65,19 @@ func New(config Config, registry Registry, store *Store, output io.Writer) (*Ser
 		logger:      slog.New(slog.NewJSONHandler(writer, &slog.HandlerOptions{Level: level})),
 		auditLogger: slog.New(slog.NewJSONHandler(writer, nil)), processID: hex.EncodeToString(id[:]), now: func() uint64 { return uint64(time.Now().Unix()) }}
 
+	provider, err := loadPushProvider(config)
+	if err != nil {
+		return nil, err
+	}
+	if provider != nil {
+		s.pushSender = provider
+	}
+	s.pushQueue = make(chan string, 100)
 	s.routes = http.NewServeMux()
 	s.routes.HandleFunc("GET /healthz", s.health)
 	s.routes.HandleFunc("POST /v1/phones", s.register)
 	s.routes.HandleFunc("GET /v1/phones/me", s.me)
+	s.routes.HandleFunc("PUT /v1/phones/me/push-token", s.pushToken)
 	s.routes.HandleFunc("GET /v1/hosts", s.hosts)
 	s.routes.HandleFunc("GET /v1/requesters/me", s.requesterMe)
 	s.routes.HandleFunc("GET /v1/enrollments", s.enrollments)
@@ -160,6 +172,18 @@ func (s *Server) Serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	if s.pushSender != nil {
+		workers.Go(func() { s.runPushes(workerCtx) })
+	}
+	defer func() {
+		stopWorker()
+		workers.Wait()
+		if provider, ok := s.pushSender.(*apns.Client); ok {
+			provider.Close()
+		}
+	}()
 	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192}
 	s.audit(ctx, "config.loaded", "loaded", slog.String("configDigest", s.registry.ManifestDigest))
 	serveError := make(chan error, 1)

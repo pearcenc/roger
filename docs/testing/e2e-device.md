@@ -193,7 +193,24 @@ The `tee` above captures service JSONL for this device test; a deployed service 
 
 ## 6. Stage 3: push notifications (required by M3; formerly M4)
 
-For the M3 pairing gate, configure this before initial phone pairing. Set `APNS_ENVIRONMENT="development"` in `signing/local.config`, rebuild and install, and enable APNs in `e2e/broker.json` with your own team ID, key ID, and `.p8` path. Allow notifications when the app asks.
+The provider, token routes and app setup flow are implemented and software-tested;
+see [APNs software evidence](m3-apns-evidence-2026-11-14.md). The cases below
+still require real device observations. Existing installations should update
+the app before using the new broker: `/v1/phones/me` now includes
+`pushConfigured`, which the previous app's strict decoder does not accept.
+
+For the M3 pairing gate, configure this before initial phone pairing. Set `APNS_ENVIRONMENT="development"` in `signing/local.config`, rebuild and install, and enable APNs in `e2e/broker.json` with your own team ID, key ID, and `.p8` path. Allow notifications when the app asks. Validate before restarting:
+
+```sh
+build/roger-broker config validate --config e2e/broker.json
+```
+
+`apns` accepts `enabled`, `teamId`, `keyId` and `keyFile`. Use an absolute
+owner-only `.p8` path (0600); the broker reads it once at startup. The key must
+support the app's topic and APNs environment. The build publishes its validated
+`APNS_ENVIRONMENT` in `RogerAPNSEnvironment`; the app maps `development` to the
+provider's `sandbox` environment. A disabled APNs config requires no key and
+keeps the foreground path usable.
 
 | ID | Steps | Pass when | Covers |
 | --- | --- | --- | --- |

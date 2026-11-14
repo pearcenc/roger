@@ -7,7 +7,7 @@ struct BrokerFailure: Error, Sendable {
     let state: String?
 }
 struct PhoneRegistration: Codable, Sendable { let v: Int; let deviceLabel: String; let transportKey: String; let caKey: String }
-struct PhoneRegistrationResult: Decodable, Sendable { let v: Int; let phoneId: String; let caFingerprint: String; let serverTime: UInt64? }
+struct PhoneRegistrationResult: Decodable, Sendable { let v: Int; let phoneId: String; let caFingerprint: String; let serverTime: UInt64?; let pushConfigured: Bool? }
 struct PendingEnrollments: Decodable, Sendable { let v: Int; let enrollments: [RequesterEnrollment] }
 struct EnrollmentResult: Encodable { let v = 1; let decision: String; let hosts: [String] }
 struct PendingApprovals: Decodable, Sendable {
@@ -99,7 +99,14 @@ actor BrokerClient {
         return result
     }
     func me() async throws -> PhoneRegistrationResult {
-        try await call(PhoneRegistrationResult.self, method: "GET", path: "/v1/phones/me", allowed: ["v", "phoneId", "caFingerprint", "serverTime"])
+        try await call(PhoneRegistrationResult.self, method: "GET", path: "/v1/phones/me", allowed: ["v", "phoneId", "caFingerprint", "serverTime", "pushConfigured"])
+    }
+    func uploadPushToken(_ token: String, environment: String, topic: String) async throws {
+        struct Token: Encodable { let v = 1; let token: String; let environment: String; let topic: String }
+        struct Acknowledgment: Decodable, Sendable { let v: Int }
+        let response = try await call(Acknowledgment.self, method: "PUT", path: "/v1/phones/me/push-token",
+            body: JSONEncoder().encode(Token(token: token, environment: environment, topic: topic)), allowed: ["v"])
+        guard response.v == 1 else { throw BrokerFailure(code: "invalid_response", state: nil) }
     }
     func enrollments() async throws -> [RequesterEnrollment] {
         let result = try await call(PendingEnrollments.self, method: "GET", path: "/v1/enrollments", allowed: ["v", "enrollments"])

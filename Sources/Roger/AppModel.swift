@@ -2,6 +2,7 @@
 import Foundation
 import Observation
 import UserNotifications
+import UIKit
 import os
 import RogerCore
 
@@ -30,6 +31,11 @@ import RogerCore
     var registered = false
     var hasBrokerRegistration = false
     var lastContact: Date?
+    var pushSetup = PushSetup()
+    var notificationOpenCount = 0
+    @ObservationIgnored private var deviceToken: String?
+    @ObservationIgnored private var uploadingPushToken = false
+    @ObservationIgnored private var pushUploadTask: Task<Void, Never>?
     var notificationPermission = "Not requested"
     var notificationsAllowed = false
     var notificationsDenied = false
@@ -74,12 +80,17 @@ import RogerCore
                 await checkConnection()
             }
         } catch { fatal = "Approvals disabled: \(error.localizedDescription)" }
+        let environment = Bundle.main.object(forInfoDictionaryKey: "RogerAPNSEnvironment") as? String
+        pushSetup.environment = environment == "development" ? "sandbox" : (environment == "production" ? "production" : nil)
+        await refreshNotificationPermission()
+        if registered { registerForPushToken() }
         loaded = true
     }
     func refreshNotificationPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationsAllowed = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
         notificationsDenied = settings.authorizationStatus == .denied
+        pushSetup.permissionAllowed = notificationsAllowed
         switch settings.authorizationStatus {
         case .notDetermined: notificationPermission = "Not requested"
         case .denied: notificationPermission = "Off"
@@ -93,7 +104,38 @@ import RogerCore
         do {
             _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
             await refreshNotificationPermission()
+            registerForPushToken()
+            await uploadPushToken()
         } catch { message = "Could not request notification permission. Check iOS Settings." }
+    }
+    private func registerForPushToken() {
+        guard registered, notificationsAllowed, pushSetup.environment != nil else { return }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+    func receivedPushToken(_ token: String) async {
+        if deviceToken != token { pushSetup.tokenAccepted = false }
+        deviceToken = token; pushSetup.tokenIssued = true; pushSetup.failure = nil
+        await uploadPushToken()
+    }
+    func pushRegistrationFailed() {
+        pushSetup.failure = "APNs could not issue a device token. Open Roger again to retry."
+        pushSetup.tokenAccepted = false
+    }
+    private func uploadPushToken() async {
+        guard !uploadingPushToken, registered, pushSetup.permissionAllowed, pushSetup.brokerConfigured == true,
+              !pushSetup.tokenAccepted, let token = deviceToken, let environment = pushSetup.environment,
+              let topic = Bundle.main.bundleIdentifier, let client, let origin = configuredOrigin else { return }
+        uploadingPushToken = true; defer { uploadingPushToken = false }
+        do {
+            try await client.uploadPushToken(token, environment: environment, topic: topic)
+            guard configuredOrigin == origin, deviceToken == token else { return }
+            guard !Task.isCancelled else { return }
+            pushSetup.tokenAccepted = true; pushSetup.failure = nil; lastContact = Date()
+        } catch {
+            guard configuredOrigin == origin, deviceToken == token else { return }
+            pushSetup.tokenAccepted = false
+            pushSetup.failure = "The broker did not accept the device token. Roger will retry while open."
+        }
     }
     func register() async {
         guard !busy, !hasBrokerRegistration, let keys, let ca else { return }
@@ -106,7 +148,13 @@ import RogerCore
             UserDefaults.standard.set(brokerURLInput, forKey: "brokerOrigin")
             _ = try await client.register(ca: ca)
             rememberRegistration(); registered = true; connection = "Connected and registered"; lastContact = Date()
-            message = "Phone registered. Requests arrive when the broker's host manifest names this CA fingerprint."
+            // Notification failures never undo the acknowledged phone registration.
+            do {
+                let result = try await client.me()
+                pushSetup.brokerConfigured = result.pushConfigured ?? false
+            } catch { pushSetup.brokerConfigured = nil }
+            await requestNotifications()
+            message = pushSetup.summary + ". Compare this CA fingerprint before installing host trust."
         } catch { registered = false; connection = "Registration failed"; message = explain(error) }
     }
     private func rememberRegistration() {
@@ -115,8 +163,10 @@ import RogerCore
     }
     func removeBroker() {
         guard !busy else { return }
+        pushUploadTask?.cancel(); pushUploadTask = nil
         client = nil; configuredOrigin = nil; brokerURLInput = ""
         registered = false; hasBrokerRegistration = false
+        pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil
         connection = "Not configured"; lastContact = nil; serverTime = nil
         pending = []; enrollments = []; selected = nil; message = nil
         UserDefaults.standard.removeObject(forKey: "brokerOrigin")
@@ -130,9 +180,14 @@ import RogerCore
             guard configuredOrigin == origin else { return }
             guard result.v == 1, result.caFingerprint == ca?.fingerprint, let timestamp = result.serverTime else { throw ApprovalError.invalidRequest }
             rememberRegistration(); registered = true; serverTime = timestamp; connection = "Connected and registered"; lastContact = Date()
+            pushSetup.brokerConfigured = result.pushConfigured ?? false
+            await refreshNotificationPermission()
+            registerForPushToken()
+            schedulePushTokenUpload()
         } catch {
             guard !Task.isCancelled, configuredOrigin == origin else { return }
             registered = false; connection = "Not connected"; message = explain(error)
+            pushSetup.brokerConfigured = nil
         }
     }
     private func rebuildPolicy(origin: String) throws {
@@ -177,7 +232,13 @@ import RogerCore
         guard let policy, let origin = configuredOrigin, let serverTime else { throw ApprovalError.policyRejected }
         return try CertificateReview(request: request, policy: policy, audience: origin, serverTime: serverTime, now: now)
     }
+    private func schedulePushTokenUpload() {
+        guard !uploadingPushToken else { return }
+        pushUploadTask = Task { await uploadPushToken() }
+    }
     func refresh() async {
+        // A slow token upload must not delay discovering or deciding approvals.
+        schedulePushTokenUpload()
         guard !busy, !refreshing, fatal == nil, let client, let store, let origin = configuredOrigin else { return }
         refreshing = true; defer { refreshing = false }
         do {
@@ -243,6 +304,7 @@ import RogerCore
         } catch {
             guard !Task.isCancelled, !busy, configuredOrigin == origin else { return }
             history = await store.all(); connection = "Not connected"; message = explain(error)
+            registered = false; pushSetup.brokerConfigured = nil
         }
     }
     func stored(_ id: String) -> HistoryRecord? { history.first { $0.id == id && !$0.offline } }

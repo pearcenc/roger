@@ -95,5 +95,6 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "forbidden", "")
 		return
 	}
-	writeJSON(w, 200, api.Phone{V: 1, PhoneID: c.PhoneID, CAFingerprint: c.CAFingerprint, ServerTime: s.now()})
+	configured := s.pushSender != nil
+	writeJSON(w, 200, api.Phone{V: 1, PhoneID: c.PhoneID, CAFingerprint: c.CAFingerprint, ServerTime: s.now(), PushConfigured: &configured})
 }

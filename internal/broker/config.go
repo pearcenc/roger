@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/apns"
 	"github.com/joshpearce/roger/internal/wire"
 )
 
@@ -128,7 +129,9 @@ func LoadConfig(path string) (Config, error) {
 		return c, errors.New("invalid log.level")
 	}
 	if c.APNS.Enabled {
-		return c, errors.New("APNs is not implemented in the certificate milestone")
+		if !apns.ValidIDs(c.APNS.TeamID, c.APNS.KeyID) || !filepath.IsAbs(c.APNS.KeyFile) {
+			return c, errors.New("APNs requires valid teamId, keyId and absolute keyFile")
+		}
 	}
 	c.configDigest = digest(b)
 	if _, err := registryFromConfig(c); err != nil {

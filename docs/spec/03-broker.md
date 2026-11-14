@@ -75,7 +75,7 @@ State lives in `<stateDir>/roger.db`, a SQLite database in WAL mode, and in prot
 | `meta` | Broker ID, permanent bootstrap closure, durable default phone ID (schema version uses SQLite `user_version`) |
 | `setup_windows` | Open pairing windows: expiry, consumed flag |
 | `phones` | Transport key, CA key, fingerprints, label, revoked flag, registration body hash |
-| `push_tokens` | Phone, token, environment, topic, validity |
+| `push_tokens` | Phone, token, environment, topic, validity, replacement generation, durable collapse deadline |
 | `requests` | Request ID, requester, body bytes, body hash, state, timestamps, target phone, denial code, denial note |
 | `artifacts` | Request ID, artifact kind, artifact bytes, artifact hash; for a certificate, the CA fingerprint, serial, and leaf fingerprint |
 
@@ -119,6 +119,7 @@ Schema v3 migration keeps v1/v2 installations closed and leaves their default
 unset. Their explicit host fingerprints remain authoritative; a default is never
 guessed from surviving phones. Fresh databases record the initial phone's
 transport ID as the default. This metadata is not deleted with the phone.
+Schema v4 adds APNs token state without changing the bootstrap/default fields.
 
 Example human-readable registration instructions (from `pair`, or local phone administration after automatic first pairing; service stdout remains JSONL):
 

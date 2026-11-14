@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,4 +112,39 @@ func FuzzBrokerConfigJSON(f *testing.F) {
 		}
 		_, _ = registryFromConfig(config)
 	})
+}
+
+// Configuration validation must not create state, pair a phone or contact APNs.
+func TestConfigValidateAdministration(t *testing.T) {
+	b := setupBroker(t)
+	b.config.StateDir = filepath.Join(filepath.Dir(b.config.StateDir), "unused-state")
+	path := filepath.Join(filepath.Dir(b.config.StateDir), "validate.json")
+	if err := os.WriteFile(path, encoded(t, b.config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostic bytes.Buffer
+	if code := Run(t.Context(), []string{"config", "validate", "--config", path}, &out, &diagnostic); code != 0 || out.Len() != 0 || !strings.Contains(diagnostic.String(), "Configuration valid") {
+		t.Fatal(code, &out, &diagnostic)
+	}
+	if _, err := os.Stat(b.config.StateDir); !os.IsNotExist(err) {
+		t.Fatal("validation touched state", err)
+	}
+	for _, args := range [][]string{{"config"}, {"config", "unknown", "--config", path}, {"config", "validate", "--config", path, "extra"}, {"config", "validate"}} {
+		if code := Run(t.Context(), args, &out, &diagnostic); code == 0 {
+			t.Fatal("accepted invalid arguments", args)
+		}
+	}
+	b.config.APNS.Enabled = true
+	b.config.APNS.TeamID = "TEAM123456"
+	b.config.APNS.KeyID = "KEY1234567"
+	b.config.APNS.KeyFile = filepath.Join(filepath.Dir(path), "missing.p8")
+	if err := os.WriteFile(path, encoded(t, b.config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code := Run(t.Context(), []string{"config", "validate", "--config", path}, &out, &diagnostic); code == 0 {
+		t.Fatal("accepted unreadable APNs key")
+	}
+	if _, err := os.Stat(b.config.StateDir); !os.IsNotExist(err) {
+		t.Fatal("failed validation touched state", err)
+	}
 }
