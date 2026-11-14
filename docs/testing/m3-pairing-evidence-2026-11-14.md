@@ -1,5 +1,10 @@
 # M3 automatic pairing and default routing — 2026-11-14
 
+Later update, 2026-11-14: the [physical walkthrough](m3-device-evidence-2026-11-14.md)
+adds actual first-phone pairing and default routing across process restart.
+The operator accepted that walkthrough and made remaining M3 device checks
+optional/nonblocking. The software-only results below retain their original scope.
+
 Result: **PASS for the software-tested pairing/routing slice** on branch `m3`,
 based on `24bad47` plus this implementation. This does not close M3 or its
 physical-device/APNs gates. The iPhone app source and registration wire format

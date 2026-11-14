@@ -9,7 +9,11 @@ online SSH flow passed on November 14, 2026, using app build 9; see the
 [M2 device evidence](docs/testing/m2-device-evidence-2026-11-14.md). M3 adds local
 phone administration, consolidated broker configuration, automatic first-phone
 pairing, durable default routing, APNs provider/token support and notification
-setup in the app. Real-device notification delivery remains to validate.
+setup in the app. The operator accepted the
+[M3 device walkthrough](docs/testing/m3-device-evidence-2026-11-14.md), including
+real push, permission denial, Focus, stale-token/offline recovery, fresh pairing
+and default routing after restart. Remaining M3 device checks are nice-to-have,
+nonblocking follow-ups. M3 software hardening remains required.
 The 1Password production path and metadata discovery remain M5 work.
 
 ## Handoff for the next agent
@@ -55,20 +59,20 @@ Implemented in this M3 checkpoint:
 - Setup scripts, config/enrollment tests, and the relevant requirements and
   runbooks were updated. No production hosts or running private scenario files
   were changed by this checkpoint.
+- The later physical walkthrough installed builds 10 and 11 and updated only
+  private test scenarios. Build 11 fixes the misleading offline **All clear**
+  screen; the corrected **Broker unreachable** state and reconnection were
+  verified on the phone with real SSH login. Remaining device checks were
+  explicitly made optional by the operator on 2026-11-14.
 
 Agreed work still to implement, in order:
 
-1. **Remaining M3 hardening and fault coverage.** Complete the outstanding
-   GOT/INT/FLT catalog and remaining E2E stage 2 cases. Software APNs coverage
-   and passing CI do not close M3.
-2. **Physical APNs and pairing validation (M3).** The app changed and must be
-   rebuilt/installed before these device checks. Configure the operator's own
-   private APNs key and a matching push-enabled provisioning profile; then run
-   E2E-201 and E2E-301–307, including denied permission, Focus, stale tokens,
-   offline/force-quit recovery and actual notification icons. No real APNs
-   credential or device was used for the software checkpoint. See the
-   [APNs evidence and setup](docs/testing/m3-apns-evidence-2026-11-14.md).
-3. **1Password and optional discovery (M5).** The production SDK host is still
+1. **Remaining M3 hardening and fault coverage.** Start with the
+   [initial hardening audit](docs/testing/m3-hardening-audit-2026-11-14.md), then
+   complete the outstanding M3 GOT/INT/FLT coverage and implementation gaps.
+   The physical walkthrough is accepted; optional device follow-ups do not block
+   progress. Passing the current CI suite alone does not close software gaps.
+2. **1Password and optional discovery (M5).** The production SDK host is still
    a stub in `Sources/OnePasswordCore`; the physical read spike under `scratch/`
    is reference evidence, not the production implementation. Implement token
    enrollment, reads, sealed releases and CLI support. An explicit per-vault app
@@ -79,6 +83,12 @@ Agreed work still to implement, in order:
    Current code does not accept `discovery` yet. The metadata field selection
    beyond IDs, names and categories is still an open operator preference; see
    [SEC-025 through SEC-028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
+
+Optional M3 device follow-ups: E2E-301's ten-request delivery/latency run,
+E2E-307 screenshots, remaining E2E-201 pairing variants and other uncompleted
+stage-2 checks. These are nice to have, not blockers or recorded passes. See the
+[operator decision](docs/spec/00-overview.md#milestones) and
+[device record](docs/testing/m3-device-evidence-2026-11-14.md).
 
 Useful implementation entry points: `internal/broker/config.go` (single config),
 `phones.go`/`store.go` (registration and durable state), `admin.go` (local phone
@@ -98,9 +108,10 @@ Docker OpenSSH exchange without a setup window or host CA fingerprint, including
 lost-acknowledgment replay. Swift CI also passed unit tests, the unsigned iPhone
 build, signing-workflow tests and fixture verification. See [pairing evidence](docs/testing/m3-pairing-evidence-2026-11-14.md).
 APNs software validation and config administration are recorded in the
-[APNs checkpoint](docs/testing/m3-apns-evidence-2026-11-14.md). No physical phone
-or production configuration was changed; real APNs delivery and remaining M3
-device gates are still open.
+[APNs checkpoint](docs/testing/m3-apns-evidence-2026-11-14.md). That software-only
+checkpoint changed no physical phone or production configuration. The subsequent
+[physical walkthrough](docs/testing/m3-device-evidence-2026-11-14.md) is accepted;
+remaining M3 device checks are optional.
 In the restricted local environment, use writable caches, for example
 `GOCACHE="$PWD/build/go-cache" STATICCHECK_CACHE="$PWD/build/staticcheck-cache"`;
 the vulnerability check needs network access and CLI integration tests bind
@@ -187,8 +198,9 @@ The broker reads one private JSON file with service settings and a required
 }
 ```
 
-Replace the example CA fingerprint with the actual phone CA fingerprint. Until
-default routing is implemented, each host still needs an explicit fingerprint.
+Replace the example CA fingerprint with the actual phone CA fingerprint for
+explicit routing. On a fresh broker, hosts may omit it and use the durable
+first-paired default; upgraded v1/v2 installations retain explicit routing.
 For an existing installation, move the old host array into the broker config,
 remove `configDir`, and enroll former bootstrap requesters using `roger register`
 before requesting access. Restart to apply config edits; existing database

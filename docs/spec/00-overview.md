@@ -195,12 +195,21 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 | M0 | Repository scaffold: `Package.swift`, `go.mod`, `build.sh`, `signing/setup.sh`, CI commands, fixture generator | `swift build`, `go build ./...`, and fixture generation succeed |
 | M1 | Wire-format spike: `RogerCore` codec, software P-256 CA, OpenSSH interoperability | Test-spec groups SWT and IOP pass on macOS; a Swift-built certificate authenticates to a disposable `sshd` |
 | M2 | Physical phone signing through an authenticated durable tailnet queue: enclave CA, foreground polling, `roger ssh`, automatic result return | [Revised online M2 exit](../testing/m2-online.md#validation-and-remaining-gate) passes |
-| M3 | Remaining broker hardening and fault catalog, automatic first-phone pairing by typed URL, default routing, administration, and APNs setup/delivery | Groups GOT, INT, FLT and remaining E2E stage 2 and stage 3 cases pass |
-| M4 | APNs scope absorbed into M3 | No separate gate; E2E stage 3 is required by M3 |
+| M3 | Remaining broker hardening and fault catalog, automatic first-phone pairing by typed URL, default routing, administration, and APNs setup/delivery | M3 portions of GOT, INT and FLT pass. Recorded physical walkthrough accepted; remaining stage 2/3 device checks are optional follow-ups under the operator decision below. |
+| M4 | APNs scope absorbed into M3 | No separate gate; M3 device acceptance follows the operator decision below. |
 | M5 | Optional 1Password secret release: the `OnePasswordCore` host, token enrollment, the release pipeline and sealed results, optional operator-published broker metadata discovery, `roger secrets` | Secret cases in SWT, GOT, IOP, INT, and FLT pass; E2E stage 4 passes |
 | M6 | Hardening: rotation and revocation drills, independent recovery path | E2E stage 5 passes; open validation items below are closed or documented |
 
 On 2026-11-14 the operator simplified M3 pairing: typed HTTPS URL, automatic first-phone registration, durable default routing, and APNs setup during pairing. M4 is folded into M3; later milestone numbers stay unchanged. Broker settings and host inventory also move into one JSON configuration, and requester identities come only from phone-approved database enrollment. These are implementation requirements, not evidence of completed pairing or push delivery.
+
+On 2026-11-14, after the [physical walkthrough](../testing/m3-device-evidence-2026-11-14.md),
+the operator accepted the observed M3 device behavior and designated all remaining
+M3 stage 2/3 device tests as **nice to have, nonblocking**. This includes the
+ten-request delivery/latency run (E2E-301), screenshot capture (E2E-307), remaining
+fresh-pairing variants (E2E-201), and uncompleted stage-2 checks. Retain them as
+optional follow-ups, not as passed tests. The [software hardening gaps](../testing/m3-hardening-audit-2026-11-14.md)
+and M3 GOT/INT/FLT requirements remain required; this decision does not close M3
+or waive later milestones' device gates.
 
 The operator moved the certificate queue into M2 and removed file exchange on 2026-11-13; see [scope change](../testing/m2-scope.md). A phone-issued certificate must authenticate to a real `sshd` before the milestone is complete. Inspection with `ssh-keygen -L` is not verification.
 

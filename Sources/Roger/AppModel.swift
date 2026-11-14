@@ -6,6 +6,10 @@ import UIKit
 import os
 import RogerCore
 
+enum QueueStatus {
+    case checking, current, unreachable
+}
+
 @MainActor @Observable final class AppModel {
     private let logger = Logger(subsystem: "Roger", category: "approval")
     var loaded = false
@@ -28,6 +32,7 @@ import RogerCore
     var brokerURLInput = ""
     var configuredOrigin: String?
     var connection = "Not configured"
+    var queueStatus = QueueStatus.checking
     var registered = false
     var hasBrokerRegistration = false
     var lastContact: Date?
@@ -142,6 +147,7 @@ import RogerCore
         busy = true; defer { busy = false }
         do {
             let client = try BrokerClient(origin: brokerURLInput, keys: keys)
+            queueStatus = .checking
             try rebuildPolicy(origin: brokerURLInput)
             pending = []; enrollments = []; selected = nil
             self.client = client; configuredOrigin = brokerURLInput
@@ -155,7 +161,7 @@ import RogerCore
             } catch { pushSetup.brokerConfigured = nil }
             await requestNotifications()
             message = pushSetup.summary + ". Compare this CA fingerprint before installing host trust."
-        } catch { registered = false; connection = "Registration failed"; message = explain(error) }
+        } catch { registered = false; queueStatus = .unreachable; connection = "Registration failed"; message = explain(error) }
     }
     private func rememberRegistration() {
         hasBrokerRegistration = true
@@ -169,6 +175,7 @@ import RogerCore
         pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil
         connection = "Not configured"; lastContact = nil; serverTime = nil
         pending = []; enrollments = []; selected = nil; message = nil
+        queueStatus = .checking
         UserDefaults.standard.removeObject(forKey: "brokerOrigin")
         UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
         do { try rebuildPolicy(origin: "") } catch { fatal = explain(error) }
@@ -187,6 +194,7 @@ import RogerCore
         } catch {
             guard !Task.isCancelled, configuredOrigin == origin else { return }
             registered = false; connection = "Not connected"; message = explain(error)
+            queueStatus = .unreachable
             pushSetup.brokerConfigured = nil
         }
     }
@@ -301,9 +309,11 @@ import RogerCore
             }
             history = await store.all()
             if let selected, !pending.contains(where: { $0.requestId == selected }) { self.selected = nil }
+            queueStatus = .current
         } catch {
             guard !Task.isCancelled, !busy, configuredOrigin == origin else { return }
             history = await store.all(); connection = "Not connected"; message = explain(error)
+            queueStatus = .unreachable
             registered = false; pushSetup.brokerConfigured = nil
         }
     }

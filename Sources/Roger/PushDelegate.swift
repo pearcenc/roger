@@ -24,6 +24,7 @@ import UserNotifications
         Task { @MainActor in
             // Ignore payload data: tapping opens and fetches the authenticated queue.
             model?.notificationOpenCount += 1
+            model?.queueStatus = .checking
             await model?.checkConnection()
             await model?.refresh()
         }

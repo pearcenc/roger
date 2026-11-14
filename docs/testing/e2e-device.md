@@ -6,6 +6,14 @@ The scenario has five stages that follow the [milestones](../spec/00-overview.md
 
 The person at the phone should only have to open the notification, review, and approve or deny. Everything on the Mac, from starting containers to collecting evidence, is one command per step (section 3.5).
 
+**M3 acceptance update, 2026-11-14:** following the
+[physical walkthrough](m3-device-evidence-2026-11-14.md), the operator made the
+remaining stage-2/3 device checks nice-to-have and nonblocking. The procedures
+below remain available for optional follow-up, including the ten-request timing
+run, screenshots and additional pairing variants. Unrun cases remain unrun;
+this is an acceptance-scope change, not new passing evidence. M3 software
+hardening and later milestones' gates remain required.
+
 ## 1. Safety rules
 
 - Use only the disposable `sshd` container. Do not enroll the test CA on any real host.
@@ -191,7 +199,7 @@ The `tee` above captures service JSONL for this device test; a deployed service 
 | E2E-217 | Open Settings. Stop the broker and run the connection check; start it and check again. Turn notification permission off in iOS Settings and return. Open Developer tools. | Settings shows the full broker URL, which can be selected and copied. The connection is shown as connected, with a last-contact time, only after a successful request; it shows a failure while the broker is down and recovers afterwards. Notification permission, APNs token state, broker acceptance of the token, and APNs environment are separate rows, and each matches reality. The guardrails match `e2e/policy.json`. The CA fingerprint, public-key export, policy digest, version, and build are present. No private key, credential, or device token appears. Developer tools is collapsed until opened, and no developer control appears on the main screen. | IOS-043, IOS-044, IOS-026 |
 | E2E-218 | (a) With two requests pending, open request A and tap Approve. While the Face ID prompt is up, create a third request and wait ten seconds, then authenticate. (b) Open request B, tap Deny, type a note, create a fourth request, wait ten seconds, and confirm. | (a) The certificate's key ID names request A, and the review did not change under the prompt. (b) The denial and its note go to request B. In both cases the new requests appear in the list afterwards. | IOS-040, IOS-042 |
 
-## 6. Stage 3: push notifications (required by M3; formerly M4)
+## 6. Stage 3: push notifications (remaining checks optional; formerly M4)
 
 The provider, token routes and app setup flow are implemented and software-tested;
 see [APNs software evidence](m3-apns-evidence-2026-11-14.md). The cases below
@@ -317,4 +325,8 @@ Copy this table into the run's evidence file and fill it in.
 | 1Password read: time from Face ID to feedback | |
 | Deviations from this runbook | |
 
-A stage passes only when every case in it passes. A failure is a finding against the specification or the implementation; record which, and do not relax the case.
+A stage passes only when every required case in it passes. Record operator-waived
+cases separately as nonblocking follow-ups, never as passes. Remaining M3 stage
+2/3 device cases have the explicit waiver above. A failure remains a finding
+against the specification or implementation until fixed and retested, or explicitly
+accepted by the operator.

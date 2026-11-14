@@ -265,6 +265,14 @@ The cases are specified in the [device E2E scenario](e2e-device.md). They cover 
 | 4 | E2E-401 to E2E-407 | Token enrollment and secret release by the phone |
 | 5 | E2E-501 to E2E-505 | Rotation, revocation, recovery |
 
+**M3 operator decision, 2026-11-14:** the recorded physical walkthrough is accepted.
+All remaining stage-2/3 device checks are nice-to-have, nonblocking follow-ups,
+including E2E-301 timing, E2E-307 screenshots and remaining E2E-201 variants.
+Keep missing evidence labeled optional/unrun; do not report it as a pass.
+M3 software hardening and GOT/INT/FLT coverage remain required. See the
+[milestone decision](../spec/00-overview.md#milestones) and
+[device record](m3-device-evidence-2026-11-14.md).
+
 ## 11. Continuous integration
 
 The M0 workflow implements the initial Go and Swift gates on the self-hosted
@@ -285,7 +293,7 @@ before GitHub can dispatch these jobs.
 | Interop | Fixture regeneration with no diff; IOP group with Docker | Yes |
 | Static | STA group | Yes |
 | Fuzz | Each fuzz target for a fixed budget on a schedule | Reports only |
-| Device | E2E scenario, run by hand | Required at each milestone exit |
+| Device | E2E scenario, run by hand | Required at milestone exit, except remaining M3 stage-2/3 checks waived by the operator above |
 
 CI never has access to a real APNs key, a real 1Password token, or a phone, and no CI job connects to 1Password. Jobs that need them are manual and use the developer's own test credentials.
 

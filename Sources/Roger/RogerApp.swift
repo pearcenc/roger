@@ -34,7 +34,22 @@ struct MainView: View {
                 if let fatal = model.fatal {
                     ContentUnavailableView("Approvals disabled", systemImage: "exclamationmark.shield", description: Text(fatal))
                 } else if model.pending.isEmpty && model.enrollments.isEmpty {
-                    ContentUnavailableView("All clear", systemImage: "checkmark.shield", description: Text("No requests waiting"))
+                    if !model.loaded {
+                        ProgressView("Checking requests…")
+                    } else if model.configuredOrigin == nil {
+                        ContentUnavailableView("Connect to your broker", systemImage: "network",
+                            description: Text("Open Settings to register this phone."))
+                    } else {
+                        switch model.queueStatus {
+                        case .checking:
+                            ProgressView("Checking requests…")
+                        case .unreachable:
+                            ContentUnavailableView("Broker unreachable", systemImage: "wifi.exclamationmark",
+                                description: Text("Could not check for requests. Check your connection and Tailscale. Roger will retry while open."))
+                        case .current:
+                            ContentUnavailableView("All clear", systemImage: "checkmark.shield", description: Text("No requests waiting"))
+                        }
+                    }
                 } else if let enrollment = model.enrollments.first(where: { $0.id == selectedEnrollment }) {
                     VStack(spacing: 0) {
                         Button("All requests") { selectedEnrollment = nil }.padding().frame(maxWidth: .infinity, alignment: .leading).disabled(model.busy)
@@ -92,12 +107,18 @@ struct MainView: View {
                     .padding(.horizontal, 16).padding(.vertical, 4)
                     .background(Color(uiColor: .systemBackground))
                     Divider()
+                    if model.queueStatus == .unreachable && (!model.pending.isEmpty || !model.enrollments.isEmpty) {
+                        Text("Broker unreachable. Showing previously fetched requests.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8)
+                    }
                 }
             }
             .sheet(isPresented: $settings) { NavigationStack { SettingsView(model: model) } }
             .sheet(item: Binding(get: { settings ? nil : model.share }, set: { model.share = $0 })) { ShareSheet(url: $0.url) }
             .task(id: phase == .active && !settings && model.loaded) {
                 guard phase == .active, !settings, model.loaded else { return }
+                model.queueStatus = .checking
                 await model.checkConnection()
                 var tick = 0
                 await model.refresh()

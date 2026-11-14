@@ -1,6 +1,11 @@
 # M3 APNs software checkpoint — 2026-11-14
 
 Result: **PASS for software validation; real APNs/device exit remains open.**
+
+Later update, 2026-11-14: the [physical walkthrough](m3-device-evidence-2026-11-14.md)
+records real delivery and recovery observations. The operator accepted that
+walkthrough and made the remaining M3 device checks optional/nonblocking. This
+software checkpoint retains its original scope; software hardening remains open.
 Implementation follows pairing commit `d83694e` on branch `m3`. All APNs tests
 use generated P-256 keys and local fake providers; no Apple credential, physical
 phone installation, production broker configuration or private scenario was
