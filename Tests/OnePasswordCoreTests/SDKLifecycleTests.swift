@@ -224,3 +224,14 @@ private let moduleURL = URL(fileURLWithPath: #filePath).deletingLastPathComponen
     defer { try? FileManager.default.removeItem(at: path) }
     #expect(throws: CoreError.malformed) { try SDKInstance(moduleURL: path) }
 }
+
+@Test func publicVaultBridgeCannotBypassAuthorization() async {
+    await #expect(throws: CoreError.auth) {
+        try await OnePasswordCore.read(moduleURL: URL(fileURLWithPath: "/nonexistent/core.wasm"),
+                                       entryID: "unapproved-entry", vaultID: "vault", generation: UUID(), itemID: "item",
+                                       authorize: { throw CoreError.auth }, token: {
+            Issue.record("Failed biometric authorization must not load a token")
+            return "ops_this-is-not-a-real-token"
+        })
+    }
+}

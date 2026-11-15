@@ -95,9 +95,25 @@ rejection by the real core. `RogerCore` now has typed vault snapshots, the
 `VaultReading` seam, strict SDK response decoding and the allowlisted list/item
 projection. Projection checks vault and item identity, compares the reviewed name
 as UTF-8 bytes, omits OTP fields and attachments, and enforces 32 KiB of encoded
-plaintext without truncation. The host remains internal and is not yet connected
-to the app's approval flow. Biometric callback wiring, the SDK-to-core adapter,
-provider error categorization, token enrollment and sealing remain incomplete. Host imports and HTTP check the read deadline, and interpreter fuel
+plaintext without truncation.
+
+Settings now offers token enrollment by system paste control or an in-app QR
+scanner for configured vault entries, plus biometric Replace and Forget actions.
+Tokens are ECIES-wrapped to per-generation Secure Enclave keys and stored only as
+ciphertext in device-only, nonsynchronized Keychain records. Replacement commits
+one new record before deleting the previous key, and launch cleanup prunes tokens
+outside phone policy and orphan keys. The `OnePasswordVaultReader` adapter checks
+the biometric state and performs a fresh biometric-protected token-key signature
+before every SDK read, including a cached-session read. Only a cache miss unwraps
+the token for sign-in. The SDK adapter and Settings compile for iPhone, but their
+camera, Keychain persistence, ECIES and Face ID behavior have **not yet been
+accepted on a physical phone**; E2E-406/407 and the
+[warm-session checks](docs/testing/e2e-device.md#7-stage-4-secret-release-m5) remain
+required. This does not close M5.
+
+Secret request intake/review, provider error categorization, sealing, durable
+result delivery and CLI support remain incomplete. Host imports and HTTP check
+the read deadline, and interpreter fuel
 bounds computation; a strict wall-clock interrupt inside pure Wasm computation
 still needs validation before claiming the 60-second read gate.
 
@@ -105,8 +121,9 @@ Next implementation work:
 
 **1Password and optional discovery (M5).** Continue the production SDK host in
 `Sources/OnePasswordCore`; the physical read spike under `scratch/` is reference
-evidence, not the production implementation. Implement token
-enrollment, reads, sealed releases and CLI support. An explicit per-vault app
+evidence, not the production implementation. Validate the new enrollment/custody
+path on a physical phone, then implement authenticated secret requests, approval
+reviews, sealed releases and CLI support. An explicit per-vault app
 action should publish/refresh a complete metadata snapshot after Face ID.
 Optional broker `discovery.enabled` defaults off; when enabled the broker
 retains catalogs and serves them to requesters authorized for that vault

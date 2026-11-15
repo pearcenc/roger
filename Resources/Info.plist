@@ -17,5 +17,5 @@
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
 <key>NSFaceIDUsageDescription</key><string>Approve short-lived SSH access and secret requests.</string>
-<key>NSCameraUsageDescription</key><string>Scan a broker pairing code.</string>
+<key>NSCameraUsageDescription</key><string>Scan a 1Password service-account token QR code.</string>
 </dict></plist>

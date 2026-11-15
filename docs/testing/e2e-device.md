@@ -232,6 +232,26 @@ keeps the foreground path usable.
 
 ## 7. Stage 4: secret release (M5)
 
+**Implementation checkpoint:** the Settings enrollment UI, token custody and
+biometric SDK adapter are implemented, but have no physical-device acceptance
+record yet. The secret request/release/CLI pipeline is still incomplete; do not
+report the stage below as passing based on enrollment alone. With a synthetic
+vault policy installed, validate the enrollment/persistence/Replace/Forget
+portions of E2E-406/407 independently before running the complete stage.
+
+The authenticated client now stays resident until app close (revised SEC-021).
+For warm-session acceptance, approve two reads for one vault entry: both must
+perform fresh biometric key authorization, and only the first signs in. Cancel
+the second prompt and verify that no item/list invocation or release occurs.
+After token replacement or forgetting, the old client must be unusable; after
+relaunch the first approved read signs in again. Test two vault entries and
+confirm they never share a client. After a biometric enrollment change, verify
+that even a warm client cannot read and Settings reports an invalidated token.
+The opaque biometric-state hash can also change across major iOS updates; that
+fails closed and requires token enrollment again. Replacement approval is bound
+to the current token generation, expires after 60 seconds and is consumed once;
+if scanning takes longer, return to Settings and start Replace again.
+
 There is no vault host in this stage. The phone reads 1Password itself.
 
 ### 7.1 Vault and service accounts

@@ -13,6 +13,7 @@ enum QueueStatus {
 @MainActor @Observable final class AppModel {
     private let logger = Logger(subsystem: "Roger", category: "approval")
     var loaded = false
+    private var loading = false
     var policy: PhonePolicy?
     var digest = ""
     var ca: SSHPublicKey?
@@ -45,6 +46,10 @@ enum QueueStatus {
     var notificationsAllowed = false
     var notificationsDenied = false
     var serverTime: UInt64?
+    var tokenStates: [String: TokenStatus] = [:]
+    var tokenMessage: String?
+    var tokenStorageReady = false
+    private var tokens: TokenStore?
     private var keys: KeyStore?
     private var store: ApprovalLedger?
     private var client: BrokerClient?
@@ -53,6 +58,8 @@ enum QueueStatus {
     var now: UInt64 { UInt64(Date().timeIntervalSince1970) }
 
     func load() async {
+        guard !loaded, !loading else { return }
+        loading = true; defer { loading = false }
         do {
             let fm = FileManager.default
             let directory = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -68,6 +75,14 @@ enum QueueStatus {
             guard let url = Bundle.main.url(forResource: "policy", withExtension: "json") else { throw KeyFailure(message: "Bundled policy is missing.") }
             let data = try Data(contentsOf: url)
             policy = try PhonePolicy.load(data); bundledPolicy = policy; digest = PhonePolicy.digest(data)
+            if let policy {
+                do {
+                    let tokens = try TokenStore(policy: policy)
+                    try await tokens.load()
+                    self.tokens = tokens; tokenStorageReady = true
+                    tokenStates = await tokens.states()
+                } catch { tokenMessage = "1Password token storage is unavailable. SSH approvals are still available." }
+            }
             trustURL = directory.appendingPathComponent("requester-trust.json")
             if fm.fileExists(atPath: trustURL!.path) {
                 requesterTrust = try JSONDecoder().decode([RequesterTrust].self, from: Data(contentsOf: trustURL!))
@@ -91,6 +106,45 @@ enum QueueStatus {
         if registered { registerForPushToken() }
         loaded = true
     }
+    func vaultReader(entryID: String) throws -> OnePasswordVaultReader {
+        guard let tokens, policy?.hosts.contains(where: { $0.id == entryID && $0.kind == "vault" }) == true else {
+            throw TokenFailure.policy
+        }
+        return OnePasswordVaultReader(store: tokens, entryID: entryID)
+    }
+    func refreshTokens() async {
+        if let tokens { tokenStates = await tokens.states() }
+    }
+    func beginTokenReplacement(entryID: String) async -> UUID? {
+        guard !busy, let tokens else { return nil }
+        busy = true; tokenMessage = nil
+        defer { busy = false }
+        do { return try await tokens.beginReplacement(entryID: entryID) }
+        catch { tokenMessage = (error as? TokenFailure)?.rawValue ?? "Replacement approval failed."; return nil }
+    }
+    func enrollToken(_ token: String, entryID: String, replacementPermit: UUID?) async -> Bool {
+        guard !busy, let tokens else { return false }
+        busy = true; tokenMessage = nil
+        defer { busy = false }
+        do {
+            try await tokens.enroll(token, entryID: entryID, replacementPermit: replacementPermit)
+            tokenStates = await tokens.states()
+            return true
+        } catch {
+            tokenStates = await tokens.states()
+            tokenMessage = (error as? TokenFailure)?.rawValue ?? "Token enrollment failed. Reopen Roger and try again."
+            return false
+        }
+    }
+    func forgetToken(entryID: String) async {
+        guard !busy, let tokens else { return }
+        busy = true; tokenMessage = nil
+        defer { busy = false }
+        do { try await tokens.forget(entryID: entryID) }
+        catch { tokenMessage = (error as? TokenFailure)?.rawValue ?? "Could not clear the vault session. Reopen Roger and try again." }
+        tokenStates = await tokens.states()
+    }
+
     func refreshNotificationPermission() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationsAllowed = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)

@@ -395,6 +395,7 @@ struct SettingsView: View {
                     Button("Create CA key") { Task { await model.createCA() } }.disabled(model.busy || model.fatal != nil)
                 }
             }
+            VaultTokenSettings(model: model)
             Section("Registered requesters") {
                 if let policy = model.policy, !policy.requesters.isEmpty {
                     ForEach(policy.requesters, id: \.id) { requester in
@@ -441,6 +442,7 @@ struct SettingsView: View {
         .task(id: phase) {
             guard phase == .active else { return }
             await model.refreshNotificationPermission()
+            await model.refreshTokens()
             while !Task.isCancelled {
                 await model.checkConnection()
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
