@@ -170,7 +170,7 @@ describe custody, projection and release limits.
 - [Architecture](docs/architecture.md) and [specification](docs/spec/00-overview.md): current behavior and contracts.
 - [Issues](issues/README.md): deferred work, validation gaps and known defects.
 
-The dated [threat model](docs/threat-model-2026-11-13.md) is retained for a separate
-update and should be read in that historical context. Current limitations include
-best-effort cleanup of hidden runtime secret copies and delayed phone ciphertext
-purging during iOS suspension; the specs describe those boundaries.
+The current [threat model](docs/threat-model-2026-11-15.md) combines the completed
+architectural assessment with a bounded static implementation review. Current
+limitations include best-effort cleanup of hidden runtime secret copies and delayed
+phone ciphertext purging during iOS suspension; the specs describe those boundaries.
