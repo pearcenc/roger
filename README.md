@@ -81,6 +81,13 @@ fault exclusion. The full Go gate, both-language fixture regeneration and real
 software-phone/HTTPS/SSH interoperability passed. See the
 [M3 exit report and case map](docs/testing/m3-evidence-2026-11-14.md).
 
+M5 has started with the SDK host boundary in `Sources/OnePasswordCore`:
+bounded Extism host memory, category-only errors, and isolated HTTPS exchanges
+restricted to 1Password subdomains. The transport refuses redirects, limits
+responses while streaming, and accepts the enclosing read's monotonic deadline.
+Credential-free tests cover these boundaries. These components are not yet wired
+to the Wasm imports or app; the production SDK host remains incomplete.
+
 Next implementation work:
 
 **1Password and optional discovery (M5).** The production SDK host is still
