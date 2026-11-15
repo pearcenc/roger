@@ -15,162 +15,163 @@ real push, permission denial, Focus, stale-token/offline recovery, fresh pairing
 and default routing after restart. Remaining M3 device checks are nice-to-have,
 nonblocking follow-ups. The [M3 software exit report](docs/testing/m3-evidence-2026-11-14.md)
 records the completed hardening, fault coverage and case map.
-The 1Password production path and metadata discovery remain M5 work.
+**M5 is in progress:** SDK hosting, token enrollment/custody and projection are implemented; the complete secret-release path and metadata discovery are not.
 
 ## Handoff for the next agent
 
-Work is on branch `m3`, based on `3b030ab` (the M2 device-evidence commit).
-Read this status first, then the [milestones](docs/spec/00-overview.md#milestones)
-and [broker requirements](docs/spec/03-broker.md). The specifications describe
-both implemented behavior and agreed future work; they are not exit evidence.
-Historical evidence records the configuration used for that run and must not be
-rewritten to imply newer behavior was tested.
+### Branch, decisions and evidence
 
-Implemented in this M3 checkpoint:
+Continue on **`m5-secret-release`**. The implementation checkpoint is
+`1ddfb2a`; the architecture was reconciled at `5d5e466`. Check `git status` and
+recent commits before editing. M1–M3 are complete, M4 was absorbed into M3, and
+**M5 is not complete**. Remaining M3 device checks are optional and must not be
+reopened as blockers. See the [M3 exit report](docs/testing/m3-evidence-2026-11-14.md).
 
-- A fresh database accepts its first phone automatically and atomically records
-  that phone as the durable default while permanently closing bootstrap. Hosts
-  may omit `caFingerprint`; every authorization and approval route resolves the
-  default from SQLite. Explicit fingerprints override it. Retries and restarts
-  preserve the default; revocation/deletion never reopens bootstrap or transfers
-  authority to another phone. Later registrations require `pair`.
-- Schema v1/v2 upgrades stay closed and retain explicit routing. No default is
-  guessed for legacy installations, even with one phone; keep their host CA
-  fingerprints. `phone list` reports default status and the exported CA path,
-  plus host trust instructions. The pairing request format is unchanged.
-- Optional APNs uses a private `.p8` file, ES256 provider tokens and HTTP/2.
-  Pushes are bounded hints scheduled after request commit, collapsed per phone,
-  retried at most three total attempts and stopped at expiry. Token replacement
-  is durable; obsolete failures cannot invalidate newer token registrations.
-  The app now requests notification permission during pairing, obtains/uploads
-  tokens, retries failed uploads, reports setup facts separately and fetches the
-  queue on notification tap. No notification action approves a request.
-- `config validate` checks the single config, hosts and enabled APNs key without
-  creating database state or making network calls. Schema v4 adds token state.
-- One private `broker.json` contains service settings and the required `hosts`
-  array. `configDir`, separate `hosts.json`, and bootstrap `requesters.json`
-  support were removed. Old configs must be migrated before running this code.
-- Requesters enroll with `roger register`; the phone approves their hosts and
-  both sides retain their enrollment state. The broker authenticates requester
-  identities from SQLite, not from configuration.
-- Local `phone list` and `phone revoke` commands work. Revocation atomically
-  expires pending certificate work; creation rechecks phone status inside its
-  write transaction. Existing certificates remain valid until expiry or host
-  revocation. Audit JSON goes to stdout and human-readable output to stderr.
-- Setup scripts, config/enrollment tests, and the relevant requirements and
-  runbooks were updated. No production hosts or running private scenario files
-  were changed by this checkpoint.
-- The later physical walkthrough installed builds 10 and 11 and updated only
-  private test scenarios. Build 11 fixes the misleading offline **All clear**
-  screen; the corrected **Broker unreachable** state and reconnection were
-  verified on the phone with real SSH login. Remaining device checks were
-  explicitly made optional by the operator on 2026-11-14.
-- The first hardening follow-up bounds audit/operational stdout waits and
-  buffering, including logger contention and blocked stderr diagnostics.
-  Failure and dropped-line counts are sanitized and bounded. Tests retain a
-  committed certificate across output failure and database restart without
-  recreating a missing audit event. See the
-  [logging checkpoint](docs/testing/m3-hardening-audit-2026-11-14.md#follow-up-bounded-log-output).
+Read the [current architecture](docs/architecture.md),
+[secret-release specification](docs/spec/05-secret-release.md),
+[protocol section 9](docs/spec/01-protocol.md#9-secret-release),
+[iOS app specification](docs/spec/02-ios-app.md),
+[broker/CLI specification](docs/spec/03-broker.md), and
+[test catalog](docs/testing/test-spec.md). Specs and diagrams include target
+behavior; they are not evidence that the implementation or phone test passed.
+The older [threat model](docs/threat-model-2026-11-13.md) is historical and needs
+reconciliation with the cached-session design as M5 is completed.
 
-The remaining M3 hardening is complete: typed audit fields and required event
-families, bounded rejection reporting, postcommit expiry events, strict protocol
-error/query handling, certificate responsibility boundaries, keyed long-poll
-wakeups and cancellation, real requester signal cleanup, deterministic process
-crash/drop-response coverage, atomic CA-file crash recovery and release-binary
-fault exclusion. The full Go gate, both-language fixture regeneration and real
-software-phone/HTTPS/SSH interoperability passed. See the
-[M3 exit report and case map](docs/testing/m3-evidence-2026-11-14.md).
+The operator explicitly chose to keep **one lazily loaded Wasm instance and
+separate authenticated clients per vault entry/token generation alive until the
+app closes**, to avoid repeated sign-in cost. Preserve this decision: **every
+release, private list, retry and catalog publication still requires fresh
+biometric key authorization**, including warm-session reads. A warm read does
+not unwrap the token. A cold read unwraps it only for `init_client`. Replacing or
+forgetting a token, policy/key invalidation or an authentication failure evicts
+the relevant client. No automatic read/sign-in retry is authorized by an old
+approval. Local token-key signatures never leave the phone and do not
+authenticate a sealed result to the requester. See SEC-021 and D36.
 
-M5 has started with the SDK host boundary in `Sources/OnePasswordCore`:
-bounded Extism host memory, category-only errors, and isolated HTTPS exchanges
-restricted to 1Password subdomains. The transport refuses redirects, limits
-responses while streaming, and accepts the enclosing read's monotonic deadline.
-The pinned Wasm module now loads through a lazy app-lifetime worker with the
-restricted imports and only `ItemsList`/`ItemsGet` invocations. Reads run serially,
-with an authenticated client cached per vault entry/token generation and a
-required authorization callback before every read, including cached reads.
-Clients are evicted on credential invalidation or an authentication failure.
-Credential-free tests cover the boundaries, lifecycle and repeated malformed-token
-rejection by the real core. `RogerCore` now has typed vault snapshots, the
-`VaultReading` seam, strict SDK response decoding and the allowlisted list/item
-projection. Projection checks vault and item identity, compares the reviewed name
-as UTF-8 bytes, omits OTP fields and attachments, and enforces 32 KiB of encoded
-plaintext without truncation.
+No M5 phone install, successful real-account sign-in or physical-device
+walkthrough was performed in this session. The accepted earlier SSH/APNs device
+records must not be rewritten to imply M5 acceptance. `scratch/` contains closed
+spikes, including a real 1Password read; those are references, not production
+code or milestone exit evidence.
 
-Settings now offers token enrollment by system paste control or an in-app QR
-scanner for configured vault entries, plus biometric Replace and Forget actions.
-Tokens are ECIES-wrapped to per-generation Secure Enclave keys and stored only as
-ciphertext in device-only, nonsynchronized Keychain records. Replacement commits
-one new record before deleting the previous key, and launch cleanup prunes tokens
-outside phone policy and orphan keys. The `OnePasswordVaultReader` adapter checks
-the biometric state and performs a fresh biometric-protected token-key signature
-before every SDK read, including a cached-session read. Only a cache miss unwraps
-the token for sign-in. The SDK adapter and Settings compile for iPhone, but their
-camera, Keychain persistence, ECIES and Face ID behavior have **not yet been
-accepted on a physical phone**; E2E-406/407 and the
-[warm-session checks](docs/testing/e2e-device.md#7-stage-4-secret-release-m5) remain
-required. This does not close M5.
+### M5 implemented so far
 
-Secret request intake/review, provider error categorization, sealing, durable
-result delivery and CLI support remain incomplete. Host imports and HTTP check
-the read deadline, and interpreter fuel
-bounds computation; a strict wall-clock interrupt inside pure Wasm computation
-still needs validation before claiming the 60-second read gate.
+| Entry point | Current behavior |
+| --- | --- |
+| `Sources/OnePasswordCore/SDKInstance.swift`, `SDKRead.swift`, `CoreHTTP.swift`, `ExtismKernel.swift` | Pinned module verification, restricted imports, bounded host memory, isolated HTTPS to allowed 1Password subdomains, no redirects, response limits, serialized app-lifetime interpreter and authenticated-client cache. Only `ItemsGet` and `ItemsList` invocations. Public bridge in `OnePasswordCore.swift`. |
+| `Sources/RogerCore/SecretProjection.swift`, `StrictJSON.swift` | Typed snapshots, `VaultReading`, strict bounded SDK JSON decoding, item/vault identity checks, UTF-8 byte comparison of the approved name, allowlisted item/list plaintext, OTP/attachment exclusion and exact 32 KiB encoded-output limit. Lists retain every overview, including duplicate names. |
+| `Sources/RogerCore/TokenEnrollment.swift` | Token syntax validation and a one-use replacement permit bound to the entry/current generation, expiring after 60 seconds. |
+| `Sources/Roger/TokenStore.swift` | ECIES wrapping to generation-specific Secure Enclave keys, device-only nonsynchronized Keychain records, staged replacement, Forget, policy/orphan cleanup, biometric-state binding, fresh enclave-key authorization on every read and `OnePasswordVaultReader` adapter. |
+| `Sources/Roger/TokenEnrollmentView.swift`, `RogerApp.swift`, `AppModel.swift` | Settings enrollment by system paste or QR, status/time only, biometric Replace/Forget, clipboard clearing after paste, camera permission handling, SDK version/digest and a `vaultReader(entryID:)` factory. No secret request approval flow calls that factory yet. |
 
-Next implementation work:
+Tests cover malformed-token rejection by the real pinned core, session reuse
+and isolation, authorization cancellation, invalidation, token/permit boundaries
+and projection/privacy/size cases. **Hardware custody, Face ID, ECIES, camera and
+Keychain persistence remain unverified on a physical phone.**
 
-**1Password and optional discovery (M5).** Continue the production SDK host in
-`Sources/OnePasswordCore`; the physical read spike under `scratch/` is reference
-evidence, not the production implementation. Validate the new enrollment/custody
-path on a physical phone, then implement authenticated secret requests, approval
-reviews, sealed releases and CLI support. An explicit per-vault app
-action should publish/refresh a complete metadata snapshot after Face ID.
-Optional broker `discovery.enabled` defaults off; when enabled the broker
-retains catalogs and serves them to requesters authorized for that vault
-without per-query approval. Secret values still require individual approval.
-Current code does not accept `discovery` yet. The metadata field selection
-beyond IDs, names and categories is still an open operator preference; see
-[SEC-025 through SEC-028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
+### Next work, in order
 
-Optional M3 device follow-ups: E2E-301's ten-request delivery/latency run,
-E2E-307 screenshots, remaining E2E-201 pairing variants and other uncompleted
-stage-2 checks. These are nice to have, not blockers or recorded passes. See the
-[operator decision](docs/spec/00-overview.md#milestones) and
-[device record](docs/testing/m3-device-evidence-2026-11-14.md).
+1. **Validate enrollment on the phone before building further on custody.**
+   Use a disposable synthetic vault and a service account with read-only access
+   to that vault and an expiry. Configure a `vault` entry in the private phone
+   policy so Settings offers enrollment, then build/install with the established
+   signing identity. Start with the independently testable enrollment portions
+   of [E2E-406/407](docs/testing/e2e-device.md#7-stage-4-secret-release-m5): paste
+   and QR, clipboard clearing, malformed input, persistence across relaunch and
+   rebuild, Replace/Forget cancellation and success, and policy cleanup. Keep
+   CA/transport keys and signing identifiers stable. The complete stage-4
+   commands cannot work yet because secret requests and the CLI are missing.
+   Warm-session reads need the forthcoming approval pipeline or a narrowly
+   scoped synthetic test harness; do not add a developer tool that prints values.
+   Record the build, commit and observed outcomes. Keep destructive biometric/CA
+   lifecycle drills in their runbook order; E2E-114 is explicitly last.
+2. **Finish the SDK boundary.** Check successful `ItemsGet`/`ItemsList` with the
+   real pinned core and synthetic data. Verify repeated reads avoid sign-in but
+   still prompt for fresh biometrics; cancellation invokes nothing; two entries
+   never share clients; replacement/forgetting invalidates the old client; and
+   relaunch starts cold. Complete provider error mapping, especially reliable
+   `auth` and item-only `not-found`, without exposing provider text. Validate or
+   implement the strict 60-second read limit: current host-import/HTTP deadlines
+   and finite Wasm fuel do **not** establish a wall-clock interrupt inside pure
+   Wasm execution. Preserve the HTTPS/import/resource boundaries.
+3. **Implement HPKE in Swift and Go, with shared vectors first.** Follow
+   [PRO-050](docs/spec/01-protocol.md#92-sealing): base mode,
+   X25519/HKDF-SHA256/ChaCha20-Poly1305, empty AAD, and the existing canonical
+   `SecretIntent.sealingInfo`/Go wire context. Add independent seal/open and
+   tamper/context-mismatch tests, fresh encapsulation and recipient-key checks.
+   Extend generated fixtures with HPKE vectors and the full synthetic SDK item
+   catalog; the existing single-item fixture is not the complete M5 catalog.
+4. **Add authenticated secret requests and sealed-result storage to the broker.**
+   Current broker config accepts SSH hosts only. Extend `internal/broker`,
+   `internal/api` and `internal/intents` for `vault` entries, secret creation,
+   requester grants/routing, phone approval responses and opaque sealed results.
+   Require `recipientKey`, pair `itemId`/`itemName`, and reject SSH-only members;
+   do not weaken certificate validation. Preserve durable queue/idempotency,
+   owner/phone authorization, result immutability, expiry deletion, bounded
+   responses, crash recovery and digest-only audit records. The broker must
+   never obtain credentials, plaintext values or a 1Password connection.
+5. **Connect the phone's complete release pipeline.** `CertificateRequest`,
+   `BrokerClient`, `AppModel`, review UI and `ApprovalLedger` are still
+   certificate-oriented. Add typed secret intake and local intent/policy/clock
+   checks; review only requester-supplied metadata before approval. After fresh
+   biometrics, read once, compare the name, project, seal, persist the sealed
+   result, then upload. Handle `name_mismatch`/`item_not_found`, pending read
+   failures, cancellation and expiry. Delivery retries must resend stored bytes
+   without another prompt or vault read. Delete sealed bytes on acknowledgment
+   or deadline; history retains permitted metadata/digests only. No plaintext
+   in views, logs, history, files or the broker.
+6. **Implement `roger secrets list` and `roger secrets exec`.** Extend
+   `internal/rogercli` with per-request in-memory recipient keys, strict opening
+   and plaintext validation, approved item ID/name matching and prescribed exit
+   codes. `exec` requires explicit field bindings and a command; pass values via
+   its environment/private files, redact bound values of at least eight bytes
+   from child output, and clean up on success, errors and signals. Do not print
+   a released value from Roger itself. Implement MNT-015's complete lifecycle,
+   not just a happy-path command launch.
+7. **Implement optional published metadata discovery.** Optional means disabled
+   by default in deployment, not omitted from M5's specified deliverable.
+   `discovery.enabled` is not accepted by current config. Add explicit
+   biometric Publish/Refresh per vault, complete snapshot validation/atomic
+   replacement, persistence, current phone/uploader and requester-grant checks,
+   last-published status, and CLI discovery without per-query approval. Secret
+   reads still need approval. The allowlist beyond ID/name/category is an open
+   operator decision; settle it before adding provider properties. Follow
+   [SEC-025–028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
+8. **Close M5 with evidence.** Map all secret portions of SWT/GOT/IOP/INT/FLT to
+   real assertions; cover fault recovery and canary absence as well as success.
+   Run the required full [stage-4 phone scenario](docs/testing/e2e-device.md#7-stage-4-secret-release-m5),
+   including actual 1Password reads, warm-session biometric behavior, renamed and
+   missing items, revocation, retry/expiry, CLI binding/redaction/cleanup and
+   discovery authorization/privacy. Write an M5 exit report with commits,
+   versions, case IDs, outcomes and supporting evidence; update README,
+   architecture and fixture inventory. M5 closes only when its
+   [exit criteria](docs/spec/00-overview.md#milestones) pass. M6 rotation/recovery
+   drills remain a separate milestone.
 
-Useful implementation entry points: `internal/broker/config.go` (single config),
-`phones.go`/`store.go` (registration and durable state), `admin.go` (local phone
-commands), `enrollment.go`/`auth.go` (requester grants), and
-`Sources/Roger/AppModel.swift`, `BrokerClient.swift`, and `RogerApp.swift`
-(phone setup, networking and UI). Host trust remains an explicit deployment of
-the phone CA and host-qualified principals; broker inventory does not prove a
-host accepts its certificates. The broker has no 1Password credential.
+### Validation and local environment
 
-Validation for automatic pairing: the full `scripts/ci-go.sh` passed, including
-race/shuffle, fault tests, vulnerability checks and cross-platform builds.
-Simulated phones cover concurrent registration through separate database pools,
-legacy v1/v2 migration, restarts, key collisions, transactional rollback,
-CA-export recovery and revoked-default routing. The updated
-`scripts/m2-interop.py` passed a real Swift software-phone/Tailscale HTTPS/CLI/
-Docker OpenSSH exchange without a setup window or host CA fingerprint, including
-lost-acknowledgment replay. Swift CI also passed unit tests, the unsigned iPhone
-build, signing-workflow tests and fixture verification. See [pairing evidence](docs/testing/m3-pairing-evidence-2026-11-14.md).
-APNs software validation and config administration are recorded in the
-[APNs checkpoint](docs/testing/m3-apns-evidence-2026-11-14.md). That software-only
-checkpoint changed no physical phone or production configuration. The subsequent
-[physical walkthrough](docs/testing/m3-device-evidence-2026-11-14.md) is accepted;
-remaining M3 device checks are optional.
-In the restricted local environment, use writable caches, for example
-`GOCACHE="$PWD/build/go-cache" STATICCHECK_CACHE="$PWD/build/staticcheck-cache"`;
-the vulnerability check needs network access and CLI integration tests bind
-loopback ports.
+At the enrollment checkpoint: **65 Swift tests, 15 signing-workflow tests and the
+unsigned iPhone release build passed**. No successful real-vault read or M5
+physical-phone acceptance is claimed. The Go, interoperability and shared
+fixture evidence linked above belongs to earlier milestones; rerun those gates
+for the new M5 implementation rather than treating older passes as new evidence.
 
-M1's software-CA proof included 1,000 real Linux SSH logins and the scope,
-forwarding, revocation and expiry matrix; see the
-[M1 exit evidence](docs/testing/m1-evidence-2026-11-13.md). Earlier approval and
-1Password spikes are closed and kept under [`scratch/`](scratch/README.md).
-The [threat model](docs/threat-model-2026-11-13.md) predates these M3 scope changes;
-it does not establish validation of the revised pairing or metadata design.
+Use the repository checks as the work grows:
+
+```sh
+CLANG_MODULE_CACHE_PATH="$PWD/build/swift-cache" swift test
+scripts/ci-swift.sh
+GOCACHE="$PWD/build/go-cache" STATICCHECK_CACHE="$PWD/build/staticcheck-cache" scripts/ci-go.sh
+```
+
+Swift CI includes the unsigned iPhone build, signing tests and fixture checks.
+Go CI includes race/shuffle, fault injection, static analysis, vulnerability
+checks and cross-platform builds. The sandbox has previously blocked SwiftPM's
+nested sandbox, Security.framework test-key creation and `dsymutil`; use the
+appropriate execution permissions rather than changing security behavior or
+assertions. Network vulnerability checks and loopback integration tests also
+need their normal environment access. Never print or copy private signing inputs
+or service-account tokens into the transcript, builds, fixtures or evidence.
 
 ## Components
 
