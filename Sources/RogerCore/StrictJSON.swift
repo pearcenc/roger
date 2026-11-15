@@ -3,11 +3,18 @@ import Foundation
 /// Bounds JSON and rejects duplicate keys (including escaped aliases) before decoding.
 public enum StrictJSON {
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
-        guard data.count <= 65536, String(data: data, encoding: .utf8) != nil else { throw WireError.invalid }
+        try decodeBounded(type, from: data, maximumBytes: 65536, root: 123)
+    }
+
+    // Provider snapshots may be larger than a protocol request, and lists have
+    // an array root. Keep the public request decoder's 64 KiB/object contract.
+    static func decodeBounded<T: Decodable>(_ type: T.Type, from data: Data,
+                                            maximumBytes: Int, root: UInt8) throws -> T {
+        guard data.count <= maximumBytes, String(data: data, encoding: .utf8) != nil else { throw WireError.invalid }
         var scanner = Scanner(bytes: Array(data))
         try scanner.value(depth: 0)
         scanner.space()
-        guard scanner.index == scanner.bytes.count, data.first(where: { ![9,10,13,32].contains($0) }) == 123 else { throw WireError.invalid }
+        guard scanner.index == scanner.bytes.count, data.first(where: { ![9,10,13,32].contains($0) }) == root else { throw WireError.invalid }
         return try JSONDecoder().decode(type, from: data)
     }
 

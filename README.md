@@ -89,11 +89,15 @@ The pinned Wasm module now loads through a lazy app-lifetime worker with the
 restricted imports and only `ItemsList`/`ItemsGet` invocations. Reads run serially,
 with an authenticated client cached per vault entry/token generation and a
 required authorization callback before every read, including cached reads.
-Clients are evicted on credential invalidation or an authentication failure. Credential-free tests cover the
-boundaries, lifecycle and repeated malformed-token rejection by the real core.
-The host remains internal and is not yet connected to the app's approval flow.
-Biometric callback wiring, projection, provider error categorization, token enrollment and sealing remain
-incomplete. Host imports and HTTP check the read deadline, and interpreter fuel
+Clients are evicted on credential invalidation or an authentication failure.
+Credential-free tests cover the boundaries, lifecycle and repeated malformed-token
+rejection by the real core. `RogerCore` now has typed vault snapshots, the
+`VaultReading` seam, strict SDK response decoding and the allowlisted list/item
+projection. Projection checks vault and item identity, compares the reviewed name
+as UTF-8 bytes, omits OTP fields and attachments, and enforces 32 KiB of encoded
+plaintext without truncation. The host remains internal and is not yet connected
+to the app's approval flow. Biometric callback wiring, the SDK-to-core adapter,
+provider error categorization, token enrollment and sealing remain incomplete. Host imports and HTTP check the read deadline, and interpreter fuel
 bounds computation; a strict wall-clock interrupt inside pure Wasm computation
 still needs validation before claiming the 60-second read gate.
 
