@@ -618,7 +618,7 @@ sequenceDiagram
     P->>C: invoke ItemsGet with the policy's vault ID and the item ID
     C->>O: Fetch and decrypt the item
     C-->>P: Item
-    P->>C: release_client, then discard the core instance
+    P->>C: release_client; retain interpreter until app closes
     P->>P: Compare the item's name with the approved name
     alt name matches
         P->>P: Build the projection, seal it to the recipient key, persist the sealed result

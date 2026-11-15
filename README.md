@@ -85,14 +85,21 @@ M5 has started with the SDK host boundary in `Sources/OnePasswordCore`:
 bounded Extism host memory, category-only errors, and isolated HTTPS exchanges
 restricted to 1Password subdomains. The transport refuses redirects, limits
 responses while streaming, and accepts the enclosing read's monotonic deadline.
-Credential-free tests cover these boundaries. These components are not yet wired
-to the Wasm imports or app; the production SDK host remains incomplete.
+The pinned Wasm module now loads through a lazy app-lifetime worker with the
+restricted imports and only `ItemsList`/`ItemsGet` invocations. Reads run serially,
+with fresh sign-in and client cleanup per read. Credential-free tests cover the
+boundaries, lifecycle and repeated malformed-token rejection by the real core.
+The host remains internal and is not yet connected to the app's approval flow.
+Projection, provider error categorization, token enrollment and sealing remain
+incomplete. Host imports and HTTP check the read deadline, and interpreter fuel
+bounds computation; a strict wall-clock interrupt inside pure Wasm computation
+still needs validation before claiming the 60-second read gate.
 
 Next implementation work:
 
-**1Password and optional discovery (M5).** The production SDK host is still
-a stub in `Sources/OnePasswordCore`; the physical read spike under `scratch/`
-is reference evidence, not the production implementation. Implement token
+**1Password and optional discovery (M5).** Continue the production SDK host in
+`Sources/OnePasswordCore`; the physical read spike under `scratch/` is reference
+evidence, not the production implementation. Implement token
 enrollment, reads, sealed releases and CLI support. An explicit per-vault app
 action should publish/refresh a complete metadata snapshot after Face ID.
 Optional broker `discovery.enabled` defaults off; when enabled the broker
