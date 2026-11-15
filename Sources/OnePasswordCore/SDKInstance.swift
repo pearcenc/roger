@@ -9,7 +9,7 @@ final class SDKInstance: SDKSession {
     private let state = SDKHostState()
     private let store: Store
     private var instance: Instance!
-    private var activeClient: UInt64?
+    private var clients = Set<UInt64>()
     private var unusable = false
 
     init(moduleURL: URL) throws {
@@ -34,7 +34,7 @@ final class SDKInstance: SDKSession {
     }
 
     func beginRead(deadline: ContinuousClock.Instant) throws {
-        guard activeClient == nil, !unusable else { throw CoreError.other }
+        guard !unusable else { throw CoreError.other }
         state.deadline = deadline
         state.cleaningUp = false
         state.lastStatus = 0
@@ -61,24 +61,24 @@ final class SDKInstance: SDKSession {
             unusable = true // A client may exist, but its identity is unknown.
             throw CoreError.malformed
         }
-        activeClient = client
+        guard clients.insert(client).inserted else { unusable = true; throw CoreError.malformed }
         return client
     }
 
     func invoke(_ read: SDKRead, client: UInt64) throws -> Data {
-        guard activeClient == client else { throw CoreError.other }
+        guard clients.contains(client) else { throw CoreError.other }
         return try call("invoke", read.invocation(client: client))
     }
 
     func release(client: UInt64) throws {
         // Cleanup must still happen after a read deadline. It cannot use HTTP,
         // and gets its own finite instruction budget.
-        guard activeClient == client else { throw CoreError.other }
+        guard clients.contains(client) else { throw CoreError.other }
         state.cleaningUp = true
         defer { state.cleaningUp = false }
         store.fuel = Fuel(remaining: 1_000_000)
         _ = try call("release_client", JSONEncoder().encode(client))
-        activeClient = nil
+        clients.remove(client)
     }
 
     private func call(_ name: String, _ input: Data) throws -> Data {
@@ -89,8 +89,8 @@ final class SDKInstance: SDKSession {
             guard let function = instance.exports[function: name] else { throw CoreError.malformed }
             let results = try function([])
             // Capture a successful sign-in's client ID even if its execution
-            // crossed the deadline. invoke then fails its pre-call deadline
-            // check, and the coordinator can still release that client.
+            // crossed the deadline. The coordinator records the client so it
+            // can be reused or invalidated; invoke still checks its deadline.
             if name != "init_client" { try state.checkDeadline() }
             guard results.count == 1, case .i32(let code) = results[0] else { throw CoreError.malformed }
             guard !kernel.hasError, code == 0 else {
@@ -100,6 +100,7 @@ final class SDKInstance: SDKSession {
                 if name == "init_client" && (state.lastStatus == 0 || state.lastStatus == 401 || state.lastStatus == 403) {
                     throw CoreError.auth
                 }
+                if state.lastStatus == 401 || state.lastStatus == 403 { throw CoreError.auth }
                 throw CoreError.other
             }
             return Data(try kernel.output())

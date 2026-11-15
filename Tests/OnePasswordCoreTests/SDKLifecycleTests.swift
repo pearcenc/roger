@@ -7,63 +7,147 @@ private final class StubSession: SDKSession {
     var invocationFailure: CoreError?
     var signInFailure: CoreError?
     var cleanupFailure = false
+    var nextClient: UInt64 = 42
+    var invokedClients: [UInt64] = []
+    var activeClients = Set<UInt64>()
     func beginRead(deadline: ContinuousClock.Instant) throws { events.append("begin") }
     func signIn(token: String) throws -> UInt64 {
         events.append("sign-in")
         if let signInFailure { throw signInFailure }
-        return 42
+        let client = nextClient
+        nextClient += 1
+        activeClients.insert(client)
+        return client
     }
     func invoke(_ read: SDKRead, client: UInt64) throws -> Data {
         events.append("invoke")
-        #expect(client == 42)
+        #expect(activeClients.contains(client))
+        invokedClients.append(client)
         if let invocationFailure { throw invocationFailure }
         return Data("[]".utf8)
     }
     func release(client: UInt64) throws {
         events.append("release")
-        #expect(client == 42)
+        #expect(activeClients.contains(client))
         if cleanupFailure { throw CoreError.other }
+        activeClients.remove(client)
     }
 }
 
-@Test func sdkReusesInstanceButNeverClientAcrossReads() throws {
+private let credential = SDKCredential(entryID: "entry", vaultID: "vault", generation: UUID())
+
+@Test func sdkReusesAuthenticatedClientButAuthorizesEveryRead() throws {
     let coordinator = SDKReadCoordinator()
     let stub = StubSession()
     var loads = 0
     var unwraps = 0
+    var approvals = 0
     for _ in 0..<2 {
-        _ = try coordinator.read(.list(vaultID: "vault"), deadline: .now.advanced(by: .seconds(60)), token: {
-            unwraps += 1
-            return "synthetic"
-        }, makeSession: {
-            loads += 1
-            return stub
-        })
+        _ = try coordinator.read(.list(vaultID: "vault"), credential: credential,
+                                 deadline: .now.advanced(by: .seconds(60)), authorize: {
+            approvals += 1; stub.events.append("authorize")
+        }, token: {
+            unwraps += 1; return "synthetic"
+        }, makeSession: { loads += 1; return stub })
     }
     #expect(loads == 1)
-    #expect(unwraps == 2)
-    #expect(stub.events == ["begin", "sign-in", "invoke", "release", "begin", "sign-in", "invoke", "release"])
+    #expect(unwraps == 1)
+    #expect(approvals == 2)
+    #expect(stub.events == ["authorize", "begin", "sign-in", "invoke", "authorize", "begin", "invoke"])
 }
 
-@Test func sdkReleasesFailedReadsAndRefusesUseAfterCleanupFailure() throws {
+@Test func sdkCancelledApprovalCannotUseCachedClient() throws {
+    let coordinator = SDKReadCoordinator()
+    let stub = StubSession()
+    _ = try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: { stub })
+    let before = stub.events
+    #expect(throws: CoreError.auth) {
+        try coordinator.read(.item(vaultID: "vault", itemID: "item"), credential: credential, deadline: .now,
+                             authorize: { throw CoreError.auth }, token: {
+            Issue.record("Cancelled approval must not load a token"); return "synthetic"
+        }, makeSession: { stub })
+    }
+    #expect(stub.events == before)
+}
+
+@Test func sdkNetworkFailureRetainsSessionButRetryNeedsAuthorization() throws {
     let coordinator = SDKReadCoordinator()
     let stub = StubSession()
     stub.invocationFailure = .network
     #expect(throws: CoreError.network) {
-        try coordinator.read(.item(vaultID: "vault", itemID: "item"), deadline: .now, token: { "synthetic" }, makeSession: { stub })
+        try coordinator.read(.item(vaultID: "vault", itemID: "item"), credential: credential, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: { stub })
+    }
+    stub.invocationFailure = nil
+    _ = try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: { stub.events.append("authorize-again") }, token: {
+        Issue.record("Warm retry must not unwrap token"); return "synthetic"
+    }, makeSession: { stub })
+    #expect(stub.events == ["begin", "sign-in", "invoke", "authorize-again", "begin", "invoke"])
+}
+
+@Test func sdkAuthFailureEvictsSessionWithoutAutomaticRetry() throws {
+    let coordinator = SDKReadCoordinator()
+    let stub = StubSession()
+    stub.invocationFailure = .auth
+    #expect(throws: CoreError.auth) {
+        try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: { stub })
     }
     #expect(stub.events == ["begin", "sign-in", "invoke", "release"])
     stub.invocationFailure = nil
-    stub.cleanupFailure = true
-    #expect(throws: CoreError.other) {
-        try coordinator.read(.list(vaultID: "vault"), deadline: .now, token: { "synthetic" }, makeSession: { stub })
+    _ = try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: { stub.events.append("authorize-again") }, token: { "synthetic" }, makeSession: { stub })
+    #expect(stub.events == ["begin", "sign-in", "invoke", "release", "authorize-again", "begin", "sign-in", "invoke"])
+}
+
+@Test func sdkTokenReplacementAndForgetEvictCachedClients() throws {
+    let coordinator = SDKReadCoordinator()
+    let stub = StubSession()
+    for generation in [credential.generation, UUID()] {
+        let identity = SDKCredential(entryID: "entry", vaultID: "vault", generation: generation)
+        _ = try coordinator.read(.list(vaultID: "vault"), credential: identity, deadline: .now,
+                                 authorize: {}, token: { "synthetic" }, makeSession: { stub })
     }
+    #expect(stub.events == ["begin", "sign-in", "invoke", "release", "begin", "sign-in", "invoke"])
+    try coordinator.invalidate(entryID: "entry")
+    #expect(stub.events.last == "release")
+    let before = stub.events
+    try coordinator.invalidate(entryID: "entry")
+    #expect(stub.events == before)
+}
+
+@Test func sdkEntriesNeverShareClientsAndRejectVaultMismatch() throws {
+    let coordinator = SDKReadCoordinator()
+    let stub = StubSession()
+    for entry in ["first", "second", "first"] {
+        let identity = SDKCredential(entryID: entry, vaultID: "vault", generation: credential.generation)
+        _ = try coordinator.read(.list(vaultID: "vault"), credential: identity, deadline: .now,
+                                 authorize: {}, token: { "synthetic" }, makeSession: { stub })
+    }
+    #expect(stub.events.filter { $0 == "sign-in" }.count == 2)
+    #expect(stub.events.filter { $0 == "invoke" }.count == 3)
+    #expect(stub.invokedClients == [42, 43, 42])
+    #expect(throws: CoreError.malformed) {
+        try coordinator.read(.list(vaultID: "other-vault"), credential: credential, deadline: .now,
+                             authorize: { Issue.record("Mismatched vault authorized") },
+                             token: { "synthetic" }, makeSession: { stub })
+    }
+}
+
+@Test func sdkRefusesUseAfterCleanupFailure() throws {
+    let coordinator = SDKReadCoordinator()
+    let stub = StubSession()
+    _ = try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: { stub })
+    stub.cleanupFailure = true
+    #expect(throws: CoreError.other) { try coordinator.invalidate(entryID: "entry") }
     let before = stub.events
     #expect(throws: CoreError.other) {
-        try coordinator.read(.list(vaultID: "vault"), deadline: .now, token: {
-            Issue.record("A poisoned instance must not unwrap another token")
-            return "synthetic"
-        }, makeSession: { stub })
+        try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: { Issue.record("Poisoned instance authorized") },
+                             token: { "synthetic" }, makeSession: { stub })
     }
     #expect(stub.events == before)
 }
@@ -73,7 +157,9 @@ private final class StubSession: SDKSession {
     for read in [SDKRead.list(vaultID: "../vault"), .item(vaultID: "vault", itemID: "op://reference"),
                  .item(vaultID: "vault", itemID: String(repeating: "a", count: 65))] {
         #expect(throws: CoreError.malformed) {
-            try coordinator.read(read, deadline: .now, token: {
+            try coordinator.read(read, credential: credential, deadline: .now, authorize: {
+                Issue.record("Invalid input authorized")
+            }, token: {
                 Issue.record("Invalid input unwrapped token"); return "synthetic"
             }, makeSession: {
                 Issue.record("Invalid input loaded module"); return StubSession()
@@ -82,19 +168,21 @@ private final class StubSession: SDKSession {
     }
 }
 
-@Test func sdkFailedSignInDoesNotReadAndUnwrapErrorsAreSanitized() throws {
+@Test func sdkFailedSignInDoesNotReadAndApprovalErrorsAreSanitized() throws {
     let coordinator = SDKReadCoordinator()
     let stub = StubSession()
     stub.signInFailure = .auth
     #expect(throws: CoreError.auth) {
-        try coordinator.read(.list(vaultID: "vault"), deadline: .now, token: { "synthetic" }, makeSession: { stub })
+        try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: { stub })
     }
     #expect(stub.events == ["begin", "sign-in"])
     #expect(throws: CoreError.other) {
-        try coordinator.read(.list(vaultID: "vault"), deadline: .now,
-                             token: { throw NSError(domain: "synthetic-secret", code: 1) }, makeSession: { stub })
+        try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: { throw NSError(domain: "synthetic-secret", code: 1) },
+                             token: { "synthetic" }, makeSession: { stub })
     }
-    #expect(stub.events == ["begin", "sign-in", "begin"])
+    #expect(stub.events == ["begin", "sign-in"])
 }
 
 @Test func sdkInvocationShapeMatchesPinnedSDK() throws {
@@ -122,7 +210,8 @@ private let moduleURL = URL(fileURLWithPath: #filePath).deletingLastPathComponen
     // token is intentionally invalid and requires no real account or network.
     for _ in 0..<2 {
         await #expect(throws: CoreError.auth) {
-            try await OnePasswordCore.worker.read(moduleURL: moduleURL, read: .list(vaultID: "vault"), token: {
+            try await OnePasswordCore.worker.read(moduleURL: moduleURL, read: .list(vaultID: "vault"),
+                                                  credential: credential, authorize: {}, token: {
                 "ops_this-is-not-a-real-token"
             })
         }

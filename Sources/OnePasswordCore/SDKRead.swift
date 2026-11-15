@@ -24,6 +24,12 @@ enum SDKRead: Sendable {
         ]])
     }
 
+    var vaultID: String {
+        switch self {
+        case .list(let vault), .item(let vault, _): return vault
+        }
+    }
+
     private static func validID(_ text: String) -> Bool {
         let bytes = Array(text.utf8)
         func alphanumeric(_ b: UInt8) -> Bool {
@@ -41,31 +47,66 @@ protocol SDKSession: AnyObject {
     func release(client: UInt64) throws
 }
 
-/// Confined to the worker thread. The instance persists, each SDK client does not.
+/// A policy vault entry and the generation of its enrolled token. Replacing or
+/// forgetting a token invalidates the old generation, even within one launch.
+struct SDKCredential: Hashable, Sendable {
+    let entryID: String
+    let vaultID: String
+    let generation: UUID
+}
+
+/// Confined to the worker thread. Both interpreter and authenticated clients
+/// persist, but authorization is required before *every* invocation.
 final class SDKReadCoordinator {
+    private struct CachedClient {
+        let credential: SDKCredential
+        let id: UInt64
+    }
     private var session: (any SDKSession)?
+    private var clients: [String: CachedClient] = [:]
     private var unusable = false
 
-    func read(_ read: SDKRead, deadline: ContinuousClock.Instant,
-              token: () throws -> String, makeSession: () throws -> any SDKSession) throws -> Data {
+    func read(_ read: SDKRead, credential: SDKCredential, deadline: ContinuousClock.Instant,
+              authorize: () throws -> Void, token: () throws -> String,
+              makeSession: () throws -> any SDKSession) throws -> Data {
         do {
-            _ = try read.invocation(client: 0) // Validate before loading, unwrapping or signing in.
+            _ = try read.invocation(client: 0)
+            guard !credential.entryID.isEmpty, credential.vaultID == read.vaultID else { throw CoreError.malformed }
             guard !unusable else { throw CoreError.other }
+            // The app supplies a fresh, per-read biometric key authorization.
+            // It also checks enrollment/key validity even on the cached path.
+            // Failure reaches neither token loading nor the SDK.
+            try authorize()
             if session == nil { session = try makeSession() }
             let session = session!
-            try session.beginRead(deadline: deadline)
-            let client = try session.signIn(token: token())
-            let result = Result { try session.invoke(read, client: client) }
-            do { try session.release(client: client) }
-            catch {
-                // Keep the instance resident, but refuse further use if cleanup
-                // could not confirm removal of a signed-in client.
-                unusable = true
-                throw CoreError.other
+            if let cached = clients[credential.entryID], cached.credential != credential {
+                try invalidate(entryID: credential.entryID)
             }
-            return try result.get()
+            try session.beginRead(deadline: deadline)
+            let client: UInt64
+            if let cached = clients[credential.entryID] {
+                client = cached.id
+            } else {
+                client = try session.signIn(token: token())
+                clients[credential.entryID] = CachedClient(credential: credential, id: client)
+            }
+            do { return try session.invoke(read, client: client) }
+            catch CoreError.auth {
+                // An expired/revoked session is not silently reauthenticated or
+                // retried. The next attempt needs another biometric approval.
+                try invalidate(entryID: credential.entryID)
+                throw CoreError.auth
+            }
         } catch let error as CoreError { throw error }
         catch { throw CoreError.other }
+    }
+
+    /// Called by token replacement/forgetting, policy removal or enrollment
+    /// invalidation. A cleanup failure prevents any further use of the core.
+    func invalidate(entryID: String) throws {
+        guard let cached = clients.removeValue(forKey: entryID), let session else { return }
+        do { try session.release(client: cached.id) }
+        catch { unusable = true; throw CoreError.other }
     }
 }
 
@@ -76,27 +117,42 @@ final class SDKWorker: @unchecked Sendable {
     private var jobs: [@Sendable (SDKReadCoordinator) -> Void] = []
     private var started = false
 
-    func read(moduleURL: URL, read: SDKRead, token: @escaping @Sendable () throws -> String) async throws -> Data {
+    func read(moduleURL: URL, read: SDKRead, credential: SDKCredential,
+              authorize: @escaping @Sendable () throws -> Void,
+              token: @escaping @Sendable () throws -> String) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
-            condition.lock()
-            jobs.append { coordinator in
+            enqueue { coordinator in
                 continuation.resume(with: Result {
-                    try coordinator.read(read, deadline: .now.advanced(by: .seconds(60)), token: token) {
+                    try coordinator.read(read, credential: credential, deadline: .now.advanced(by: .seconds(60)),
+                                         authorize: authorize, token: token) {
                         try SDKInstance(moduleURL: moduleURL)
                     }
                 })
             }
-            if !started {
-                started = true
-                let thread = Thread { self.run() }
-                thread.name = "Roger 1Password SDK"
-                thread.stackSize = 16 * 1024 * 1024
-                thread.qualityOfService = .userInitiated
-                thread.start()
-            }
-            condition.signal()
-            condition.unlock()
         }
+    }
+
+    func invalidate(entryID: String) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            enqueue { coordinator in
+                continuation.resume(with: Result { try coordinator.invalidate(entryID: entryID) })
+            }
+        }
+    }
+
+    private func enqueue(_ job: @escaping @Sendable (SDKReadCoordinator) -> Void) {
+        condition.lock()
+        jobs.append(job)
+        if !started {
+            started = true
+            let thread = Thread { self.run() }
+            thread.name = "Roger 1Password SDK"
+            thread.stackSize = 16 * 1024 * 1024
+            thread.qualityOfService = .userInitiated
+            thread.start()
+        }
+        condition.signal()
+        condition.unlock()
     }
 
     private func run() {

@@ -610,15 +610,19 @@ sequenceDiagram
     P->>P: Verify intent, resolve the vault entry in policy, check that a token is enrolled
     P-->>Op: Item name, item ID, vault entry, requester, reason
     Op->>P: Approve
-    P->>SE: Decrypt the token with the token key, biometric authorization
-    SE-->>P: Token, in memory
-    P->>C: init_client with the token
-    C->>O: Sign in over HTTPS
-    P->>P: Drop the token
-    P->>C: invoke ItemsGet with the policy's vault ID and the item ID
+    P->>SE: Fresh biometric key authorization for this read
+    SE-->>P: Key operation succeeds (no passcode fallback)
+    opt No cached client for entry and token generation
+        P->>SE: Decrypt wrapped token under this authorization
+        SE-->>P: Token, in memory
+        P->>C: init_client with the token
+        C->>O: Sign in over HTTPS
+        P->>P: Drop the token
+    end
+    P->>C: invoke ItemsGet with the entry's client, policy vault ID and item ID
     C->>O: Fetch and decrypt the item
     C-->>P: Item
-    P->>C: release_client; retain interpreter until app closes
+    Note over P,C: Retain authenticated client until app close or invalidation
     P->>P: Compare the item's name with the approved name
     alt name matches
         P->>P: Build the projection, seal it to the recipient key, persist the sealed result
