@@ -2,10 +2,6 @@
 
 This document shows how the parts of Roger fit together: the components, who trusts whom, where each piece runs, and how each flow proceeds. The diagrams use Mermaid. The normative detail is in the [specification](spec/00-overview.md); where a diagram and a requirement disagree, the requirement governs.
 
-M1–M3 are complete. M5 now includes the SDK host, typed vault snapshots and release projections, Settings token enrollment, protected token custody, and the biometric SDK adapter. Swift/Go HPKE and broker secret intake/opaque result storage are also implemented. Phone secret intake/review, durable encrypted phone delivery and CLI list/exec are now implemented with software coverage. Metadata publication remains target behavior; the basic physical-phone list/item release path has passed, while the complete stage-4 matrix remains unaccepted.
-
-The new camera, Keychain, ECIES and Face ID paths have not been accepted on a physical phone; the [device runbook](testing/e2e-device.md#7-stage-4-secret-release-m5) records those pending gates. Diagrams of a complete secret release or catalog publication describe the target, not passing end-to-end evidence.
-
 ## 1. System context
 
 ```mermaid
@@ -246,9 +242,15 @@ returns an error; it never silently signs in or repeats the invocation. A networ
 failure may retain the client, but a retry still needs fresh biometric approval.
 A failed client cleanup or unusable interpreter prevents further reads until app
 restart. Host imports and HTTP enforce the read deadline, and interpreter fuel
-bounds computation; a strict wall-clock interrupt inside pure Wasm execution is
-still an open validation item. Provider-specific error mappings and successful
-real-account reads also need M5 coverage and device evidence.
+bounds computation. The pinned WasmKit epoch-interruption revision also checks
+function entries and loop headers: an independent watchdog polls the continuous
+clock every 10 ms and advances the runtime epoch at the read's 60-second deadline.
+An interrupted export makes the interpreter unusable until restart; cleanup has
+an independent one-second limit. This is cooperative interruption, subject to
+timer scheduling and the next checkpoint, rather than a real-time OS guarantee.
+Failed SDK responses map only their own call's HTTP status to fixed categories;
+unknown errors remain `other`, and item-only 404 handling cannot finalize a list
+or sign-in failure. Open validation and hardening work is tracked in `issues/`.
 
 The effective policy is the bundled policy plus the requester keys and host grants that the operator approved on the phone. That local trust is stored per broker origin, survives relaunch and app updates, and cannot overwrite a bundled identity, introduce a host, or change the certificate shape. `AppModel` and `PushDelegate` set up notifications as part of pairing; a failure there leaves the phone registered and polling.
 
@@ -302,11 +304,10 @@ requester enrollments live in SQLite. The same package owns automatic first
 registration and the setup windows that `roger-broker pair` opens for later
 phones.
 
-[03 section 1](spec/03-broker.md#1-layout) describes the intended further package
-decomposition. Separate `config`, `manifest`, `store`, `auth`, `httpserver`,
-`requests`, `pairing` and `audit` packages have not been extracted. The implemented
-`sealed` package uses Go native HPKE for requester-side cryptography and shared
-fixtures. `rogercli` uses it to open secret responses; the broker must never import it. This target layout does not describe completed refactoring.
+[03 section 1](spec/03-broker.md#1-layout) lists the current packages.
+`sealed` uses native Go HPKE for requester-side cryptography and shared fixtures;
+the broker does not import it. `internal/version` supplies the release version
+embedded in both Go binaries and used by app packaging.
 
 ## 5. Deployment
 
@@ -644,11 +645,8 @@ The broker and the phone play no part in authentication. A broker outage stops n
 
 ### 7.7 Secret release
 
-This flow is now implemented through phone review, biometric read, projection,
-HPKE sealing, durable ciphertext retries and CLI list/exec. The
-[approval checkpoint](testing/m5-secret-approval-2026-11-15.md) records software
-validation. The first physical-phone list/item release checks passed;
-no full stage-4 device pass is claimed.
+The phone reviews signed requester metadata, performs one freshly authorized
+vault read, seals the allowlisted result and retries only its stored ciphertext.
 
 ```mermaid
 sequenceDiagram
@@ -816,7 +814,17 @@ at the broker does not revoke the service account; the operator does that in
 
 ### 7.11 Metadata catalog publication
 
-This flow is optional and off unless the broker configuration sets `discovery.enabled`. It belongs to the secret-release milestone and is not implemented yet; the specification has not fixed its routes or the metadata fields beyond item ID, name, and category.
+This flow is optional and off unless the broker configuration sets `discovery.enabled`.
+Settings reads overviews under fresh biometric authorization, then uploads the
+ID/name/category projection with `PUT /v1/catalogs/{host}`. SQLite schema v6
+atomically retains one complete snapshot and its uploader, publication time and
+digest per vault entry. Requester GET verifies the current grant, phone route
+and uploader in the same transaction; CLI `secrets discover` reports that last
+snapshot without an approval request. Phone status returns no item metadata;
+the authenticated removal API remains available for administrative cleanup.
+Settings has no removal button. Disabled discovery retains snapshots while
+rejecting publication and requester reads. The full wire contract is in
+[protocol section 9.5](spec/01-protocol.md#95-published-metadata-discovery).
 
 ```mermaid
 sequenceDiagram
@@ -919,14 +927,9 @@ stateDiagram-v2
     List --> AllClear: none remain
 ```
 
-The main screen is the pending queue and nothing else. It shows no history, and there is no result screen between a decision and the remaining queue. The review state machine for one request is in [02 section 12](spec/02-ios-app.md).
+The main screen shows the pending queue, with separate History and Settings actions. There is no result screen between a decision and the remaining queue. The review state machine for one request is in [02 section 12](spec/02-ios-app.md).
 
 ## 9. Failure behavior
-
-The SDK/custody rows describe the implemented adapter, pending phone acceptance.
-Broker sealed-result persistence/replay/expiry have software coverage. Phone
-sealed-result delivery and requester commands have software coverage. Catalogs
-remain M5 target behavior, and physical-phone release acceptance is pending.
 
 | Failure | Effect |
 | --- | --- |
@@ -977,48 +980,3 @@ It does not store the privileged CA private key, requester private keys, TLS key
 Backups of the state directory hold no signing key, but they still need protection against tampering and disclosure.
 
 A certificate is public and useless without its private key, so authenticated HTTPS is enough to deliver it. Encrypting certificates end to end would add metadata privacy only. A released item is the opposite case: it is the secret, so the phone seals it to the requester's per-request key before it leaves the phone, and the broker stores ciphertext. `roger` does not verify the CA signature: a certificate the phone did not sign for that leaf key fails at `sshd`, which is the verifier that matters.
-
-## 11. Alternatives considered
-
-### 11.1 Who constructs and signs the certificate
-
-| Option | What happens | Attraction | Why not chosen for v1 |
-| --- | --- | --- | --- |
-| Phone constructs and signs (chosen) | The broker sends a typed request; the phone selects policy and encodes the certificate | Small signing surface; policy owned by the approver | Needs a Swift encoder and interoperability tests |
-| Broker constructs; phone parses and signs | The broker builds the prefix with a certificate library | Reuses a library on the broker | The phone still needs a strict parser, byte-for-byte reconstruction, and independent policy; it saves little security-sensitive phone code |
-| Phone approves; server CA signs | The phone signs an approval token and the broker mints the leaf | Fits conventional CA products | A server holds the privileged issuance key, which defeats the goal |
-| Phone serves a remote signing API | A workstation tool asks the phone for signatures | Could reuse an existing issuer | Risks a general signing oracle |
-| Offline QR or files | The phone imports a request and exports a certificate | Needs no broker or push | Awkward for many hosts; first kept as a bootstrap path, then removed on 2026-11-13 in favor of the authenticated API alone |
-| Phone generates the agent key pair | The phone exports a private key with the certificate | One apparent step | More private-key copies and delivery risk |
-
-Whichever option is used, the phone never signs opaque bytes or an arbitrary digest.
-
-### 11.2 How requests reach the phone
-
-| Transport | Best case | Tradeoff |
-| --- | --- | --- |
-| Private broker over an overlay network, plus APNs (chosen) | Small fleet on a familiar network | The phone needs the overlay to fetch the request |
-| Internet-facing authenticated relay | Approvals away from the private network | A larger exposed service; requester intent signatures reduce trust in the relay |
-| Foreground polling and refresh (built first) | Earliest useful prototype | No proactive alert |
-| WebSocket or server-sent events while the app is open | Live queue updates | iOS does not keep the connection alive when the app is suspended |
-| An existing notification app with a deep link | Fast experiment | The notification may leak metadata; the link must only open review, never approve |
-| QR or file exchange (removed on 2026-11-13) | Offline or broken broker | Two manual transfers; dropped at the operator's request |
-
-Time-sensitive notifications are an optional later experiment, not a delivery guarantee. Critical alerts are unnecessary.
-
-### 11.3 How secrets are released
-
-| Option | What happens | Attraction | Tradeoff or reason not chosen |
-| --- | --- | --- | --- |
-| Phone reads 1Password and returns the item sealed (chosen) | The phone holds the token under a biometric Secure Enclave key, reads the approved item with 1Password's SDK core, and seals it to the requester's per-request key | No vault host to build and isolate; every read needs the operator; the broker holds no 1Password credential and sees ciphertext only | The token and item are in app memory during use, authenticated clients retain session keys until app close or invalidation, and the app depends on the pinned SDK core and interpreter |
-| SSH certificate with a forced command, to a separate vault gate (the earlier design) | A host-side process holds the token; the phone signs an ordinary certificate whose forced command prints one item | Reuses the certificate path; the token never touches the phone | That host can read the vault without the phone and has to be kept away from every agent; it is one more service, account model, and `sshd` configuration to run and protect |
-| Broker reads the vault after a phone-signed grant | The broker holds the token, verifies a grant, and returns values over its API | One fewer moving part on the phone | The broker can read the vault without the phone; needs an approval key, a grant format, and a redemption state machine |
-| Phone uploads the item to the broker in the clear | The phone reads the item and posts it over the broker's HTTPS | No encryption format and no per-request key | The broker, its database, and its backups would hold every released value |
-| Sealed result signed by a phone key | As chosen, and each requester holds a phone public key to verify the sender | A compromised broker could not fabricate a result | A phone key enrolled and rotated on every requester; accepted as a limitation instead |
-| Phone resolves a secret reference that the requester names | The request carries an `op://` reference to one field | Finest grain, and it is the call the spike exercised | The requester would name the vault, and the operator would approve a reference string in place of a named item in a vault fixed by policy |
-| App-lifetime authenticated clients (chosen, revised 2026-11-14) | One lazy interpreter holds clients per vault entry/token generation; every read still requires a fresh biometric enclave-key operation | Repeat reads skip sign-in; token decryption is needed only on a client cache miss | Live session keys stay in memory between approvals; a compromised app can bypass the app-enforced read gate |
-| Token as a Keychain item only, without a Secure Enclave key | The Keychain's own access control guards the token | Less code | The chosen form ties each decryption to an enclave operation with current biometrics, as the CA key is tied |
-| 1Password's JavaScript core, or a Swift implementation of 1Password's protocol | Another way to speak to 1Password from the phone | Independence from the Go SDK's module | The JavaScript module needs a JavaScript object model emulated in Swift; a Swift implementation would mean writing 1Password's sign-in and item cryptography ourselves |
-| Each item listed in phone policy | Each releasable item is listed in advance | Names come from trusted policy | Every new secret needs a policy change; too inflexible |
-| Phone looks the item name up before review | The phone reads the name from 1Password before the operator decides | The name is verified before approval | It would unwrap the token, with a biometric prompt, before the operator has seen the request; the check after approval gives the same guarantee at release |
-| Field-level or multi-vault selection | The request names fields or a vault | Finer least privilege | More protocol surface; organizing the vault into single-purpose items achieves the same |

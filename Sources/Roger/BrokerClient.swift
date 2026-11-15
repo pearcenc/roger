@@ -9,6 +9,13 @@ struct BrokerFailure: Error, Sendable {
 struct PhoneRegistration: Codable, Sendable { let v: Int; let deviceLabel: String; let transportKey: String; let caKey: String }
 struct PhoneRegistrationResult: Decodable, Sendable { let v: Int; let phoneId: String; let caFingerprint: String; let serverTime: UInt64?; let pushConfigured: Bool? }
 struct PendingEnrollments: Decodable, Sendable { let v: Int; let enrollments: [RequesterEnrollment] }
+struct VaultCatalogStatus: Decodable, Sendable {
+    let v: Int
+    let hostId: String
+    let enabled: Bool
+    let publishedAt: UInt64?
+    let digest: String?
+}
 struct EnrollmentResult: Encodable { let v = 1; let decision: String; let hosts: [String] }
 struct PendingApprovals: Decodable, Sendable {
     let v: Int
@@ -102,6 +109,23 @@ actor BrokerClient {
     }
     func me() async throws -> PhoneRegistrationResult {
         try await call(PhoneRegistrationResult.self, method: "GET", path: "/v1/phones/me", allowed: ["v", "phoneId", "caFingerprint", "serverTime", "pushConfigured"])
+    }
+    func catalogStatus(entryID: String, method: String = "GET", publication: Data = Data()) async throws -> VaultCatalogStatus {
+        guard entryID.wholeMatch(of: /[a-z0-9][a-z0-9._-]{0,62}/) != nil,
+              ["GET", "PUT"].contains(method) else { throw ApprovalError.invalidRequest }
+        let path = "/v1/catalogs/" + entryID + (method == "GET" ? "/status" : "")
+        let result = try await call(VaultCatalogStatus.self, method: method, path: path, body: publication,
+            allowed: ["v", "hostId", "enabled", "publishedAt", "digest"])
+        guard result.v == 1, result.hostId == entryID,
+              result.publishedAt.map({ $0 > 0 && $0 <= UInt64(Int64.max) }) ?? true,
+              (result.publishedAt == nil) == (result.digest == nil),
+              result.digest.map({ $0.wholeMatch(of: /SHA256:[A-Za-z0-9+\/]{43}/) != nil }) ?? true else {
+            throw BrokerFailure(code: "invalid_response", state: nil)
+        }
+        if method == "PUT", !result.enabled || result.publishedAt == nil {
+            throw BrokerFailure(code: "invalid_response", state: nil)
+        }
+        return result
     }
     func uploadPushToken(_ token: String, environment: String, topic: String) async throws {
         struct Token: Encodable { let v = 1; let token: String; let environment: String; let topic: String }

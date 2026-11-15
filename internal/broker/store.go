@@ -76,7 +76,7 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return nil, err
 	}
-	if version > 5 {
+	if version > 6 {
 		return nil, errors.New("unsupported database schema")
 	}
 	if version == 0 {
@@ -154,6 +154,15 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
    SELECT request_id,certificate,ca_fingerprint,serial FROM saved_artifacts;
    DROP TABLE saved_artifacts;
    PRAGMA user_version=5;`)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if version < 6 {
+		_, err = tx.ExecContext(ctx, `CREATE TABLE metadata_catalogs (
+   host_id TEXT PRIMARY KEY, phone_id TEXT NOT NULL REFERENCES phones(id),
+   published INTEGER NOT NULL, digest TEXT NOT NULL, snapshot BLOB NOT NULL);
+   PRAGMA user_version=6;`)
 		if err != nil {
 			return nil, err
 		}

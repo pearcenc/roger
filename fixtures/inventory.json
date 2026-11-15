@@ -71,7 +71,5 @@
     "vectors/sealed-inputs.json",
     "vectors/sealed-swift.json",
     "vectors/source-addresses.json"
-  ],
-  "pending": [],
-  "stage": "M5 HPKE and synthetic SDK catalog; device and pipeline gates pending"
+  ]
 }

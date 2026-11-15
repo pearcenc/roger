@@ -15,6 +15,8 @@ type auditFields struct {
 	ApproverFingerprint, CAFingerprint, LeafFingerprint, RequesterFingerprint string
 	ItemID, SealedDigest, Serial, DenialCode, ConfigDigest                    string
 	Suppressed                                                                *uint64
+	CatalogDigest                                                             string
+	ItemCount                                                                 *uint64
 }
 
 func auditAttrs(details ...auditFields) []slog.Attr {
@@ -25,6 +27,7 @@ func auditAttrs(details ...auditFields) []slog.Attr {
 			{"approverFingerprint", f.ApproverFingerprint}, {"caFingerprint", f.CAFingerprint},
 			{"leafFingerprint", f.LeafFingerprint}, {"requesterFingerprint", f.RequesterFingerprint},
 			{"itemId", f.ItemID}, {"sealedResultDigest", f.SealedDigest}, {"serial", f.Serial}, {"denialCode", f.DenialCode}, {"configDigest", f.ConfigDigest},
+			{"catalogDigest", f.CatalogDigest},
 		} {
 			// Stable IDs and fingerprints are far smaller than this bound. Even an
 			// accidental unvalidated caller cannot allocate an unbounded log record.
@@ -38,6 +41,9 @@ func auditAttrs(details ...auditFields) []slog.Attr {
 		}
 		if f.Suppressed != nil {
 			attrs = append(attrs, slog.Uint64("suppressed", *f.Suppressed))
+		}
+		if f.ItemCount != nil {
+			attrs = append(attrs, slog.Uint64("itemCount", *f.ItemCount))
 		}
 	}
 	return attrs

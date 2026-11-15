@@ -51,6 +51,31 @@ func TestSingleBrokerConfig(t *testing.T) {
 	}
 }
 
+func TestDiscoveryConfigDefaultsAndStrictFields(t *testing.T) {
+	b := setupBroker(t)
+	path := filepath.Join(filepath.Dir(b.config.StateDir), "catalog-config.json")
+	base := string(encoded(t, b.config))
+	for _, tc := range []struct {
+		fragment         string
+		enabled, invalid bool
+	}{
+		{"", false, false},
+		{`"discovery":{"enabled":true},`, true, false},
+		{`"discovery":{"enabled":false},`, false, false},
+		{`"discovery":{"enabled":true,"unexpected":true},`, false, true},
+	} {
+		body := strings.Replace(base, `"discovery":{"enabled":false},`, "", 1)
+		body = strings.Replace(body, `"hosts":`, tc.fragment+`"hosts":`, 1)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadConfig(path)
+		if (err != nil) != tc.invalid || (err == nil && c.Discovery.Enabled != tc.enabled) {
+			t.Fatal("discovery configuration", tc, err)
+		}
+	}
+}
+
 func TestSingleBrokerConfigRejectsInvalidInput(t *testing.T) {
 	b := setupBroker(t)
 	valid := string(encoded(t, b.config))

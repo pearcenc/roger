@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mac-side M2 driver. Phone decisions remain explicit operator actions."""
+"""Mac-side device scenario driver. Phone decisions remain explicit operator actions."""
 import argparse
 import json
 import os
@@ -82,7 +82,7 @@ def up(origin):
                   for h in ['e2e-sshd', 'e2e-other']]})
     print(f'Recovery login passed. Observed source: {source}/32')
     prepare_broker(origin)
-    print('Build with POLICY_FILE=e2e/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve and register Roger in Settings; a fresh database accepts its first phone automatically. Additional phones require a pairing window. Compare the CA fingerprint and explicitly enroll it as documented in m2-online.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
+    print('Build with POLICY_FILE=e2e/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve and register Roger in Settings; a fresh database accepts its first phone automatically. Additional phones require a pairing window. Compare the CA fingerprint and explicitly enroll it as documented in docs/testing/device.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
 
 
 def prepare_broker(origin):
@@ -90,7 +90,7 @@ def prepare_broker(origin):
         {'id': h, 'name': h, 'kind': 'ssh', 'address': '127.0.0.1', 'port': 2222,
          'caFingerprint': 'SHA256:' + 'A' * 43, 'accounts': ['agent-ops', 'other-user']}
         for h in ['e2e-sshd', 'e2e-other']]
-    write_new(STATE / 'broker.json', {'brokerId': 'm2-test', 'advertisedOrigin': origin,
+    write_new(STATE / 'broker.json', {'brokerId': 'roger-test', 'advertisedOrigin': origin,
         'listen': '127.0.0.1:8767', 'stateDir': str(STATE / 'broker-state'), 'hosts': hosts,
         'limits': {'pendingPerRequester': 5, 'pendingTotal': 100, 'createPerMinute': 20}, 'apns': {'enabled': False}, 'log': {'level': 'info'}})
     run(['go', 'build', '-o', 'build/roger-broker', './cmd/roger-broker'])

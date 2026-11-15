@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import RogerCore
 
-private let rootM2 = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+private let approvalFixtureRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
 private func syntheticRequest(account: String = "agent", sources: [String] = ["192.0.2.8/32"], reason: String = "test", created: UInt64 = 1000, expires: UInt64 = 1300) throws -> (Data, Data) {
     let identity = Curve25519.Signing.PrivateKey()
@@ -11,17 +11,17 @@ private func syntheticRequest(account: String = "agent", sources: [String] = ["1
     let fields = CertificateIntentFields(requestId: String(repeating: "a", count: 32), audience: "https://broker.example", requesterId: "test-agent", createdAt: created, expiresAt: expires, reason: reason, leafKey: leaf.rawRepresentation, hostId: "test-host", account: account, sourceAddresses: sources)
     let signature = try identity.signature(for: CertificateIntent(fields).message)
     let body: [String: Any] = ["v": 1, "requestId": fields.requestId, "requesterId": fields.requesterId, "createdAt": created, "expiresAt": expires, "reason": reason, "publicKey": leaf.text, "hostId": fields.hostId, "account": account, "sourceAddresses": sources, "intentSignature": signature.base64EncodedString()]
-    var policy = try JSONSerialization.jsonObject(with: Data(contentsOf: rootM2.appendingPathComponent("fixtures/policy/valid/populated.json"))) as! [String: Any]
+    var policy = try JSONSerialization.jsonObject(with: Data(contentsOf: approvalFixtureRoot.appendingPathComponent("fixtures/policy/valid/populated.json"))) as! [String: Any]
     policy["requesters"] = [["id": "test-agent", "label": "Test Agent", "publicKey": try SSHPublicKey(ed25519: identity.publicKey.rawRepresentation).text]]
     return (try JSONSerialization.data(withJSONObject: body), try JSONSerialization.data(withJSONObject: policy))
 }
 
 @Test func policyFixtureValidation() throws {
     for name in ["absent", "null", "empty", "populated", "1-vaults", "2-vaults"] {
-        _ = try PhonePolicy.load(Data(contentsOf: rootM2.appendingPathComponent("fixtures/policy/valid/\(name).json")))
+        _ = try PhonePolicy.load(Data(contentsOf: approvalFixtureRoot.appendingPathComponent("fixtures/policy/valid/\(name).json")))
     }
     for name in ["legacy-prefix", "token-member", "unknown-requester"] {
-        #expect(throws: (any Error).self) { try PhonePolicy.load(Data(contentsOf: rootM2.appendingPathComponent("fixtures/policy/invalid/\(name).json"))) }
+        #expect(throws: (any Error).self) { try PhonePolicy.load(Data(contentsOf: approvalFixtureRoot.appendingPathComponent("fixtures/policy/invalid/\(name).json"))) }
     }
 }
 

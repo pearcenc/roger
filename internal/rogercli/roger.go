@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/version"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -77,13 +78,19 @@ func (s *sourceFlags) Set(v string) error { *s = append(*s, v); return nil }
 
 // Run executes the authenticated requester CLI.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "--version" {
+		if _, err := fmt.Fprintln(stdout, "roger "+version.String()); err != nil {
+			return 1
+		}
+		return 0
+	}
 	configPath := "~/.config/roger/roger.json"
 	if len(args) >= 2 && args[0] == "--config" {
 		configPath = args[1]
 		args = args[2:]
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR | secrets list [--vault VAULT] | secrets exec ITEM-ID --name NAME (--env VAR=FIELD | --file VAR=FIELD)... -- COMMAND...")
+		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR | secrets discover [--vault VAULT] | secrets list [--vault VAULT] | secrets exec ITEM-ID --name NAME (--env VAR=FIELD | --file VAR=FIELD)... -- COMMAND...")
 		if err != nil {
 			return 1
 		}

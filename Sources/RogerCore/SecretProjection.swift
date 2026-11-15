@@ -95,8 +95,8 @@ public enum SecretProjectionError: String, Error, Sendable, CustomStringConverti
     public var description: String { rawValue }
 }
 
-/// The only projection allowed into HPKE plaintext (PRO-045/046). Every member
-/// is built explicitly; arbitrary provider JSON is never forwarded or reencoded.
+/// Allowlisted HPKE plaintext (PRO-045/046) and explicit published-list metadata.
+/// Every member is built explicitly; arbitrary provider JSON is never forwarded.
 public enum SecretProjection {
     public static let maximumBytes = 32 * 1024
 

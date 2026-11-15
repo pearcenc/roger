@@ -29,7 +29,10 @@ type Config struct {
 	StateDir         string     `json:"stateDir"`
 	Hosts            []api.Host `json:"hosts"`
 	configDigest     string
-	Limits           struct {
+	Discovery        struct {
+		Enabled bool `json:"enabled"`
+	} `json:"discovery"`
+	Limits struct {
 		PendingPerRequester int `json:"pendingPerRequester"`
 		PendingTotal        int `json:"pendingTotal"`
 		CreatePerMinute     int `json:"createPerMinute"`

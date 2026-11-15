@@ -168,7 +168,7 @@ string  body-hash       SHA-256 of the request body, 32 raw bytes; of the empty 
 
 | ID | Requirement |
 | --- | --- |
-| PRO-017 | The broker MUST verify, in order: the header parses exactly; the key fingerprint names an enrolled, unrevoked requester or phone; `ts` is within 90 seconds of broker time; the signature verifies over the rebuilt message. Any failure returns `unauthenticated` without saying which check failed. The broker derives caller identity only from this signature, never from proxy headers or a caller-supplied address. The broker keeps no replay cache. Every route is read-only or idempotent (PRO-021, PRO-026, PRO-027, PRO-029), so a request replayed inside the time window changes nothing, and any route added later MUST keep that property. |
+| PRO-017 | The broker MUST verify, in order: the header parses exactly; the key fingerprint names an enrolled, unrevoked requester or phone; `ts` is within 90 seconds of broker time; the signature verifies over the rebuilt message. Any failure returns `unauthenticated` without saying which check failed. The broker derives caller identity only from this signature, never from proxy headers or a caller-supplied address. The broker keeps no replay cache. Approval and enrollment decisions have immutable idempotency rules (PRO-021, PRO-026, PRO-027, PRO-029). Catalog PUT/DELETE reapply their mutation inside that window: publication is last-write-wins and removal deletes the retained catalog, including after an intervening publication. |
 
 ### 6.3 Errors and limits
 
@@ -548,6 +548,53 @@ Every other failure stays on the phone as an error category (SEC-005, SEC-017) u
 | --- | --- |
 | PRO-046 | The phone MUST compare the approved name, byte for byte, with the title of the item it has just read, and release nothing when they differ. The release plaintext MUST contain only the members shown. `fields` lists every field of the item in provider order, except fields that SEC-016 excludes. `label` is the field's title, `type` is the field type string that the core returns, and `section` is the title of the field's section, or the empty string. `notes` is the item's notes, or the empty string. A plaintext over 32 KiB is not sealed. The phone uploads `name_mismatch` or `item_not_found` only after an approved read gave that answer, never as a guess before one. |
 
+### 9.5 Published metadata discovery
+
+All catalog routes use the existing signed HTTP authentication, and `{host}` is
+the configured vault-entry ID, not the provider vault ID. Discovery is disabled
+unless broker configuration sets `discovery.enabled` to true.
+
+| Route | Caller | Behavior |
+| --- | --- | --- |
+| `PUT /v1/catalogs/{host}` | Current unrevoked routed phone | Validate and atomically replace the complete snapshot; return publication status |
+| `GET /v1/catalogs/{host}` | Approved requester granted that vault by its current phone | Return the last published snapshot only if its uploader is the current routed phone |
+| `GET /v1/catalogs/{host}/status` | Current routed phone | Return capability and last-publication status without item metadata |
+| `DELETE /v1/catalogs/{host}` | Current routed phone | Remove retained metadata; idempotent, including when discovery is disabled |
+
+Publication body:
+
+```json
+{"v":1,"items":[{"id":"item-id","name":"Item name","category":"Login"}]}
+```
+
+Only these members are allowed. Every member is required and non-null. IDs obey
+the existing provider item-ID grammar and must be unique; names may be duplicate
+or empty, and categories must be nonempty. An empty vault uses `items: []`.
+The entire body and its typed normalized encoding must each fit 32 KiB. Oversize,
+unknown, duplicate, malformed or invalid members reject the whole publication;
+the previous snapshot remains intact. No pagination or truncation is performed.
+
+Requester response:
+
+```json
+{"v":1,"hostId":"infra","publishedAt":1794480042,"digest":"SHA256:<base64-without-padding>","items":[{"id":"item-id","name":"Item name","category":"Login"}]}
+```
+
+`publishedAt` is broker Unix time in seconds. `digest` identifies the normalized
+stored publication bytes and does not authenticate metadata independently of the
+broker. The normalized projection uses Go's typed `encoding/json` encoding of
+`v`, `items`, and each item's `id`, `name`, `category` in that order.
+The status response contains `v`, `hostId`, `enabled`, and, when a snapshot from
+the current phone exists, `publishedAt` and `digest`; it never contains `items`.
+Disabling discovery rejects PUT and requester GET with `403 discovery_disabled`
+but retains the stored snapshot. Phone operational status and explicit removal
+remain available. An authorized GET with no current-uploader snapshot returns
+`404 catalog_missing`. A role, grant or route mismatch returns `403 forbidden`.
+
+Reading the catalog creates no approval, recipient key, sealed result or push.
+Missing/disabled catalogs never trigger a provider read. Secret releases retain
+their independent approval and current-name checks. All responses use no-store.
+
 ## 10. File formats
 
 ### 10.1 Typed broker URL
@@ -651,13 +698,13 @@ The policy names no account and no source address of its own. A certificate requ
 
 | ID | Requirement |
 | --- | --- |
-| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate requester or host ID, a duplicate requester within a host, a host entry naming an undefined requester, an `allowedAccounts` entry that is not a valid account or is repeated, an `allowedSourceCIDRs` entry that is not a canonical CIDR or is repeated, a `kind` other than `ssh` or `vault`, a `vault` entry without a valid `vaultId`, a legacy `principalPrefix` member or a `vault` entry with a guardrail, an `ssh` host with a `vaultId`, or any member that could hold a token. An absent or `null` guardrail and an empty one are both valid, and the two are never treated alike (SSH-016). The bundled policy digest is the SHA-256 fingerprint of the file's exact bytes. Effective policy including local requester enrollment is canonically JSON-encoded and fingerprinted for decision history. Dynamic enrollment is specified in [03 Broker](03-broker.md#dynamic-requester-enrollment-m2-revision-2026-11-14) and IOS-032. |
+| PRO-040 | The phone MUST reject a policy with an unknown member, an invalid identifier, a duplicate requester or host ID, a duplicate requester within a host, a host entry naming an undefined requester, an `allowedAccounts` entry that is not a valid account or is repeated, an `allowedSourceCIDRs` entry that is not a canonical CIDR or is repeated, a `kind` other than `ssh` or `vault`, a `vault` entry without a valid `vaultId`, a legacy `principalPrefix` member or a `vault` entry with a guardrail, an `ssh` host with a `vaultId`, or any member that could hold a token. An absent or `null` guardrail and an empty one are both valid, and the two are never treated alike (SSH-016). The bundled policy digest is the SHA-256 fingerprint of the file's exact bytes. Effective policy including local requester enrollment is canonically JSON-encoded and fingerprinted for decision history. Dynamic enrollment is specified in [03 Broker](03-broker.md#11-dynamic-requester-enrollment) and IOS-032. |
 
 ### 10.5 No file approval exchange
 
 | ID | Requirement |
 | --- | --- |
-| PRO-041 | Approval requests and results travel only through the authenticated HTTPS API. The app exposes no approval-file importer, document handler, or certificate-return share sheet, and `roger` provides no offline request/complete commands. CA public-key export for explicit host enrollment is separate and remains supported. This replaces the initial manual-exchange design at the operator’s request on 2026-11-13. |
+| PRO-041 | Approval requests and results travel only through the authenticated HTTPS API. The app exposes no approval-file importer, document handler, or certificate-return share sheet, and `roger` provides no offline request/complete commands. CA public-key export for explicit host enrollment is separate and remains supported. |
 
 ### 10.6 APNs payload
 
@@ -684,7 +731,7 @@ These values are fixed by the protocol. None is a policy or configuration settin
 | `reason` | 256 bytes |
 | `itemName` | 256 bytes |
 | `denialReason` | 4096 bytes |
-| Source CIDRs per request | 32 ([agreed choice](00-overview.md#agreed-specification-choices)) |
+| Source CIDRs per request | 32 ([agreed choice](00-overview.md#decisions-resolved-by-this-specification)) |
 | Released plaintext | 32 KiB |
 | Sealed result | 32,816 bytes: the plaintext, a 32-byte encapsulated key, and a 16-byte tag |
 | 1Password read, from token unwrap to plaintext | 60 seconds |

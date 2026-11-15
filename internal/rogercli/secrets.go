@@ -13,7 +13,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -123,28 +122,21 @@ func secrets(ctx context.Context, c config, root string, args []string, out, std
 	return secretsWithClient(ctx, c, root, args, out, stderr, client)
 }
 func secretsWithClient(ctx context.Context, c config, root string, args []string, out, stderr io.Writer, client *brokerClient) int {
+	if len(args) > 0 && args[0] == "discover" {
+		return discoverCatalog(ctx, args[1:], out, stderr, client)
+	}
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
 	o, err := parseSecretOptions(args, stderr)
 	if err != nil {
 		return fail(1, err)
 	}
-	var hosts api.Hosts
-	if err = client.call(ctx, http.MethodGet, "/v1/hosts", nil, &hosts); err != nil {
-		return fail(5, err)
-	}
-	if hosts.V != 1 {
-		return fail(5, errors.New("invalid discovery version"))
-	}
-	vault := ""
-	count := 0
-	for _, h := range hosts.Hosts {
-		if h.Kind == "vault" && (o.vault == "" || o.vault == h.ID) {
-			vault = h.ID
-			count++
+	vault, err := availableVault(ctx, client, o.vault)
+	if err != nil {
+		code := 5
+		if errors.Is(err, errSelectVault) {
+			code = 1
 		}
-	}
-	if count != 1 || !idPattern.MatchString(vault) {
-		return fail(1, errors.New("select one available vault with --vault"))
+		return fail(code, err)
 	}
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {

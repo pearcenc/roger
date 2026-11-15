@@ -42,6 +42,7 @@ struct VaultTokenSettings: View {
                     NavigationLink("Enroll token") { TokenEnrollmentView(model: model, host: host) }
                         .disabled(model.busy || !model.tokenStorageReady)
                 }
+                VaultCatalogSettings(model: model, host: host)
             }
         }
         if !vaults.isEmpty {

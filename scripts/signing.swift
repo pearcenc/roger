@@ -154,6 +154,10 @@ func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
     let text = try String(contentsOfFile: "Resources/Info.plist", encoding: .utf8)
         .replacingOccurrences(of: "@BUNDLE_ID@", with: config["BUNDLE_ID"])
     var info = try plist(Data(text.utf8))
+    let release = try String(contentsOfFile: "internal/version/VERSION", encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    try require(release.range(of: "^[0-9]+\\.[0-9]+\\.[0-9]+$", options: .regularExpression) != nil, "Invalid release version")
+    info["CFBundleShortVersionString"] = release
     if let build = ProcessInfo.processInfo.environment["BUILD_NUMBER"] {
         try require(build.range(of: "^[1-9][0-9]{0,3}(\\.[0-9]{1,2}){0,2}$", options: .regularExpression) != nil, "Invalid BUILD_NUMBER")
         info["CFBundleVersion"] = build

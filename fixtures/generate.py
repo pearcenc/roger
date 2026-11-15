@@ -184,7 +184,7 @@ def generated(producer='all'):
                 emit(path, json.loads((ROOT / path).read_bytes()))
                 continue
             if not shutil.which(command[0]):
-                raise SystemExit(f'{command[0]} is required for independent M1 vectors')
+                raise SystemExit(f'{command[0]} is required for independent protocol vectors')
             destination = directory / (language + '.json')
             environment = dict(os.environ, ROGER_VECTOR_INPUT=str(input_path),
                                ROGER_VECTOR_OUTPUT=str(destination),
@@ -192,7 +192,7 @@ def generated(producer='all'):
             subprocess.run(command, cwd=ROOT.parent, env=environment, check=True)
             emit('vectors/certificate-' + language + '.json', json.loads(destination.read_bytes()))
 
-    # Remaining M1 signed messages: both kinds of secret intent and HTTP
+    # Signed messages: both kinds of secret intent and HTTP
     # with/without body and query, signed by requester and phone key algorithms.
     message_inputs = []
     for name, item in [('release', {'itemId': 'SyntheticItem_1', 'itemName': 'Deploy café 🔑'}), ('list', {})]:
@@ -230,7 +230,7 @@ def generated(producer='all'):
             subprocess.run(command, cwd=ROOT.parent, env=environment, check=True)
             emit(path, json.loads(destination.read_bytes()))
 
-    # M5: independent native HPKE producers, with only public synthetic keys.
+    # Independent native HPKE producers, with only public synthetic keys.
     sealing_inputs = []
     for entry in message_inputs[:2]:
         plaintext = ({'v': 1, 'items': [{'id': 'SyntheticItem_1', 'name': 'Deploy café 🔑',
@@ -338,7 +338,7 @@ def generated(producer='all'):
         {'file': name + '.json', 'outputLimit': name == 'oversize'}
         for name in ['rich', 'duplicate', 'empty', 'otp-only', 'oversize']]})
 
-    # M3's inventory and requester registry live in one private broker config
+    # Host inventory and requester registration live in one private broker config
     # and phone-approved SQLite enrollment respectively; no legacy sibling files.
     broker = {'brokerId': 'fixture-broker', 'advertisedOrigin': 'https://broker.example',
               'listen': '127.0.0.1:8443', 'stateDir': '/var/lib/roger',
@@ -380,8 +380,7 @@ def generated(producer='all'):
         value = copy.deepcopy(broker)
         value[field] = replacement
         emit('broker/invalid/' + name + '.json', value)
-    emit('inventory.json', {'stage': 'M5 HPKE and synthetic SDK catalog; device and pipeline gates pending', 'generated': sorted(output),
-                           'pending': []})
+    emit('inventory.json', {'generated': sorted(output)})
     return output
 
 

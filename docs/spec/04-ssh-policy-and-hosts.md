@@ -48,7 +48,7 @@ These limits follow from how OpenSSH works. They are properties of the design, n
 
 An `AuthorizedPrincipalsCommand` lookup alone does not give single use: one authentication may run several checks, and racing connections can consume or reuse state.
 
-These limits are consequences of the access model. They are not penetration-test findings; the scope tests in the [test specification](../testing/test-spec.md) are what confirm them.
+These limits are consequences of the access model. They are not penetration-test findings; the [SSH interoperability harness](../testing/README.md#reusable-manual-harnesses) exercises these boundaries.
 
 Four further limitations are accepted for v1; this design does not add enforcement for them:
 

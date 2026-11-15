@@ -1,0 +1,66 @@
+# Testing Roger
+
+Regression suites and public fixtures live beside the production components.
+This guide describes the maintained checks; open validation work lives in
+[issues](../../issues/README.md). No document here claims an unrun device check passed.
+
+## Automated checks
+
+From the repository root:
+
+```sh
+CLANG_MODULE_CACHE_PATH="$PWD/build/swift-cache" swift test
+GOCACHE="$PWD/build/go-cache" go test -race -shuffle=on ./...
+GOCACHE="$PWD/build/go-cache" go test -race -tags faultinject ./...
+python3 -m unittest discover -s scripts/tests -v
+./fixtures/generate.sh --check
+scripts/check-docs.py
+```
+
+`./scripts/ci-swift.sh` stages/verifies the vendored SDK, builds/tests Swift,
+compiles an unsigned arm64 iPhone release, exercises synthetic signing/profile
+checks and verifies fixtures. It also checks that dependency resolution did not
+change the lockfile. An intentional dependency update belongs in the same change.
+
+`./scripts/ci-go.sh` checks formatting/modules, vet, pinned staticcheck and
+vulnerability tooling, shuffled race tests, fault-tagged race tests, the release
+fault-code boundary and CGO-free Darwin/Linux builds. Network lookup and loopback
+access must be available. Linux can verify Go-produced fixtures with
+`./fixtures/generate.sh --check --producer go`; macOS verifies both producers.
+
+## Suite map
+
+| Location | Coverage |
+| --- | --- |
+| `Tests/RogerCoreTests/` | Wire/certificate codecs, signatures, policy, approval/history durability, secret projection/sealing, connection and publication adapters |
+| `Tests/OnePasswordCoreTests/` | Module pin, Extism/HTTP limits, fuel/deadline boundaries, fixed errors, session authorization/cache isolation; real pinned core with an intentionally invalid token |
+| `internal/api/`, `internal/wire/`, `internal/sshcert/`, `internal/sealed/` tests | Strict JSON, signed messages, independent certificate verification and HPKE opening |
+| `internal/broker/*_test.go` | SQLite migrations, auth/routing/grants, queues, audit/privacy, pairing/APNs, catalogs, concurrency and fault behavior |
+| `internal/rogercli/*_test.go` | Authenticated requester paths, key lifetimes, env/file bindings, redaction, process groups/terminals, signals and discovery |
+| `scripts/tests/` | Synthetic signing/provisioning and build workflow; no Apple account or device |
+| `fixtures/` | Reproducible public parser, policy, SDK and cross-language vectors |
+
+The host tests and fake readers do not validate live 1Password credentials,
+Secure Enclave behavior, device biometrics or APNs delivery. Those require
+[physical-device validation](device.md).
+
+## Reusable manual harnesses
+
+- `scripts/interop.sh`: fresh Swift software-CA certificates, independent Go
+  checks and real Linux SSH logins in disposable Docker containers. Exercises
+  account/source scope, expiry, forwarding and revocation controls. Uses
+  temporary synthetic keys, not your phone's CA.
+- `python3 scripts/online-interop.py`: real requester and broker over an isolated
+  Tailscale HTTPS route, a Swift software phone and a Docker SSH server. Checks
+  pairing/enrollment, signed intent, delivery/retry and key cleanup without a
+  physical phone. Requires macOS, Docker and Tailscale; it removes only its own
+  route/container and keeps logs under ignored `build/`.
+- `scripts/e2e.sh --origin HTTPS-ORIGIN up`: prepares an owner-only local device
+  scenario, recovery identity, policy and disposable SSH server under `e2e/`.
+  Its `serve`, `pair`, `request`, `collect` and `down` commands support manual
+  verification. Decisions remain explicit phone actions. Use fresh isolated
+  state and a dedicated Serve port; never repurpose a running deployment.
+
+Retain only useful numeric/metadata summaries of manual runs. Local evidence can
+contain private state; do not add it to Git or recreate dated completion-report
+archives. Record issue outcomes in the closing commit.

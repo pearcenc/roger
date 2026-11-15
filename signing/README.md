@@ -1,10 +1,8 @@
 # Build and install Roger
 
-The app supports authenticated online certificate requests and enclave-backed
-approval. Physical-device M2 exit tests remain pending; see
-[online approvals](../docs/testing/m2-online.md). Approval-file import and
-certificate-return share sheets are not supported.
-`scratch/` remains reference material.
+Roger supports enclave-backed SSH approval and biometric 1Password release.
+Approval-file import and certificate-return share sheets are not supported.
+The [main README](../README.md) covers broker deployment and host enrollment.
 
 Use macOS with Xcode selected by `xcode-select`, Swift 6.3 or newer, and a paid
 Apple Developer membership. Enable Developer Mode on a physical iPhone running
@@ -39,7 +37,7 @@ policy as implementation proceeds; it never contains a 1Password token.
 For a 1Password vault, first retrieve its ID with
 `op vault get "infra" --format json | jq -r .id` (replace `infra` with your vault
 name). Put the result in the vault entry's `vaultId` before rebuilding. See
-[Find the 1Password vault ID](../README.md#find-the-1password-vault-id) for the
+[Find the 1Password vault ID](../README.md#configure-optional-1password-release) for the
 setup and token-enrollment steps.
 
 `./build.sh` builds and signs without installing. Both modes compile an arm64
@@ -61,6 +59,6 @@ allows it: once keys exist, that change loses access to the CA key, transport
 key and enrolled tokens and requires new host trust, pairing and enrollment.
 Renewing a profile under the same identifiers preserves keychain access.
 
-Provisioning and installation on a real phone remain E2E-101 validation; M0's
-automated signing tests use synthetic certificates and stub tools, without an
-Apple account or a phone. No CI job signs or installs the app.
+Automated signing tests use synthetic certificates and stub tools, without an
+Apple account or a phone. Device checks are documented in
+[the reusable validation guide](../docs/testing/device.md). No CI job signs or installs the app.

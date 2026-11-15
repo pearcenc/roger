@@ -176,6 +176,38 @@ private let credential = SDKCredential(entryID: "entry", vaultID: "vault", gener
     #expect(stub.events == before)
 }
 
+@Test func sdkEvictingOneEntryPreservesOtherAuthenticatedClient() throws {
+    for authFailure in [false, true] {
+        let coordinator = SDKReadCoordinator()
+        let stub = StubSession()
+        let first = SDKCredential(entryID: "first", vaultID: "first-vault", generation: UUID())
+        let second = SDKCredential(entryID: "second", vaultID: "second-vault", generation: UUID())
+        for identity in [first, second] {
+            _ = try coordinator.read(.list(vaultID: identity.vaultID), credential: identity, deadline: .now,
+                                     authorize: {}, token: { "synthetic" }, makeSession: { stub })
+        }
+        if authFailure {
+            stub.invocationFailure = .auth
+            #expect(throws: CoreError.auth) {
+                try coordinator.read(.list(vaultID: first.vaultID), credential: first, deadline: .now,
+                                     authorize: {}, token: { "synthetic" }, makeSession: { stub })
+            }
+            stub.invocationFailure = nil
+        } else {
+            try coordinator.invalidate(entryID: first.entryID)
+        }
+        #expect(stub.activeClients == [43])
+        var approvals = 0
+        _ = try coordinator.read(.item(vaultID: second.vaultID, itemID: "item"), credential: second, deadline: .now,
+                                 authorize: { approvals += 1 }, token: {
+            Issue.record("Unrelated entry eviction must not unwrap the second token"); return "synthetic"
+        }, makeSession: { stub })
+        #expect(approvals == 1)
+        #expect(stub.invokedClients.last == 43)
+        #expect(stub.events.filter { $0 == "sign-in" }.count == 2)
+    }
+}
+
 @Test func sdkRejectsInvalidInputBeforeLoadingOrUnwrapping() throws {
     let coordinator = SDKReadCoordinator()
     for read in [SDKRead.list(vaultID: "../vault"), .item(vaultID: "vault", itemID: "op://reference"),

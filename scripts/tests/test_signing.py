@@ -43,11 +43,11 @@ class SigningTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        for name in ['scripts', 'signing', 'Resources']:
-            (self.root / name).mkdir()
+        for name in ['scripts', 'signing', 'Resources', 'internal/version']:
+            (self.root / name).mkdir(parents=True)
         (self.root / 'build/Roger.app').mkdir(parents=True)
         for name in ['scripts/signing.swift', 'signing/setup.sh', 'Resources/Roger.entitlements.in',
-                     'Resources/policy.json', 'Resources/Info.plist', 'build.sh']:
+                     'Resources/policy.json', 'Resources/Info.plist', 'build.sh', 'internal/version/VERSION']:
             shutil.copy2(ROOT / name, self.root / name)
         self.bin = self.root / 'stubs'
         self.bin.mkdir()
@@ -246,6 +246,7 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
         self.assertIn(hashlib.sha256((app / 'policy.json').read_bytes()).hexdigest(), result.stdout)
         info = plistlib.loads((app / 'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleDisplayName'], 'Roger')
+        self.assertEqual(info['CFBundleShortVersionString'], (self.root / 'internal/version/VERSION').read_text().strip())
         self.assertEqual(info['CFBundleIdentifier'], BUNDLE)
         self.assertEqual(info['RogerAPNSEnvironment'], self.env['APNS_ENVIRONMENT'])
         entitlements = plistlib.loads((self.root / 'build/Roger.entitlements').read_bytes())

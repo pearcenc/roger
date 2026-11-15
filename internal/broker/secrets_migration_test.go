@@ -7,7 +7,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func TestM5MigrationPreservesCertificateAndRouting(t *testing.T) {
+func TestSecretStateMigrationPreservesCertificateAndRouting(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	r := b.request(t, "a")
@@ -35,6 +35,7 @@ CREATE TABLE artifacts (request_id TEXT PRIMARY KEY REFERENCES requests(id),cert
 INSERT INTO artifacts SELECT * FROM saved_artifacts;
 DROP TABLE saved_requests;
 DROP TABLE saved_artifacts;
+DROP TABLE metadata_catalogs;
 PRAGMA user_version=4;`)
 	if err != nil {
 		t.Fatal(err)

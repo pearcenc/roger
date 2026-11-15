@@ -45,6 +45,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 | Registration | `phone.registered`, `phone.registration.rejected`, `phone.revoked` | Fingerprints; rejected replacement attempts |
 | Configuration | `config.loaded` | Single broker configuration digest (`configDigest`) read at startup |
 | Discovery and access | `catalog.hosts.listed`, `auth.failed`, `authz.denied`, `ratelimit.rejected` | Caller and resource IDs; never the catalog response |
+| Published metadata | `catalog.metadata.published`, `catalog.metadata.removed` | Vault entry and uploader identity; publication also includes `catalogDigest` and `itemCount`. Never item names, categories or snapshot bodies |
 | Requests and decisions | `request.created`, `request.denied`, `request.expired`, `request.result.invalid`, `request.result.conflict` | Request ID, denial code; the item ID when the request names one |
 | SSH | `ssh.certificate.stored` | CA fingerprint, serial, leaf fingerprint |
 | Secret release | `secret.result.stored` | Vault entry ID; the item ID for a release; the SHA-256 of the sealed result |

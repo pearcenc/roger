@@ -18,7 +18,7 @@ final class SDKInstance: SDKSession {
     private var unusable = false
 
     init(moduleURL: URL) throws {
-        store = Store(engine: Engine(configuration: EngineConfiguration(fuelMetering: true)))
+        store = Store(engine: Engine(configuration: EngineConfiguration(fuelMetering: true, epochInterruption: true)))
         store.resourceLimiter = SDKMemoryLimiter()
         store.fuel = Fuel(remaining: Self.readFuel)
         do {
@@ -56,7 +56,7 @@ final class SDKInstance: SDKSession {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         let config: [String: Any] = [
             "serviceAccountToken": token, "programmingLanguage": "Go", "sdkVersion": "0040102",
-            "integrationName": "Roger", "integrationVersion": "0.1.0",
+            "integrationName": "Roger", "integrationVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
             "requestLibraryName": "URLSession", "requestLibraryVersion": "1",
             "os": "darwin", "osVersion": "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
             "architecture": "arm64", "account_name": NSNull(),
@@ -76,12 +76,7 @@ final class SDKInstance: SDKSession {
         // A costly cold sign-in cannot consume the approved read's allowance;
         // a warm read also starts with exactly the same bounded budget.
         store.fuel = Fuel(remaining: Self.readFuel)
-        do { return try call("invoke", read.invocation(client: client)) }
-        catch let failure as SDKFailure {
-            // A 404 is final only for an item invocation, never sign-in/list.
-            if case .item = read, failure.stage == .read, failure.reason == .provider, failure.httpStatus == 404 { throw CoreError.notFound }
-            throw failure
-        }
+        return try call("invoke", read.invocation(client: client), read: read)
     }
 
     func release(client: UInt64) throws {
@@ -95,14 +90,24 @@ final class SDKInstance: SDKSession {
         clients.remove(client)
     }
 
-    private func call(_ name: String, _ input: Data) throws -> Data {
+    private func call(_ name: String, _ input: Data, read: SDKRead? = nil) throws -> Data {
         let stage: SDKFailure.Stage = name == "init_client" ? .signIn : (name == "invoke" ? .read : .cleanup)
+        state.lastStatus = 0 // Never classify using another export call's response.
         kernel.reset(input: Array(input))
         defer { kernel.reset(input: []) }
+        var executing = false
         do {
+            guard !unusable else { throw SDKFailure(stage: stage, reason: .unusable) }
             try state.checkDeadline()
+            // Cleanup has its own short bound even after the approved read's
+            // deadline. It cannot make HTTP requests or continue a partial read.
+            let watchdog = try WasmDeadline(store: store, deadline: state.cleaningUp
+                                            ? .now.advanced(by: .seconds(1)) : state.deadline)
+            defer { watchdog.cancel() }
             guard let function = instance.exports[function: name] else { throw CoreError.malformed }
+            executing = true
             let results = try function([])
+            executing = false
             // Capture a successful sign-in's client ID even if its execution
             // crossed the deadline. The coordinator records the client so it
             // can be reused or invalidated; invoke still checks its deadline.
@@ -112,14 +117,16 @@ final class SDKInstance: SDKSession {
                 // The fixed init configuration leaves token decoding as the
                 // pre-HTTP authentication failure. HTTP refusal/timeouts throw
                 // from the import before reaching this branch.
-                if name == "init_client" && (state.lastStatus == 0 || state.lastStatus == 401 || state.lastStatus == 403) {
-                    throw CoreError.auth
-                }
-                if state.lastStatus == 401 || state.lastStatus == 403 { throw CoreError.auth }
-                throw SDKFailure(stage: stage, reason: .provider, httpStatus: state.lastStatus)
+                throw SDKProviderError.classify(stage: stage, httpStatus: state.lastStatus, read: read)
             }
             return Data(try kernel.output())
-        } catch let error as CoreError { throw error }
+        } catch let error as CoreError {
+            // An interrupted export may have partially mutated SDK state. A
+            // normal provider timeout response or an expired call that never
+            // started does not poison an otherwise usable interpreter.
+            if error == .timeout && executing { unusable = true }
+            throw error
+        }
         catch let error as SDKFailure { throw error }
         catch {
             unusable = true
@@ -127,7 +134,9 @@ final class SDKInstance: SDKSession {
             // runtime marker; never retain or expose the trap/backtrace text.
             let reason: SDKFailure.Reason
             if error is Trap {
-                reason = String(describing: error).split(separator: "\n").first == "Trap: out of fuel" ? .fuel : .trap
+                let marker = String(describing: error).split(separator: "\n").first
+                if marker == "Trap: epoch deadline reached" { throw CoreError.timeout }
+                reason = marker == "Trap: out of fuel" ? .fuel : .trap
             } else { reason = .runtime }
             throw SDKFailure(stage: stage, reason: reason, httpStatus: state.lastStatus)
         }

@@ -457,7 +457,7 @@ func TestStoreModesMigrationsAndPragmas(t *testing.T) {
 		if err := db.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&foreign); err != nil || foreign != 1 {
 			t.Fatal(err, foreign)
 		}
-		if err := db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 5 {
+		if err := db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 6 {
 			t.Fatal(err, version)
 		}
 	}

@@ -62,6 +62,9 @@ enum VaultConnectionStatus {
     var tokenMessage: String?
     var tokenStorageReady = false
     var vaultConnectionStatus: [String: VaultConnectionStatus] = [:]
+    var vaultCatalogStatus: [String: VaultCatalogStatus] = [:]
+    var vaultCatalogMessage: [String: String] = [:]
+    var catalogChecking = Set<String>()
     private var tokens: TokenStore?
     private var keys: KeyStore?
     private var store: ApprovalLedger?
@@ -256,6 +259,7 @@ enum VaultConnectionStatus {
             queueStatus = .checking
             try rebuildPolicy(origin: brokerURLInput)
             pending = []; pendingSecrets = []; secretMessages = [:]; enrollments = []; selected = nil
+            vaultCatalogStatus = [:]; vaultCatalogMessage = [:]
             self.client = client; configuredOrigin = brokerURLInput
             UserDefaults.standard.set(brokerURLInput, forKey: "brokerOrigin")
             _ = try await client.register(ca: ca)
@@ -276,6 +280,7 @@ enum VaultConnectionStatus {
     func removeBroker() {
         guard !busy else { return }
         pushUploadTask?.cancel(); pushUploadTask = nil
+        vaultCatalogStatus = [:]; vaultCatalogMessage = [:]
         client = nil; configuredOrigin = nil; brokerURLInput = ""
         registered = false; hasBrokerRegistration = false
         pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil

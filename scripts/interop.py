@@ -30,9 +30,9 @@ def main():
             raise SystemExit(f'{command} is required; run this manual proof on macOS')
     directory = ROOT / 'build/interop'
     directory.mkdir(parents=True, exist_ok=True)
-    image = 'roger-m1-sshd:local'
+    image = 'roger-interop-sshd:local'
     run(['docker', 'build', '-t', image, ROOT / 'scripts/interop'])
-    container = 'roger-m1-' + uuid.uuid4().hex[:12]
+    container = 'roger-interop-' + uuid.uuid4().hex[:12]
     retained = directory / container
     retained.mkdir()
     with tempfile.TemporaryDirectory(prefix='run-', dir=directory) as temporary:
@@ -86,7 +86,7 @@ def main():
             cases = ['IOP-003 scalar conversion coverage: ' + json.dumps(shapes, sort_keys=True)]
             successful_logins = []
 
-            def login(name, account='agent', identity=None, success=True, options=None, command='printf ROGER_M1_LOGIN_OK'):
+            def login(name, account='agent', identity=None, success=True, options=None, command='printf ROGER_INTEROP_LOGIN_OK'):
                 # OpenSSH 10.3 filters a bare public identity when only certificate
                 # algorithms are allowed. Load the certificate as the identity's
                 # public half, with the matching private file still beside it.
@@ -99,7 +99,7 @@ def main():
                 args.extend(options or [])
                 args.extend(['-o', 'CertificateFile=' + str(public / name), account + '@127.0.0.1', command])
                 result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=20)
-                if success and (result.returncode != 0 or result.stdout.strip() != 'ROGER_M1_LOGIN_OK'):
+                if success and (result.returncode != 0 or result.stdout.strip() != 'ROGER_INTEROP_LOGIN_OK'):
                     debug = subprocess.run(args[:1] + ['-vvv'] + args[1:], cwd=ROOT, capture_output=True, text=True, timeout=20)
                     raise RuntimeError(f'{name}: expected login, got {result.returncode}: {debug.stderr}')
                 if not success and (result.returncode == 0 or result.stdout):
@@ -161,7 +161,7 @@ def main():
 
             # IOP-006: PTY is usable; no principals entry is independently tested
             # with the same login account and same still-valid certificate.
-            login('cert-0.pub', options=['-tt'], command='test -t 0 && printf ROGER_M1_LOGIN_OK')
+            login('cert-0.pub', options=['-tt'], command='test -t 0 && printf ROGER_INTEROP_LOGIN_OK')
             run(['docker', 'exec', container, 'mv', '/etc/ssh/roger/principals/agent', '/run/principals.saved'])
             login('cert-0.pub', success=False)
             run(['docker', 'exec', container, 'mv', '/run/principals.saved', '/etc/ssh/roger/principals/agent'])
@@ -187,10 +187,10 @@ def main():
                         '-o', 'PubkeyAcceptedAlgorithms=ssh-ed25519-cert-v01@openssh.com',
                         '-o', 'HostKeyAlias=test-host', '-o', 'UserKnownHostsFile=/client/known_hosts',
                         '-o', 'GlobalKnownHostsFile=none', '-o', 'StrictHostKeyChecking=yes',
-                        'agent@' + subnet + '.2', 'printf ROGER_M1_LOGIN_OK']
+                        'agent@' + subnet + '.2', 'printf ROGER_INTEROP_LOGIN_OK']
                 result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=30)
                 if allowed:
-                    if result.returncode != 0 or result.stdout != 'ROGER_M1_LOGIN_OK':
+                    if result.returncode != 0 or result.stdout != 'ROGER_INTEROP_LOGIN_OK':
                         raise RuntimeError('allowed scope source failed: ' + result.stderr)
                 elif result.returncode != 255 or 'Permission denied (publickey)' not in result.stderr:
                     raise RuntimeError('out-of-scope source did not fail authentication: ' + result.stderr)
@@ -209,8 +209,8 @@ def main():
                 # ssh uses the first option, so replace the existing default.
                 old_base = base
                 base = [v.replace('IdentityAgent=none', 'IdentityAgent=' + agent_socket) for v in base]
-                login('cert-1.pub', options=opts, command='test -z "$SSH_AUTH_SOCK" && printf ROGER_M1_LOGIN_OK')
-                login('forwarding-control.pub', options=opts, command='test -n "$SSH_AUTH_SOCK" && printf ROGER_M1_LOGIN_OK')
+                login('cert-1.pub', options=opts, command='test -z "$SSH_AUTH_SOCK" && printf ROGER_INTEROP_LOGIN_OK')
+                login('forwarding-control.pub', options=opts, command='test -n "$SSH_AUTH_SOCK" && printf ROGER_INTEROP_LOGIN_OK')
                 base = old_base
             finally:
                 run(['ssh-agent', '-k'], env=agent_env, capture=True)
@@ -247,11 +247,11 @@ def main():
             os.environ['DISPLAY'] = 'localhost:0'
             try:
                 result = login('cert-2.pub', options=['-vv', '-Y', '-o', 'XAuthLocation=' + str(xauth)],
-                               command='test -z "$DISPLAY" && printf ROGER_M1_LOGIN_OK')
+                               command='test -z "$DISPLAY" && printf ROGER_INTEROP_LOGIN_OK')
                 if 'X11 forwarding request failed' not in result.stderr:
                     raise RuntimeError('X11 request was not exercised: ' + result.stderr)
                 login('forwarding-control.pub', options=['-Y', '-o', 'XAuthLocation=' + str(xauth)],
-                      command='test -n "$DISPLAY" && printf ROGER_M1_LOGIN_OK')
+                      command='test -n "$DISPLAY" && printf ROGER_INTEROP_LOGIN_OK')
             finally:
                 if old_display is None: os.environ.pop('DISPLAY', None)
                 else: os.environ['DISPLAY'] = old_display
@@ -291,7 +291,7 @@ def main():
             run(['docker', 'exec', container, '/bin/sh', '-c', 'cat /test/short-ca.pub >> /etc/ssh/roger/ca.pub'])
             login('short-lived.pub')
             login('short-lived.pub')
-            login('short-lived.pub', command='sleep 12; printf ROGER_M1_LOGIN_OK')
+            login('short-lived.pub', command='sleep 12; printf ROGER_INTEROP_LOGIN_OK')
             login('short-lived.pub', success=False)
             cases.append('IOP-009: same certificate authenticates twice; an existing session survives expiry; new login after expiry fails')
 
@@ -305,9 +305,9 @@ def main():
             login('wrong-ca.pub', success=False)
             control = [value.replace('PubkeyAcceptedAlgorithms=ssh-ed25519-cert-v01@openssh.com',
                                      'PubkeyAcceptedAlgorithms=ssh-ed25519') for value in base]
-            control.extend(['-o', 'CertificateFile=none', 'agent@127.0.0.1', 'printf ROGER_M1_BARE_CONTROL'])
+            control.extend(['-o', 'CertificateFile=none', 'agent@127.0.0.1', 'printf ROGER_INTEROP_BARE_CONTROL'])
             result = run(control, capture=True)
-            if result.stdout != 'ROGER_M1_BARE_CONTROL':
+            if result.stdout != 'ROGER_INTEROP_BARE_CONTROL':
                 raise RuntimeError('bare-key control did not authenticate')
             logs = run(['docker', 'logs', container], capture=True).stdout
             accepted = logs.count('Accepted publickey for agent ')
@@ -316,7 +316,7 @@ def main():
                 raise RuntimeError(f'host log records {accepted} logins, expected {expected_accepted} authentications')
             revision = run(['git', 'rev-parse', 'HEAD'], capture=True).stdout.strip()
             state = 'dirty' if run(['git', 'status', '--porcelain'], capture=True).stdout else 'clean'
-            evidence = ['M1 certificate interoperability proof',
+            evidence = ['Certificate interoperability proof',
                         revision + ' (' + state + ' working tree)',
                         run(['swift', '--version'], capture=True).stdout.strip(),
                         run(['go', 'version'], capture=True).stdout.strip(),

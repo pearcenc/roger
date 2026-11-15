@@ -9,14 +9,18 @@ let package = Package(
         .library(name: "OnePasswordCore", targets: ["OnePasswordCore"]),
         .executable(name: "Roger", targets: ["Roger"]),
     ],
-    dependencies: [.package(url: "https://github.com/swiftwasm/WasmKit.git", exact: "0.4.2")],
+    // Upstream epoch interruption, pinned so pure Wasm loops obey read deadlines.
+    dependencies: [.package(url: "https://github.com/swiftwasm/WasmKit.git",
+                            revision: "09b5718094c62495c137817a214c025c29656969")],
     targets: [
         .target(name: "RogerCore"),
         .target(name: "OnePasswordCore", dependencies: [.product(name: "WasmKit", package: "WasmKit")]),
         .executableTarget(name: "RogerPolicyCheck", dependencies: ["RogerCore"]),
         .executableTarget(name: "Roger", dependencies: ["RogerCore", "OnePasswordCore"]),
         .testTarget(name: "RogerCoreTests", dependencies: ["RogerCore"]),
-        .testTarget(name: "OnePasswordCoreTests", dependencies: ["OnePasswordCore"]),
+        .testTarget(name: "OnePasswordCoreTests", dependencies: [
+            "OnePasswordCore", .product(name: "WAT", package: "WasmKit"),
+        ]),
     ],
     swiftLanguageModes: [.v6]
 )

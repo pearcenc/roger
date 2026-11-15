@@ -190,4 +190,4 @@ A reviewer confirms each of these before approving a Go change:
 6. Errors are wrapped with context, checked, and mapped to API codes in one place.
 7. New parsers have fuzz tests; new transitions have lost-race tests.
 8. No new dependency without a recorded reason.
-9. The requirement IDs the change implements are named in the change, and their tests in the [test specification](testing/test-spec.md) pass.
+9. The requirement IDs the change implements are named in the change, and their tests in the [testing guide](testing/README.md) pass.

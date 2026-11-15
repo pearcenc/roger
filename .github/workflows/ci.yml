@@ -19,6 +19,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: ./scripts/ci-go.sh
+      - run: ./scripts/check-docs.py
       - run: ./fixtures/generate.sh --check --producer go
   swift:
     runs-on: [self-hosted, gsabrinus-tart-macos-arm64, trusted]

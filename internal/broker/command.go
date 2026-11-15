@@ -10,10 +10,18 @@ import (
 	"io"
 	"path/filepath"
 	"time"
+
+	"github.com/joshpearce/roger/internal/version"
 )
 
 // Run provides the service and local administration commands.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "--version" {
+		if _, err := fmt.Fprintln(stdout, "roger-broker "+version.String()); err != nil {
+			return 1
+		}
+		return 0
+	}
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger-broker:", err); return 1 }
 	if len(args) < 1 {
 		return fail(errors.New("use serve, pair, phone list/revoke, or config validate --config FILE"))
