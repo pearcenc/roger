@@ -197,7 +197,7 @@ Build in this order. Each milestone ends with the listed exit tests passing.
 | M2 | Physical phone signing through an authenticated durable tailnet queue: enclave CA, foreground polling, `roger ssh`, automatic result return | [Revised online M2 exit](../testing/m2-online.md#validation-and-remaining-gate) passes |
 | M3 | Remaining broker hardening and fault catalog, automatic first-phone pairing by typed URL, default routing, administration, and APNs setup/delivery | M3 portions of GOT, INT and FLT pass. Recorded physical walkthrough accepted; remaining stage 2/3 device checks are optional follow-ups under the operator decision below. |
 | M4 | APNs scope absorbed into M3 | No separate gate; M3 device acceptance follows the operator decision below. |
-| M5 | Optional 1Password secret release: the `OnePasswordCore` host, token enrollment, the release pipeline and sealed results, optional operator-published broker metadata discovery, `roger secrets` | Secret cases in SWT, GOT, IOP, INT, and FLT pass; E2E stage 4 passes |
+| M5 | Optional 1Password secret release: the `OnePasswordCore` host, token enrollment, the release pipeline and sealed results, optional operator-published broker metadata discovery, `roger secrets` | Secret cases in SWT, GOT, IOP, INT, and FLT pass; required E2E stage 4 cases pass, with the operator-designated token lifecycle follow-ups below nonblocking |
 | M6 | Hardening: rotation and revocation drills, independent recovery path | E2E stage 5 passes; open validation items below are closed or documented |
 
 On 2026-11-14 the operator simplified M3 pairing: typed HTTPS URL, automatic first-phone registration, durable default routing, and APNs setup during pairing. M4 is folded into M3; later milestone numbers stay unchanged. Broker settings and host inventory also move into one JSON configuration, and requester identities come only from phone-approved database enrollment. These are implementation requirements, not evidence of completed pairing or push delivery.
@@ -216,6 +216,21 @@ case map](../testing/m3-evidence-2026-11-14.md) record the Go gates, process fau
 evidence, both-language fixtures and real software-phone SSH interoperability.
 Together with the accepted device walkthrough, this closes M3; the optional
 device follow-ups above remain unrun, and M5/M6 retain their own gates.
+
+On 2026-11-15 the operator designated these M5 physical-phone checks as
+**nice to have, nonblocking**:
+
+- Relaunch Roger and verify the enrolled token still works: the app-relaunch
+  portion of E2E-406(c).
+- Cancel Replace token / Forget token and verify the current token is unchanged:
+  the cancellation portions of E2E-406(d) and E2E-407(b).
+- Token revocation and replacement recovery: E2E-404(e) and the corresponding
+  replacement/revoked-token variants of E2E-406(d) and E2E-408.
+
+Keep these as optional, unrun follow-ups rather than passed tests. The token
+custody/security behavior and automated software checks remain required. Other
+stage-4 checks, SDK hardening, metadata discovery and M6 gates are unchanged.
+This decision does not itself complete M5.
 
 The operator moved the certificate queue into M2 and removed file exchange on 2026-11-13; see [scope change](../testing/m2-scope.md). A phone-issued certificate must authenticate to a real `sshd` before the milestone is complete. Inspection with `ssh-keygen -L` is not verification.
 

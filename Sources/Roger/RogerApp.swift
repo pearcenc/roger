@@ -26,6 +26,7 @@ struct ShareSheet: UIViewControllerRepresentable {
 struct MainView: View {
     @Bindable var model: AppModel
     @State private var settings = false
+    @State private var showingHistory = false
     @State private var selectedEnrollment: String?
     @State private var queuedRejectionNotice: String?
     @State private var presentedRejectionNotice = ""
@@ -111,16 +112,33 @@ struct MainView: View {
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top) {
                 VStack(spacing: 0) {
-                    HStack(spacing: 16) {
+                    HStack(alignment: .center, spacing: 16) {
                         RogerBrand().fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 16)
-                        Button("Settings", systemImage: "gearshape") { settings = true }
-                            .labelStyle(.iconOnly).font(.title3)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                            .buttonStyle(.plain).disabled(model.busy)
+                        HStack(spacing: 0) {
+                            Button("History", systemImage: "clock.arrow.circlepath") { showingHistory = true }
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                            Button("Settings", systemImage: "gearshape") { settings = true }
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .labelStyle(.iconOnly).font(.title3).buttonStyle(.plain)
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 4)
+                        .background {
+                            Capsule().fill(Color.white.shadow(.inner(color: .black.opacity(0.14), radius: 2, x: 0, y: 1)))
+                                .frame(height: 36)
+                        }
+                        .overlay {
+                            Capsule().strokeBorder(
+                                LinearGradient(colors: [.black.opacity(0.18), .black.opacity(0.04), .white],
+                                               startPoint: .top, endPoint: .bottom),
+                                lineWidth: 1
+                            ).frame(height: 36).allowsHitTesting(false)
+                        }
+                        .disabled(model.busy)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 4)
-                    .background(Color(uiColor: .systemBackground))
+                    .padding(.horizontal, 16).padding(.vertical, 2)
+                    .background(Color(uiColor: .secondarySystemBackground))
                     Divider()
                     if model.queueStatus == .unreachable && (!(model.pending.isEmpty && model.pendingSecrets.isEmpty) || !model.enrollments.isEmpty) {
                         Text("Broker unreachable. Showing previously fetched requests.")
@@ -131,7 +149,7 @@ struct MainView: View {
             }
         }
         .onChange(of: model.notificationOpenCount) {
-            settings = false; selectedEnrollment = nil
+            settings = false; showingHistory = false; selectedEnrollment = nil
         }
         .onChange(of: model.secretRejectionNotice) { _, notice in
             guard let notice else { return }
@@ -143,6 +161,16 @@ struct MainView: View {
             if !busy { presentRejectionIfReady() }
         }
         .sheet(isPresented: $settings) { NavigationStack { SettingsView(model: model) } }
+        .sheet(isPresented: $showingHistory) {
+            NavigationStack {
+                HistoryView(model: model)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingHistory = false }
+                        }
+                    }
+            }
+        }
         .alert("Nothing released", isPresented: $showingRejectionNotice) {
             Button("OK") { showingRejectionNotice = false }
         } message: {
@@ -180,7 +208,8 @@ struct RogerBrand: View {
     var body: some View {
         HStack(spacing: 7) {
             if let path = Bundle.main.path(forResource: "AppLogo", ofType: "png"), let image = UIImage(contentsOfFile: path) {
-                Image(uiImage: image).resizable().scaledToFit().frame(width: logoSize, height: logoSize).accessibilityHidden(true)
+                Image(uiImage: image).resizable().scaledToFit().frame(width: logoSize, height: logoSize)
+                    .blendMode(.multiply).accessibilityHidden(true)
             }
             Text("Roger").font(.title3).foregroundStyle(green)
         }.accessibilityElement(children: .combine)
@@ -484,8 +513,6 @@ struct SettingsView: View {
                 Text("New requesters appear for approval when they run roger register. Registration does not grant a login.").font(.subheadline)
             }
             Section {
-                NavigationLink("1Password history") { SecretHistoryView(model: model) }
-                NavigationLink("History") { HistoryView(model: model) }
                 DisclosureGroup("Developer tools") {
                     if let ca = model.ca { PlainValue(title: "CA public key", value: ca.text) }
                 }
@@ -514,39 +541,7 @@ struct SettingsView: View {
         }
     }
 }
-struct HistoryView: View {
-    @Bindable var model: AppModel
-    @State private var deleting: HistoryRecord?
-    var body: some View {
-        List(model.history) { record in
-            DisclosureGroup {
-                PlainValue(title: "Request ID", value: record.id)
-                PlainValue(title: "Decision", value: record.decision)
-                PlainValue(title: "Account", value: record.request.account)
-                ForEach(record.request.sourceAddresses, id: \.self) { Text($0).font(.body.monospaced()) }
-                PlainValue(title: "Policy SHA256", value: record.policyDigest)
-                Text(Date(timeIntervalSince1970: Double(record.decidedAt)).formatted())
-                if let ca = record.caFingerprint { PlainValue(title: "CA fingerprint", value: ca) }
-                if let serial = record.serial { PlainValue(title: "Serial", value: serial) }
-                PlainValue(title: "Delivery", value: record.deliveryDescription)
-                if record.needsDelivery, record.audience == model.configuredOrigin {
-                    Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retry(record.request) } }.disabled(model.busy)
-                }
-                Button("Delete history and certificate…", role: .destructive) { deleting = record }
-                if let note = record.denialReason { PlainValue(title: "Denial note", value: note) }
-                if let expiry = record.validBefore { Text("Certificate valid until \(Date(timeIntervalSince1970: Double(expiry)).formatted()). Revocation requires the CA and serial.") }
-            } label: {
-                VStack(alignment: .leading) {
-                    Text(DisplayText.sanitize(record.request.account + " on " + record.request.hostId)).lineLimit(2)
-                    Text(record.decision + (record.offline ? " · historical file exchange" : " · online")).font(.caption)
-                }
-            }
-        }.navigationTitle("History")
-        .confirmationDialog("Delete this history record and its stored certificate?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            if let record = deleting { Button("Delete record", role: .destructive) { Task { await model.deleteHistory(record); deleting = nil } } }
-        } message: { Text("This does not revoke a signed certificate. Only its request ID is retained to prevent signing it again.") }
-    }
-}
+
 #else
 import Foundation
 @main struct RogerApp {

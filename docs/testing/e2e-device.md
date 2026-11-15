@@ -238,6 +238,20 @@ projection/sealing, durable encrypted upload/retry, and `roger secrets list/exec
 now have software coverage. The complete stage below has **not** passed on a
 physical phone. See [the approval checkpoint](m5-secret-approval-2026-11-15.md).
 
+**Operator decision — 2026-11-15:** the following token lifecycle phone checks
+are **nice to have, nonblocking for M5**. Preserve their procedures as optional
+follow-ups; do not report unrun checks as passes.
+
+| Optional phone check | Case portions |
+| --- | --- |
+| Relaunch Roger and confirm the enrolled token still works | E2E-406(c), app-relaunch portion only |
+| Cancel Replace / Forget and confirm the token is unchanged | E2E-406(d) cancellation; E2E-407(b) cancellation |
+| Token revocation and replacement recovery | E2E-404(e); replacement/revoked-token variants in E2E-406(d) and E2E-408 |
+
+The required implementation behavior, automated software checks, other stage-4
+cases and M6 gates remain unchanged. See the
+[milestone decision](../spec/00-overview.md#milestones).
+
 The authenticated client now stays resident until app close (revised SEC-021).
 For warm-session acceptance, approve two reads for one vault entry: both must
 perform fresh biometric key authorization, and only the first signs in. Cancel
@@ -347,6 +361,7 @@ Copy this table into the run's evidence file and fill it in.
 
 A stage passes only when every required case in it passes. Record operator-waived
 cases separately as nonblocking follow-ups, never as passes. Remaining M3 stage
-2/3 device cases have the explicit waiver above. A failure remains a finding
+2/3 device cases and the specified M5 token lifecycle phone portions have the
+explicit waivers above. A failure remains a finding
 against the specification or implementation until fixed and retested, or explicitly
 accepted by the operator.

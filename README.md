@@ -18,7 +18,8 @@ records the completed hardening, fault coverage and case map.
 **M5 is in progress:** the SDK host, token custody, projection, HPKE, broker
 queue, phone approval/delivery and secret CLI are implemented. Core physical-phone
 release, cancellation, denial, expiry and recovery checks passed. SDK hardening,
-full custody/stage-4 acceptance and metadata discovery remain unfinished. See
+the remaining required stage-4 acceptance and metadata discovery remain unfinished.
+The token lifecycle phone checks listed below are nice-to-have and nonblocking. See
 [the approval checkpoint](docs/testing/m5-secret-approval-2026-11-15.md).
 
 ## Handoff for the next agent
@@ -87,16 +88,33 @@ must not imply M5 acceptance. `scratch/` contains closed spikes, including a rea
 Tests cover malformed-token rejection by the real pinned core, session reuse
 and isolation, authorization cancellation, invalidation, token/permit boundaries
 and projection/privacy/size cases. **The operator reported a successful live
-connection check after enrollment and reinstall. Full custody/biometric, camera,
-Replace/Forget, invalidation and persistence acceptance cases remain pending.**
+connection check after enrollment and reinstall. Remaining custody/biometric, camera,
+invalidation and persistence cases are not claimed as passed. The operator
+designated the specific token lifecycle phone checks below as nonblocking.**
+
+### Nice-to-have phone follow-ups
+
+On 2026-11-15 the operator marked these tests **nice to have, nonblocking**:
+
+- Relaunch Roger and confirm the enrolled token still works.
+- Cancel Replace/Forget and confirm nothing changes.
+- Test token revocation and replacement recovery.
+
+Keep them as optional follow-ups, not passed tests or M5 blockers. Exact case
+portions are recorded in the [runbook](docs/testing/e2e-device.md#7-stage-4-secret-release-m5)
+and [milestone decision](docs/spec/00-overview.md#milestones). Implementation
+security behavior and automated coverage remain required; this is a change to
+phone acceptance priority only.
 
 ### Next work, in order
 
 1. **Finish SDK hardening and custody acceptance.** Live `ItemsGet`, list,
    warm-session approval, cancellation and item-only not-found have passed.
    Still validate synthetic-vault boundaries, two-entry isolation,
-   enrollment/persistence/Replace/Forget, token revocation and invalidation under
-   [E2E-406/407](docs/testing/e2e-device.md#7-stage-4-secret-release-m5). Preserve
+   required enrollment, device restart/reinstall persistence, Forget and policy
+   invalidation cases under
+   [E2E-406/407](docs/testing/e2e-device.md#7-stage-4-secret-release-m5), excluding
+   the optional portions above. Preserve
    the signing identifiers, CA/transport keys and cached-client design. Keep
    destructive biometric/CA lifecycle drills in runbook order; E2E-114 is last.
    Complete provider error mapping without exposing provider text. Establish a
@@ -125,10 +143,11 @@ Replace/Forget, invalidation and persistence acceptance cases remain pending.**
    [SEC-025–028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
 5. **Close M5 with evidence.** Map all secret portions of SWT/GOT/IOP/INT/FLT to
    real assertions; cover fault recovery and canary absence as well as success.
-   Run the required full [stage-4 phone scenario](docs/testing/e2e-device.md#7-stage-4-secret-release-m5),
+   Run the remaining required [stage-4 phone scenario](docs/testing/e2e-device.md#7-stage-4-secret-release-m5),
    including actual 1Password reads, warm-session biometric behavior, renamed and
-   missing items, revocation, retry/expiry, CLI binding/redaction/cleanup and
-   discovery authorization/privacy. Write an M5 exit report with commits,
+   missing items, retry/expiry, CLI binding/redaction/cleanup and
+   discovery authorization/privacy, with the optional token lifecycle portions
+   above explicitly recorded as nonblocking. Write an M5 exit report with commits,
    versions, case IDs, outcomes and supporting evidence; update README,
    architecture and fixture inventory. M5 closes only when its
    [exit criteria](docs/spec/00-overview.md#milestones) pass. M6 rotation/recovery

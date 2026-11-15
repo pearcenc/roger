@@ -67,31 +67,4 @@ struct SecretReviewView: View {
     }
 }
 
-struct SecretHistoryView: View {
-    @Bindable var model: AppModel
-    var body: some View {
-        List(model.secretHistory) { record in
-            DisclosureGroup {
-                PlainValue(title: "Request ID", value: record.id)
-                PlainValue(title: "Vault entry", value: record.request.hostId)
-                if let id = record.request.itemId { PlainValue(title: "Item ID", value: id) }
-                if let name = record.request.itemName { PlainValue(title: "Reviewed item name", value: name) }
-                PlainValue(title: "Decision", value: record.denialCode ?? record.decision ?? "Read not completed")
-                PlainValue(title: "Delivery", value: record.delivery.rawValue)
-                if let time = record.decidedAt { Text(Date(timeIntervalSince1970: Double(time)).formatted()) }
-                if let note = record.denialReason { PlainValue(title: "Denial note", value: note) }
-                if let digest = record.sealedDigest { PlainValue(title: "Sealed SHA256", value: digest) }
-                ForEach(Array(record.attempts.enumerated()), id: \.offset) { _, attempt in
-                    Text(Date(timeIntervalSince1970: Double(attempt.time)).formatted() + " · " + attempt.outcome)
-                }
-                if record.needsDelivery && record.audience == model.configuredOrigin {
-                    Button("Retry delivery") { Task { await model.retrySecret(record.request) } }.disabled(model.busy)
-                }
-                Button("Delete history", role: .destructive) { Task { await model.deleteSecretHistory(record) } }.disabled(model.busy)
-            } label: {
-                Text(DisplayText.sanitize((record.request.itemName ?? "List item names") + " · " + record.request.hostId))
-            }
-        }.navigationTitle("1Password history")
-    }
-}
 #endif

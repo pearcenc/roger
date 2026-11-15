@@ -110,8 +110,9 @@ list can resolve the ID without depending on desktop integration.
 ## Remaining limitations and M5 work
 
 - The basic live Face ID/list/item/encrypted-delivery and warm-session/
-  cancellation checks below passed. Installation persistence and the complete
-  stage-4 matrix remain unaccepted.
+  cancellation checks below passed. Remaining required stage-4 cases are not
+  claimed as accepted; the specific token lifecycle phone checks designated
+  optional below are nonblocking.
 - Fixed HTTP 404 mapping is item-invocation-only. Complete provider error mapping
   still needs validation against the pinned SDK's live behavior.
 - Import/HTTP deadlines and finite fuel do not establish a strict wall-clock
@@ -318,3 +319,24 @@ The latest installed iPhone build also passed compilation, signing verification
 and the physical expiry/restart-recovery checks above. Local broker configs,
 identities, device archives and generated logs remain ignored and are excluded
 from the source commit. M5 is still open for the explicitly listed gaps.
+
+## UI and acceptance-priority checkpoint — 2026-11-15
+
+History now combines SSH, vault-item and vault-list records in chronological
+order. Collapsed rows show explicit Approved/Denied (or Pending/Expired) text;
+compact two-line summaries instantiate details only when expanded. Existing
+archives and deletion/replay semantics are retained. Physical-device screenshots
+verified compact SSH/vault rows and visible decision status. The title bar now
+opens History directly from an icon left of Settings, grouped in a white,
+recessed capsule on a light grey background, aligned with the logo/wordmark.
+The latest source built, signed and installed successfully; log:
+`build/secret-phone-balanced-titlebar-install.log`.
+
+The operator designated these physical-phone tests **nice to have, nonblocking**:
+(1) relaunch and verify the enrolled token still works; (2) cancel Replace/Forget
+and verify nothing changes; (3) token revocation and replacement recovery.
+These are optional follow-ups, not passes and not M5 blockers. The
+[runbook](e2e-device.md#7-stage-4-secret-release-m5) and
+[milestone decision](../spec/00-overview.md#milestones) list the exact case
+portions. Other acceptance cases, implementation security behavior, automated
+coverage, SDK hardening, metadata discovery and M6 remain unchanged.
