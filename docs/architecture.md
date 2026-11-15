@@ -1,6 +1,10 @@
 # Roger architecture
 
-This document shows how the parts of Roger fit together: the components, who trusts whom, where each piece runs, and how each flow proceeds. The diagrams use Mermaid. Sections describing secret release and metadata publication show the M5 target; they are not implementation evidence. The normative detail is in the [specification](spec/00-overview.md); where a diagram and a requirement disagree, the requirement governs.
+This document shows how the parts of Roger fit together: the components, who trusts whom, where each piece runs, and how each flow proceeds. The diagrams use Mermaid. The normative detail is in the [specification](spec/00-overview.md); where a diagram and a requirement disagree, the requirement governs.
+
+M1–M3 are complete. M5 now includes the SDK host, typed vault snapshots and release projections, Settings token enrollment, protected token custody, and the biometric SDK adapter. Secret request intake/review, HPKE sealing, durable result delivery, CLI support and metadata publication remain target behavior.
+
+The new camera, Keychain, ECIES and Face ID paths have not been accepted on a physical phone; the [device runbook](testing/e2e-device.md#7-stage-4-secret-release-m5) records those pending gates. Diagrams of a complete secret release or catalog publication describe the target, not passing end-to-end evidence.
 
 ## 1. System context
 
@@ -47,7 +51,7 @@ flowchart LR
 
 The phone always initiates its connections: to the broker, and, during an approved read, to 1Password. Nothing connects inbound to the phone. No other component holds a 1Password credential or contacts 1Password, and a released item reaches the requester through the broker as a sealed result that only the requester can open.
 
-Every approval travels through the broker's authenticated HTTPS API. There is no offline or file exchange for any kind of request. A fresh broker accepts its first phone automatically, and a requester proposes itself with `roger register` and waits for the operator to approve it on the phone.
+Every approval request travels through the broker's authenticated HTTPS API. There is no offline or file exchange for any kind of request. A fresh broker accepts its first phone automatically, and a requester proposes itself with `roger register` and waits for the operator to approve it on the phone.
 
 Request bodies expose item IDs and names to the broker. When the operator enables discovery and publishes from the phone, the broker additionally retains an item metadata catalog, without secret values ([7.11](#711-metadata-catalog-publication)).
 
@@ -55,7 +59,7 @@ Request bodies expose item IDs and names to the broker. When the operator enable
 
 | Component | Holds | If compromised, an attacker can | Cannot |
 | --- | --- | --- | --- |
-| Phone app and enclave | CA key, transport key, bundled policy, locally approved requester keys and host grants, history; where secret release is configured, the 1Password token encrypted to its token key, and the 1Password core | Misrepresent a request to the operator and obtain signatures the operator did not intend; read every item in the vault whenever the token is unwrapped; take the token, which then reads the vault without the phone | Extract private keys; unwrap the token without the operator's biometrics |
+| Phone app and enclave | CA key, transport key, bundled policy, locally approved requester keys and host grants, history; where secret release is configured, the 1Password token encrypted to its token key, and the 1Password core with authenticated clients cached in memory per vault entry/token generation | Misrepresent a request to the operator and obtain signatures the operator did not intend; bypass the app's read gate and use any cached authenticated client; read every item in the vault whenever the token is unwrapped; take the token, which then reads the vault without the phone | Extract private keys; unwrap the token without the operator's biometrics |
 | Broker | Queue, phone public keys, requester enrollments and their host grants, the default phone route, artifacts, sealed results until their deadline, denial notes, APNs key; where discovery is enabled, the last published item metadata catalog | Lie about inventory; drop or delay requests; propose a requester enrollment, which the operator must still approve on the phone; point `roger` at another address, which then fails host-key checking because `roger` looks keys up by host ID; withhold a sealed result, or replace it with one of its own making, so that a requester receives fabricated values; fabricate a denial code or note; disclose a published metadata catalog | Sign an SSH certificate; forge or alter a requester's intent, including the account and source addresses it names; create requester trust on the phone; add fields to a certificate the phone builds; open a sealed result; read the vault; change the item name the operator sees |
 | Requester machine | Identity key, ephemeral leaf keys and recipient keys, released items | Request access as that requester, for any account and source addresses that the phone's guardrails do not refuse; reuse a valid certificate until expiry; ask for an item under a false name; keep and reuse a released value; read a published metadata catalog for a vault entry it is granted | Approve its own request or its own enrollment; hide the account or source addresses from the review; obtain an item whose real name the operator did not approve; read an item's values without an approval |
 | 1Password service | The vault and the service account | Refuse or delay a read; whatever a compromise of 1Password itself allows, which Roger does not limit | Sign an SSH certificate; approve a request; reach vaults the token cannot |
@@ -71,7 +75,7 @@ These consequences shape the design:
 - Requests carry a requester-signed intent that the phone verifies against keys it trusts locally: those bundled in its policy and those the operator approved on the phone. A compromised broker therefore cannot attribute a request to a known machine or change what it asks for. The account and the source addresses are inside that intent and in full view on the review. The broker adds nothing to what the phone reviews.
 - Requester trust is created on the phone and nowhere else. The broker relays a requester's self-signed proposal and stores the phone's decision, but its own record only lets a requester discover hosts and create requests. Broker configuration cannot pre-authorize an identity, and an enrollment grant authorizes asking, never a login.
 - Routing is not authority. The first paired phone is the default route for hosts that name no CA fingerprint, and an explicit fingerprint overrides it. Neither grants phone policy, requester trust, or SSH host trust.
-- Secret release puts the 1Password token on the phone, under a key that needs the operator's biometrics, and seals every result to the requester. The broker can neither release an item, nor read one, nor relabel one. The weak point is the phone at the moment of a read: the token and the item are then in the app's memory, and a token that leaves the phone reads the vault without it.
+- Secret release puts the 1Password token on the phone, under a key that needs the operator's biometrics, and seals every result to the requester. The broker can neither release an item, nor read one, nor relabel one. The phone holds plaintext while signing in and reading, and its cached SDK clients hold session keys between approvals. The normal app requires a fresh biometric enclave-key operation before every read, including cached reads. The SDK does not enforce that gate: a compromised running app can use a cached client without another token unwrap. A token that leaves the phone also reads the vault without it.
 
 ## 3. Key inventory
 
@@ -96,13 +100,19 @@ classDiagram
         authenticates to sshd
     }
     class TokenKey {
-        P-256 in Secure Enclave, one per vault entry
+        P-256 in Secure Enclave, one per enrolled token generation
         biometryCurrentSet
-        decrypts one 1Password token, signs nothing
+        decrypts its token on a client cache miss
+        signs a local read-authorization challenge
     }
     class ServiceAccountToken {
         1Password credential for one vault
-        stored only as ciphertext under the token key
+        at rest only as ciphertext under the token key
+    }
+    class AuthenticatedClient {
+        SDK client ID and session keys in Wasm memory
+        scoped to vault entry and token generation
+        retained until app close or invalidation
     }
     class RecipientKey {
         X25519, ephemeral, in memory only
@@ -120,8 +130,10 @@ classDiagram
     Phone *-- TransportKey
     Phone *-- TokenKey
     Phone *-- ServiceAccountToken
+    Phone *-- AuthenticatedClient
     Requester *-- RecipientKey
-    TokenKey ..> ServiceAccountToken : decrypts for one read
+    TokenKey ..> ServiceAccountToken : decrypts on a client cache miss
+    TokenKey ..> AuthenticatedClient : fresh local key operation before each read
     Phone ..> RecipientKey : seals to public half
     Requester *-- RequesterIdentityKey
     Requester *-- LeafKey
@@ -135,72 +147,107 @@ classDiagram
     Phone ..> RequesterIdentityKey : trusts bundled or locally approved public half
 ```
 
-The broker holds no key that can sign an SSH certificate or open a sealed result. It and the phone each keep their own copy of a requester's public key, and the phone's copy is the one that authority rests on. The CA key takes no part in secret release: a release is authorized by the biometric unwrap of the token, and nothing is signed. A sealed result therefore carries no proof of its sender.
+The broker holds no key that can sign an SSH certificate or open a sealed result. It and the phone each keep their own copy of a requester's public key, and the phone's copy is the one that authority rests on. The CA key takes no part in secret release. A token-key signature is a local biometric authorization check bound to the vault operation and a fresh nonce; its bytes never leave the phone. Token decryption is needed only for a client cache miss. Neither that local signature nor the CA authenticates a sealed result to the requester, so a sealed result still carries no proof of its sender.
 
 ## 4. Components
 
 ### 4.1 iOS app
 
-This diagram shows logical roles in the target app. Current queue, review and
-settings behavior lives in `AppModel` and the SwiftUI views; `QueueModel`,
-`ReviewModel`, `SettingsModel` and `PolicyStore` are proposed separations, not
-current source types. Notification setup currently uses `AppModel`,
-`PushDelegate` and the token-free `RogerCore.PushSetup` state. The vault reader,
-token store and production SDK host remain M5 work.
+The implemented app uses `AppModel` and SwiftUI views for queue, review and
+Settings behavior. Notification setup uses `AppModel`, `PushDelegate` and the
+token-free `RogerCore.PushSetup` state. `TokenStore`, `TokenReadAccess` and
+`OnePasswordVaultReader` now implement enrollment, custody and the biometric SDK
+adapter. The app can construct that adapter, but the secret approval pipeline
+that will call it is still pending. `QueueModel`, `ReviewModel`, `SettingsModel`
+and `PolicyStore` remain proposed separations, not current source types.
 
 ```mermaid
 flowchart TB
-    subgraph app ["Roger executable target (SwiftUI)"]
-        VIEWS["Views: Setup, Main (empty state, single review, or list), Shell Review, Secret Review, Requester enrollment, Denial dialog, History, Settings with token enrollment"]
-        MODELS["Observable models: AppModel, QueueModel, ReviewModel, SettingsModel"]
+    subgraph app ["Roger executable target"]
+        VIEWS["SwiftUI queue, reviews, Settings, token paste and QR scanner"]
+        MODEL["AppModel"]
         CLIENT["BrokerClient actor"]
         KEYS["KeyStore actor and EnclaveSigner"]
         HIST["HistoryStore actor"]
-        POL["PolicyStore actor"]
-        PUSH["AppModel notification setup and PushDelegate"]
-        TOKENS["TokenStore actor"]
-        READER["OnePasswordVaultReader"]
-        VIEWS --> MODELS
-        MODELS --> CLIENT
-        MODELS --> KEYS
-        MODELS --> HIST
-        MODELS --> POL
-        MODELS --> PUSH
-        MODELS --> TOKENS
+        PUSH["PushDelegate and notification setup"]
+        TOKENS["TokenStore actor: enrollment, replacement, forgetting, policy cleanup"]
+        ACCESS["TokenReadAccess: fresh biometric key signature, optional token decrypt"]
+        READER["OnePasswordVaultReader: SDK response to typed snapshots"]
+        VIEWS --> MODEL
+        MODEL --> CLIENT
+        MODEL --> KEYS
+        MODEL --> HIST
+        MODEL --> PUSH
+        MODEL --> TOKENS
+        MODEL -. constructs .-> READER
         READER --> TOKENS
+        TOKENS --> ACCESS
     end
-    subgraph opcore ["OnePasswordCore library (Foundation and WasmKit)"]
-        HOST["Core host: imports, HTTP allowlist, core calls"]
-        WASM["Bundled 1Password SDK core, pinned by digest"]
+    KC["Device-only Keychain: encrypted token records and enclave key references"]
+    TOKENS --> KC
+    ACCESS --> KC
+    subgraph opcore ["OnePasswordCore: Foundation, WasmKit; CryptoKit for module digest, Security for random bytes"]
+        WORKER["SDKWorker: lazy app-lifetime thread"]
+        COORD["SDKReadCoordinator: clients per entry and token generation"]
+        HOST["SDKInstance: restricted imports and core calls"]
+        HTTP["CoreHTTP: ephemeral HTTPS, host allowlist, no redirects, bounded responses"]
+        KERNEL["ExtismKernel: bounded host memory"]
+        WASM["Bundled 1Password SDK core, verified by digest"]
+        WORKER --> COORD
+        COORD --> HOST
+        HOST --> HTTP
+        HOST --> KERNEL
         HOST --> WASM
     end
-    subgraph core ["RogerCore library (Foundation and CryptoKit)"]
-        WIRE["Wire codec"]
-        CERT["Certificate encoder and strict decoder"]
-        MSG["Canonical messages"]
-        POLICY["Policy model, local requester trust, guardrails, principal derivation, and the certificate shape"]
-        VALID["Request validation"]
-        FSM["Review state machine"]
+    TOKENS --> WORKER
+    COORD -. authorization before every read .-> ACCESS
+    subgraph core ["RogerCore: Foundation and CryptoKit"]
+        CERT["Wire codec, messages, certificate validation and encoding"]
+        POLICY["PhonePolicy, requester trust and guardrails"]
+        LEDGER["CertificateReview and ApprovalLedger"]
         SIGNER["P256MessageSigner protocol"]
-        SEAL["Release projections and sealing"]
+        SNAP["VaultItem and VaultItemOverview: strict SDK decoding"]
+        PROJ["SecretProjection: identity/name checks, allowlist, 32 KiB bound"]
         VREAD["VaultReading protocol"]
+        ENROLL["Token syntax and one-use replacement authorization"]
     end
-    MODELS --> FSM
-    FSM --> VALID
-    VALID --> POLICY
-    VALID --> MSG
-    FSM --> CERT
-    CERT --> WIRE
-    MSG --> WIRE
-    FSM --> SIGNER
+    MODEL --> LEDGER
+    LEDGER --> CERT
+    LEDGER --> POLICY
+    LEDGER --> SIGNER
     KEYS -. implements .-> SIGNER
-    FSM --> VREAD
-    FSM --> SEAL
+    TOKENS --> ENROLL
     READER -. implements .-> VREAD
-    READER --> HOST
+    READER --> SNAP
+    PROJ --> SNAP
+    TARGET["Pending: secret review pipeline, HPKE, durable sealed results"]
+    TARGET -. calls .-> VREAD
+    TARGET -. projects then seals .-> PROJ
 ```
 
-`RogerCore` never imports `OnePasswordCore` and never sees a token. It asks for one read through `VaultReading`, checks the name, builds the allowlisted projection, and seals it.
+`RogerCore` never imports `OnePasswordCore` and never sees a token. Its
+`VaultReading` seam and typed projection are implemented; the pipeline that
+requests a read and seals the projected result is not. `OnePasswordVaultReader`
+strictly decodes SDK output into snapshots. Raw SDK errors are reduced to
+categories, and no view or history receives token or item values.
+
+The worker loads the pinned Wasm instance lazily and keeps it resident until app
+close. All reads run serially. The coordinator caches an authenticated client per
+vault entry and token generation. Each invocation first runs `TokenReadAccess`
+with a new `LAContext`, biometric reuse duration zero, no passcode fallback and an
+actual enclave-key signature. A warm read never unwraps the service-account
+token. A cold read decrypts it under that read's authorization and passes it to
+`init_client`, dropping the app's plaintext reference when sign-in returns.
+
+Token replacement, forgetting, policy removal or biometric-key invalidation
+evicts the relevant client. An SDK authentication failure also evicts it and
+returns an error; it never silently signs in or repeats the invocation. A network
+failure may retain the client, but a retry still needs fresh biometric approval.
+A failed client cleanup or unusable interpreter prevents further reads until app
+restart. Host imports and HTTP enforce the read deadline, and interpreter fuel
+bounds computation; a strict wall-clock interrupt inside pure Wasm execution is
+still an open validation item. Provider-specific error mappings and successful
+real-account reads also need M5 coverage and device evidence.
 
 The effective policy is the bundled policy plus the requester keys and host grants that the operator approved on the phone. That local trust is stored per broker origin, survives relaunch and app updates, and cannot overwrite a bundled identity, introduce a host, or change the certificate shape. `AppModel` and `PushDelegate` set up notifications as part of pairing; a failure there leaves the phone registered and polling.
 
@@ -593,6 +640,10 @@ The broker and the phone play no part in authentication. A broker outage stops n
 
 ### 7.7 Secret release
 
+This is the target end-to-end flow. The SDK adapter, biometric gate and projection
+exist; secret request intake/review, sealing, result delivery and CLI execution
+remain to be implemented.
+
 ```mermaid
 sequenceDiagram
     actor Op as Operator
@@ -610,8 +661,9 @@ sequenceDiagram
     P->>P: Verify intent, resolve the vault entry in policy, check that a token is enrolled
     P-->>Op: Item name, item ID, vault entry, requester, reason
     Op->>P: Approve
-    P->>SE: Fresh biometric key authorization for this read
-    SE-->>P: Key operation succeeds (no passcode fallback)
+    P->>P: Check enrolled token generation and biometric-state binding
+    P->>SE: Sign local operation challenge with fresh biometric key authorization
+    SE-->>P: Local signature succeeds (no passcode fallback)
     opt No cached client for entry and token generation
         P->>SE: Decrypt wrapped token under this authorization
         SE-->>P: Token, in memory
@@ -690,30 +742,71 @@ A denial issues nothing and reads nothing. The note travels only from the phone 
 
 ### 7.10 Token enrollment
 
+Enrollment and its storage/authorization paths are implemented. Camera, Face ID,
+Secure Enclave wrapping and persistence still need physical-phone acceptance.
+
 ```mermaid
 sequenceDiagram
     actor Op as Operator
     participant OP as 1Password
     participant W as Operator workstation
-    participant P as Phone app
+    participant P as Phone Settings and TokenStore
     participant SE as Secure Enclave
-    Op->>OP: Create a service account: read access to one vault, with an expiry
+    participant KC as Device-only Keychain
+    participant C as Cached SDK client
+    Op->>OP: Create a service account with read access to one vault and an expiry
     OP-->>Op: Token, shown once
+    Op->>P: Open Enroll token or Replace token for a policy vault entry
+    opt Replacing an enrolled token
+        P-->>Op: Fresh biometric-only authorization
+        Op->>P: Authenticate
+        P->>P: Issue one-use permit bound to entry and old token generation, valid 60 seconds
+    end
     alt Paste
         Op->>W: Copy the token
-        Op->>P: Tap the paste control in Settings, under the vault entry
+        Op->>P: Tap the system paste control
+        P->>P: Clear the phone clipboard without reading it
     else QR code
-        W-->>Op: Token as a QR code in the terminal
-        Op->>P: Scan with the app's own scanner
+        W-->>Op: Token as a locally generated QR code in the terminal
+        Op->>P: Scan with the app scanner, allowing camera access
     end
-    P->>P: Check the ops_ prefix and the length
-    P->>SE: Create the token key for that vault entry
-    P->>P: Encrypt the token to the key, store the ciphertext in the Keychain, clear the field and the clipboard
-    P-->>Op: Token enrolled, and nothing else shown
-    Op->>W: Clear the clipboard or the screen
+    P->>P: Check ops_ prefix, no whitespace, 20 to 8192 UTF-8 bytes
+    opt Replacement
+        P->>P: Consume and validate the replacement permit
+    end
+    P->>C: Evict any client for this entry, without a vault read
+    P->>SE: Create a new generation-specific token key with biometryCurrentSet
+    SE-->>P: Public key
+    P->>P: ECIES-wrap token; drop plaintext after enrollment completes
+    P->>KC: Atomically add or replace the encrypted record
+    KC-->>P: Record committed
+    opt Previous enrolled generation
+        P->>SE: Delete the previous token key
+    end
+    P-->>Op: Enrollment status and time, no token displayed
+    Op->>W: Clear the workstation clipboard or terminal screen
 ```
 
-Enrollment contacts neither 1Password nor the broker, and no build ever contains a token. From this point the phone can read that vault, once per approval. The operator ends that by deleting the service account in 1Password, which needs no access to the phone.
+The record holds the vault entry, policy vault ID, generation, enrollment time,
+wrapped token and opaque biometric-state hash. It is accessible only while the
+device is unlocked, bound to this device and not synchronized. Private keys stay
+in the Secure Enclave. Failed wrapping or record writes remove the staged new
+key and preserve the previous record/key. A failed old-key cleanup after commit
+is reported separately. Launch cleanup removes records outside current phone
+policy and keys orphaned by interrupted enrollment or replacement. It touches
+neither CA nor transport keys.
+
+**Forget token** first needs fresh biometric-only authorization, then evicts the
+entry's client and removes its encrypted record and key. Cancellation changes
+none of the stored credentials. A biometric-state change blocks warm reads as
+well as token unwrapping. That state can also change across major iOS updates,
+which fails closed and requires enrollment again.
+
+Enrollment contacts neither 1Password nor the broker, and no build contains a
+token. An invalid, expired or revoked token is discovered only when an approved
+read tries to sign in. Forgetting the token, removing Roger or revoking the phone
+at the broker does not revoke the service account; the operator does that in
+1Password, without needing access to the phone.
 
 ### 7.11 Metadata catalog publication
 
@@ -731,11 +824,19 @@ sequenceDiagram
     Op->>P: Publish item metadata, in Settings under the vault entry
     P-->>Op: Explain broker retention and approval-free access
     Op->>P: Confirm
-    P->>SE: Decrypt the token with the token key, biometric authorization
-    SE-->>P: Token, in memory
-    P->>C: Sign in, read the item overviews once, release the client
-    C->>O: Sign in and fetch over HTTPS
+    P->>SE: Fresh biometric token-key signature for this publication
+    SE-->>P: Local authorization succeeds
+    opt No cached client for entry and token generation
+        P->>SE: Decrypt wrapped token under this authorization
+        SE-->>P: Token, in memory
+        P->>C: init_client with the token
+        C->>O: Sign in over HTTPS
+        P->>P: Drop the token
+    end
+    P->>C: Invoke ItemsList once with the entry client
+    C->>O: Fetch item overviews over HTTPS
     C-->>P: Item overviews
+    Note over P,C: Retain client until app close or invalidation
     P->>P: Build the allowlisted metadata projection, no values and no notes
     P->>B: Upload one complete snapshot
     B->>B: Check the uploader is the phone routed for this vault entry
@@ -816,6 +917,9 @@ The main screen is the pending queue and nothing else. It shows no history, and 
 
 ## 9. Failure behavior
 
+The SDK/custody rows describe the implemented adapter, pending phone acceptance.
+Rows about sealed-result delivery or catalogs describe the remaining M5 target.
+
 | Failure | Effect |
 | --- | --- |
 | Push not delivered | The request stays in the queue; the phone finds it on next open |
@@ -830,12 +934,15 @@ The main screen is the pending queue and nothing else. It shows no history, and 
 | Request decided or expired while its review is open | The phone leaves the review, says why, and returns to the remaining queue; a refresh never swaps the request under an active biometric prompt or denial dialog |
 | Denial upload fails | The request stays visible as denied and undelivered, with its note; a retry sends the same decision, and the request cannot be approved afterwards |
 | `roger` interrupted while a request is pending | `roger` deletes its key and sends nothing; the request waits until it is decided or expires, and a certificate approved afterwards is unusable, as is a sealed result, which no one can then open |
-| 1Password read fails after approval: network, sign-in, timeout, or a trap in the core | Nothing is sealed or uploaded; the request stays pending on the phone with an error category; the operator retries with a new biometric authorization, or denies |
+| 1Password read fails after approval: network, sign-in, timeout, or a trap in the core | Target pipeline: nothing is sealed or uploaded; the request stays pending with an error category. The implemented SDK adapter requires new biometric authorization for another read; authentication failures evict the client without an automatic retry, and an unusable interpreter needs app restart |
 | Item renamed between request and approval, or deleted | The phone releases nothing and uploads `name_mismatch` or `item_not_found`; a new request is required |
 | Request expires during a read | Nothing is sealed or uploaded; the phone reports the request as expired |
 | Sealed result not acknowledged before the request's deadline | The phone deletes the sealed result and records the request as read and not delivered; the requester gets nothing |
-| Vault entry removed from phone policy, or its vault ID changed | At the next launch the app deletes that entry's token and token key |
-| Token invalidated by a biometric change, or revoked or expired at 1Password | Releases for that vault entry fail until the operator enrolls a token again; SSH issuance is unaffected |
+| Vault entry removed from phone policy, or its vault ID changed | At the next launch the app removes the encrypted record and token key for the old pair; no client survives app termination |
+| Biometric enrollment state changes, or the token key is missing | The adapter blocks even a warm SDK client, evicts it and reports the token invalidated; enroll again. A major iOS update can also change the opaque state hash. SSH issuance is unaffected |
+| Token revoked or expired at 1Password | An authentication error evicts the entry client; there is no automatic sign-in/read retry. Another approved attempt needs fresh biometrics and a usable token |
+| Token replacement write fails | The previous encrypted record and key stay intact; a staged new key is removed. The previous client may already have been evicted, so its next read can require sign-in |
+| SDK client cleanup fails | The interpreter remains resident but refuses further reads until app restart |
 | 1Password retires the pinned SDK version | Releases fail until the operator refreshes the pinned core and rebuilds the app |
 | Catalog publication fails at the read, the validation, or the upload | The previous snapshot stays in place and is still served; Settings reports the failure |
 | Discovery disabled in the broker configuration | Publication and catalog reads are rejected after the restart; retained catalogs are inaccessible, not erased |
@@ -893,15 +1000,15 @@ Time-sensitive notifications are an optional later experiment, not a delivery gu
 
 ### 11.3 How secrets are released
 
-| Option | What happens | Attraction | Why not chosen for v1 |
+| Option | What happens | Attraction | Tradeoff or reason not chosen |
 | --- | --- | --- | --- |
-| Phone reads 1Password and returns the item sealed (chosen) | The phone holds the token under a biometric Secure Enclave key, reads the approved item with 1Password's SDK core, and seals it to the requester's per-request key | No vault host to build and isolate; every read needs the operator; the broker holds no 1Password credential and sees ciphertext only | The token and the item are in the phone app's memory during a read, and the app depends on 1Password's core and a WebAssembly interpreter |
+| Phone reads 1Password and returns the item sealed (chosen) | The phone holds the token under a biometric Secure Enclave key, reads the approved item with 1Password's SDK core, and seals it to the requester's per-request key | No vault host to build and isolate; every read needs the operator; the broker holds no 1Password credential and sees ciphertext only | The token and item are in app memory during use, authenticated clients retain session keys until app close or invalidation, and the app depends on the pinned SDK core and interpreter |
 | SSH certificate with a forced command, to a separate vault gate (the earlier design) | A host-side process holds the token; the phone signs an ordinary certificate whose forced command prints one item | Reuses the certificate path; the token never touches the phone | That host can read the vault without the phone and has to be kept away from every agent; it is one more service, account model, and `sshd` configuration to run and protect |
 | Broker reads the vault after a phone-signed grant | The broker holds the token, verifies a grant, and returns values over its API | One fewer moving part on the phone | The broker can read the vault without the phone; needs an approval key, a grant format, and a redemption state machine |
 | Phone uploads the item to the broker in the clear | The phone reads the item and posts it over the broker's HTTPS | No encryption format and no per-request key | The broker, its database, and its backups would hold every released value |
 | Sealed result signed by a phone key | As chosen, and each requester holds a phone public key to verify the sender | A compromised broker could not fabricate a result | A phone key enrolled and rotated on every requester; accepted as a limitation instead |
 | Phone resolves a secret reference that the requester names | The request carries an `op://` reference to one field | Finest grain, and it is the call the spike exercised | The requester would name the vault, and the operator would approve a reference string in place of a named item in a vault fixed by policy |
-| Phone keeps a 1Password session signed in | The core's client is held between releases | A repeat read would skip the sign-in, which is most of the delay | A live session, and the keys derived from the token, stay in memory between approvals |
+| App-lifetime authenticated clients (chosen, revised 2026-11-14) | One lazy interpreter holds clients per vault entry/token generation; every read still requires a fresh biometric enclave-key operation | Repeat reads skip sign-in; token decryption is needed only on a client cache miss | Live session keys stay in memory between approvals; a compromised app can bypass the app-enforced read gate |
 | Token as a Keychain item only, without a Secure Enclave key | The Keychain's own access control guards the token | Less code | The chosen form ties each decryption to an enclave operation with current biometrics, as the CA key is tied |
 | 1Password's JavaScript core, or a Swift implementation of 1Password's protocol | Another way to speak to 1Password from the phone | Independence from the Go SDK's module | The JavaScript module needs a JavaScript object model emulated in Swift; a Swift implementation would mean writing 1Password's sign-in and item cryptography ourselves |
 | Each item listed in phone policy | Each releasable item is listed in advance | Names come from trusted policy | Every new secret needs a policy change; too inflexible |
