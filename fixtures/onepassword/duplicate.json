@@ -1,0 +1,22 @@
+{
+  "category": "FutureCategory",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "fields": [
+    {
+      "fieldType": "Concealed",
+      "id": "password",
+      "title": "password",
+      "value": "ROGER-CANARY-synthetic-password"
+    }
+  ],
+  "files": [],
+  "id": "duplicate-item",
+  "notes": "ROGER-CANARY-synthetic-notes",
+  "sections": [],
+  "tags": [],
+  "title": "Synthetic duplicate name",
+  "updatedAt": "2026-01-01T00:00:00Z",
+  "vaultId": "synthetic-vault",
+  "version": 1,
+  "websites": []
+}

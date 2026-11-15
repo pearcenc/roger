@@ -10,7 +10,8 @@ The tree below is the target package decomposition. The current implementation
 has `internal/broker` for configuration, host validation, SQLite, authentication,
 HTTP handling, pairing, request lifecycle and audit emission, alongside `api`,
 `apns`, `intents`, `rogercli`, `sshcert` and `wire`. The separate broker packages
-and M5 `sealed` package below are not implemented yet; the current import diagram
+below have not been extracted. `internal/sealed` now implements HPKE but is not
+yet used by `rogercli`; the current import diagram
 is in [architecture section 4.2](../architecture.md#42-broker-and-roger).
 
 ```text
@@ -127,6 +128,10 @@ unset. Their explicit host fingerprints remain authoritative; a default is never
 guessed from surviving phones. Fresh databases record the initial phone's
 transport ID as the default. This metadata is not deleted with the phone.
 Schema v4 adds APNs token state without changing the bootstrap/default fields.
+Schema v5 adds `released` and opaque sealed artifacts, retaining only their
+decision digest in requests. Ciphertext is cleared at the request deadline; its
+artifact digest remains. Migration preserves certificate artifacts, requester
+enrollments, phones and routing without reopening registration.
 
 Example human-readable registration instructions (from `pair`, or local phone administration after automatic first pairing; service stdout remains JSONL):
 

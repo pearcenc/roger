@@ -5,9 +5,16 @@ import UserNotifications
 import UIKit
 import os
 import RogerCore
+import OnePasswordCore
 
 enum QueueStatus {
     case checking, current, unreachable
+}
+
+enum VaultConnectionStatus {
+    case testing
+    case succeeded(Date)
+    case failed(String)
 }
 
 @MainActor @Observable final class AppModel {
@@ -49,6 +56,7 @@ enum QueueStatus {
     var tokenStates: [String: TokenStatus] = [:]
     var tokenMessage: String?
     var tokenStorageReady = false
+    var vaultConnectionStatus: [String: VaultConnectionStatus] = [:]
     private var tokens: TokenStore?
     private var keys: KeyStore?
     private var store: ApprovalLedger?
@@ -114,6 +122,39 @@ enum QueueStatus {
     }
     func refreshTokens() async {
         if let tokens { tokenStates = await tokens.states() }
+        vaultConnectionStatus = vaultConnectionStatus.filter { tokenStates[$0.key]?.invalidated == false }
+    }
+    func testVaultConnection(entryID: String) async {
+        guard !busy, tokenStorageReady, tokenStates[entryID]?.invalidated == false,
+              let host = policy?.hosts.first(where: { $0.id == entryID && $0.kind == "vault" }),
+              let vaultID = host.vaultId else { return }
+        busy = true
+        vaultConnectionStatus[entryID] = .testing
+        defer { busy = false }
+        do {
+            try await VaultConnectionTest.run(reader: vaultReader(entryID: entryID), vaultID: vaultID)
+            vaultConnectionStatus[entryID] = .succeeded(Date())
+        } catch let error as TokenFailure {
+            vaultConnectionStatus[entryID] = .failed(error.rawValue)
+        } catch let error as SDKFailure {
+            let action = error.reason == .provider ? "Check the service account’s vault access." : "Close and reopen Roger before trying again."
+            vaultConnectionStatus[entryID] = .failed("The 1Password SDK failed during \(error.stage.rawValue). \(action) Diagnostic: \(error.description)")
+        } catch let error as CoreError {
+            let detail: String
+            switch error {
+            case .auth: detail = "1Password sign-in failed. Check the service account’s token, access and expiry."
+            case .network: detail = "Could not reach 1Password. Check your connection and try again."
+            case .timeout: detail = "The connection test timed out. Tap Test connection to try again."
+            case .outputLimit: detail = "1Password’s response exceeded the supported size."
+            case .malformed: detail = "1Password returned an unsupported response."
+            case .notFound, .other: detail = "Could not verify access to this vault. Check the service account’s vault access and try again."
+            }
+            vaultConnectionStatus[entryID] = .failed(detail)
+        } catch {
+            // Never surface provider text or an error's description.
+            vaultConnectionStatus[entryID] = .failed("Could not verify the vault connection. Reopen Roger and try again.")
+        }
+        if let tokens { tokenStates = await tokens.states() }
     }
     func beginTokenReplacement(entryID: String) async -> UUID? {
         guard !busy, let tokens else { return nil }
@@ -125,6 +166,7 @@ enum QueueStatus {
     func enrollToken(_ token: String, entryID: String, replacementPermit: UUID?) async -> Bool {
         guard !busy, let tokens else { return false }
         busy = true; tokenMessage = nil
+        vaultConnectionStatus[entryID] = nil
         defer { busy = false }
         do {
             try await tokens.enroll(token, entryID: entryID, replacementPermit: replacementPermit)
@@ -139,6 +181,7 @@ enum QueueStatus {
     func forgetToken(entryID: String) async {
         guard !busy, let tokens else { return }
         busy = true; tokenMessage = nil
+        vaultConnectionStatus[entryID] = nil
         defer { busy = false }
         do { try await tokens.forget(entryID: entryID) }
         catch { tokenMessage = (error as? TokenFailure)?.rawValue ?? "Could not clear the vault session. Reopen Roger and try again." }

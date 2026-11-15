@@ -15,6 +15,24 @@ struct VaultTokenSettings: View {
                 if let status = model.tokenStates[host.id] {
                     PlainValue(title: "Token", value: status.invalidated ? "Invalidated — enroll again" : "Enrolled")
                     PlainValue(title: "Enrolled", value: status.enrolledAt.formatted())
+                    Button("Test connection", systemImage: "network") {
+                        Task { await model.testVaultConnection(entryID: host.id) }
+                    }
+                    .disabled(model.busy || !model.tokenStorageReady || status.invalidated)
+                    switch model.vaultConnectionStatus[host.id] {
+                    case .testing:
+                        ProgressView("Checking vault access…")
+                    case .succeeded(let date):
+                        Label("Connection verified", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        PlainValue(title: "Last checked", value: date.formatted())
+                    case .failed(let detail):
+                        Text(detail).foregroundStyle(.red)
+                    case nil:
+                        EmptyView()
+                    }
+                    Text("Uses fresh biometric approval to read item names and verify vault access. No item values are read, and no names are displayed or saved.")
+                        .font(.subheadline).foregroundStyle(.secondary)
                     NavigationLink("Replace token") { TokenEnrollmentView(model: model, host: host) }
                         .disabled(model.busy || !model.tokenStorageReady)
                     Button("Forget token", role: .destructive) { Task { await model.forgetToken(entryID: host.id) } }

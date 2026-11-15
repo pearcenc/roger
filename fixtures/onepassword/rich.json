@@ -1,0 +1,57 @@
+{
+  "category": "ApiCredentials",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "document": {
+    "content": "ROGER-CANARY-catalog-document"
+  },
+  "extra": "ROGER-CANARY-catalog-extra",
+  "fields": [
+    {
+      "fieldType": "Concealed",
+      "id": "credential",
+      "sectionId": "deploy",
+      "title": "Credential",
+      "value": "ROGER-CANARY-catalog-credential"
+    },
+    {
+      "fieldType": "Text",
+      "id": "username",
+      "title": "Username",
+      "value": "synthetic-user"
+    },
+    {
+      "fieldType": "Totp",
+      "id": "otp",
+      "title": "OTP",
+      "value": "ROGER-CANARY-catalog-otp"
+    }
+  ],
+  "files": [
+    {
+      "content": "ROGER-CANARY-catalog-attachment",
+      "id": "file",
+      "name": "ROGER-CANARY-catalog-file",
+      "size": 42
+    }
+  ],
+  "id": "rich-item",
+  "notes": "ROGER-CANARY-synthetic-notes",
+  "sections": [
+    {
+      "id": "deploy",
+      "title": "Deployment"
+    }
+  ],
+  "tags": [
+    "ROGER-CANARY-catalog-tag"
+  ],
+  "title": "Synthetic duplicate name",
+  "updatedAt": "2026-01-01T00:00:00Z",
+  "vaultId": "synthetic-vault",
+  "version": 1,
+  "websites": [
+    {
+      "url": "https://ROGER-CANARY-catalog.example"
+    }
+  ]
+}

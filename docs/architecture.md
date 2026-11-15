@@ -2,7 +2,7 @@
 
 This document shows how the parts of Roger fit together: the components, who trusts whom, where each piece runs, and how each flow proceeds. The diagrams use Mermaid. The normative detail is in the [specification](spec/00-overview.md); where a diagram and a requirement disagree, the requirement governs.
 
-M1–M3 are complete. M5 now includes the SDK host, typed vault snapshots and release projections, Settings token enrollment, protected token custody, and the biometric SDK adapter. Secret request intake/review, HPKE sealing, durable result delivery, CLI support and metadata publication remain target behavior.
+M1–M3 are complete. M5 now includes the SDK host, typed vault snapshots and release projections, Settings token enrollment, protected token custody, and the biometric SDK adapter. Swift/Go HPKE and broker secret intake/opaque result storage are also implemented. Phone secret intake/review, durable phone delivery, CLI support and metadata publication remain target behavior.
 
 The new camera, Keychain, ECIES and Face ID paths have not been accepted on a physical phone; the [device runbook](testing/e2e-device.md#7-stage-4-secret-release-m5) records those pending gates. Diagrams of a complete secret release or catalog publication describe the target, not passing end-to-end evidence.
 
@@ -220,9 +220,11 @@ flowchart TB
     READER -. implements .-> VREAD
     READER --> SNAP
     PROJ --> SNAP
-    TARGET["Pending: secret review pipeline, HPKE, durable sealed results"]
+    SEAL["SealedSecret: native PRO-050 HPKE helper"]
+    TARGET["Pending: secret review pipeline and durable phone delivery"]
     TARGET -. calls .-> VREAD
-    TARGET -. projects then seals .-> PROJ
+    TARGET -. projects .-> PROJ
+    TARGET -. seals .-> SEAL
 ```
 
 `RogerCore` never imports `OnePasswordCore` and never sees a token. Its
@@ -271,6 +273,7 @@ flowchart TB
         WIREG["wire"]
         SSHC["sshcert"]
         MCLI["rogercli"]
+        SEALED["sealed: HPKE helpers, not yet called by CLI"]
     end
     BMAIN --> BROKER
     MMAIN --> MCLI
@@ -284,6 +287,7 @@ flowchart TB
     MCLI --> WIREG
     INT --> API
     INT --> WIREG
+    SEALED --> WIREG
 ```
 
 `wire`, `sshcert`, `api` and `apns` import no other Roger package. `intents`
@@ -300,9 +304,9 @@ phones.
 
 [03 section 1](spec/03-broker.md#1-layout) describes the intended further package
 decomposition. Separate `config`, `manifest`, `store`, `auth`, `httpserver`,
-`requests`, `pairing` and `audit` packages have not been extracted. The proposed
-`sealed` package belongs to the unimplemented M5 secret-release path; the broker
-must never import it. This target layout does not describe completed refactoring.
+`requests`, `pairing` and `audit` packages have not been extracted. The implemented
+`sealed` package uses Go native HPKE for requester-side cryptography and shared
+fixtures. It is not yet connected to `rogercli`, and the broker must never import it. This target layout does not describe completed refactoring.
 
 ## 5. Deployment
 
@@ -641,8 +645,10 @@ The broker and the phone play no part in authentication. A broker outage stops n
 ### 7.7 Secret release
 
 This is the target end-to-end flow. The SDK adapter, biometric gate and projection
-exist; secret request intake/review, sealing, result delivery and CLI execution
-remain to be implemented.
+exist, as do the independent HPKE helpers and broker secret queue. Phone secret
+intake/review, calling the sealing helper, durable phone delivery and CLI
+execution remain to be implemented. The [software checkpoint](testing/m5-crypto-broker-2026-11-14.md)
+records implemented behavior and tests; no full pipeline/device pass is claimed.
 
 ```mermaid
 sequenceDiagram
@@ -918,7 +924,8 @@ The main screen is the pending queue and nothing else. It shows no history, and 
 ## 9. Failure behavior
 
 The SDK/custody rows describe the implemented adapter, pending phone acceptance.
-Rows about sealed-result delivery or catalogs describe the remaining M5 target.
+Broker sealed-result persistence/replay/expiry have software coverage. Phone
+sealed-result delivery and catalogs remain M5 target behavior.
 
 | Failure | Effect |
 | --- | --- |

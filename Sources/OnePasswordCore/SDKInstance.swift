@@ -5,6 +5,11 @@ import Security
 
 /// Only SDK calls touch this object, on the dedicated worker thread.
 final class SDKInstance: SDKSession {
+    // Cold sign-in performs password/key derivation inside the interpreter.
+    // The original shared 5B budget exhausted during real phone sign-in. Keep
+    // every call finite, but isolate its larger allowance from ordinary reads.
+    private static let signInFuel: UInt64 = 50_000_000_000
+    private static let readFuel: UInt64 = 5_000_000_000
     private let kernel = ExtismKernel()
     private let state = SDKHostState()
     private let store: Store
@@ -15,7 +20,7 @@ final class SDKInstance: SDKSession {
     init(moduleURL: URL) throws {
         store = Store(engine: Engine(configuration: EngineConfiguration(fuelMetering: true)))
         store.resourceLimiter = SDKMemoryLimiter()
-        store.fuel = Fuel(remaining: 5_000_000_000)
+        store.fuel = Fuel(remaining: Self.readFuel)
         do {
             guard moduleURL.isFileURL else { throw CoreError.malformed }
             let bytes = try Data(contentsOf: moduleURL)
@@ -30,15 +35,15 @@ final class SDKInstance: SDKSession {
                 }
             }
         } catch let error as CoreError { throw error }
-        catch { throw CoreError.other }
+        catch { throw SDKFailure(stage: .module, reason: .runtime) }
     }
 
     func beginRead(deadline: ContinuousClock.Instant) throws {
-        guard !unusable else { throw CoreError.other }
+        guard !unusable else { throw SDKFailure(stage: .read, reason: .unusable) }
         state.deadline = deadline
         state.cleaningUp = false
         state.lastStatus = 0
-        store.fuel = Fuel(remaining: 5_000_000_000)
+        store.fuel = Fuel(remaining: Self.readFuel)
         try state.checkDeadline()
     }
 
@@ -56,6 +61,7 @@ final class SDKInstance: SDKSession {
             "os": "darwin", "osVersion": "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
             "architecture": "arm64", "account_name": NSNull(),
         ]
+        store.fuel = Fuel(remaining: Self.signInFuel)
         let data = try call("init_client", JSONSerialization.data(withJSONObject: config))
         guard let client = try? JSONDecoder().decode(UInt64.self, from: data) else {
             unusable = true // A client may exist, but its identity is unknown.
@@ -67,6 +73,9 @@ final class SDKInstance: SDKSession {
 
     func invoke(_ read: SDKRead, client: UInt64) throws -> Data {
         guard clients.contains(client) else { throw CoreError.other }
+        // A costly cold sign-in cannot consume the approved read's allowance;
+        // a warm read also starts with exactly the same bounded budget.
+        store.fuel = Fuel(remaining: Self.readFuel)
         return try call("invoke", read.invocation(client: client))
     }
 
@@ -82,6 +91,7 @@ final class SDKInstance: SDKSession {
     }
 
     private func call(_ name: String, _ input: Data) throws -> Data {
+        let stage: SDKFailure.Stage = name == "init_client" ? .signIn : (name == "invoke" ? .read : .cleanup)
         kernel.reset(input: Array(input))
         defer { kernel.reset(input: []) }
         do {
@@ -101,11 +111,21 @@ final class SDKInstance: SDKSession {
                     throw CoreError.auth
                 }
                 if state.lastStatus == 401 || state.lastStatus == 403 { throw CoreError.auth }
-                throw CoreError.other
+                throw SDKFailure(stage: stage, reason: .provider, httpStatus: state.lastStatus)
             }
             return Data(try kernel.output())
         } catch let error as CoreError { throw error }
-        catch { unusable = true; throw CoreError.other }
+        catch let error as SDKFailure { throw error }
+        catch {
+            unusable = true
+            // WasmKit's trap reason is package-private. Match only this fixed
+            // runtime marker; never retain or expose the trap/backtrace text.
+            let reason: SDKFailure.Reason
+            if error is Trap {
+                reason = String(describing: error).split(separator: "\n").first == "Trap: out of fuel" ? .fuel : .trap
+            } else { reason = .runtime }
+            throw SDKFailure(stage: stage, reason: reason, httpStatus: state.lastStatus)
+        }
     }
 
     private func imports(_ store: Store) -> Imports {

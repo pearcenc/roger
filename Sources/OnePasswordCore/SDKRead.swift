@@ -98,6 +98,7 @@ final class SDKReadCoordinator {
                 throw CoreError.auth
             }
         } catch let error as CoreError { throw error }
+        catch let error as SDKFailure { throw error }
         catch { throw CoreError.other }
     }
 

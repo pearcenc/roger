@@ -1,0 +1,38 @@
+[
+  {
+    "info": "AAAAF3JvZ2VyLnNlY3JldC1yZWxlYXNlLnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAACnRlc3QtdmF1bHQAAAAPU3ludGhldGljSXRlbV8xAAAAEURlcGxveSBjYWbDqSDwn5SR",
+    "name": "release",
+    "plaintext": "eyJ2IjoxLCJpdGVtIjp7ImlkIjoiU3ludGhldGljSXRlbV8xIiwibmFtZSI6IkRlcGxveSBjYWbDqSDwn5SRIiwiY2F0ZWdvcnkiOiJBcGlDcmVkZW50aWFscyJ9LCJub3RlcyI6IiIsImZpZWxkcyI6W3siaWQiOiJjcmVkZW50aWFsIiwibGFiZWwiOiJjcmVkZW50aWFsIiwidHlwZSI6IkNvbmNlYWxlZCIsInNlY3Rpb24iOiIiLCJ2YWx1ZSI6IlJPR0VSLUNBTkFSWS1zeW50aGV0aWMtaHBrZS12YWx1ZSJ9XX0=",
+    "privateKey": "IH6U/qQM+pUwb54HqvMqwxkwKF0eioPb4rwGfj9UpvY=",
+    "request": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "itemId": "SyntheticItem_1",
+      "itemName": "Deploy café 🔑",
+      "reason": "Synthetic approval",
+      "recipientKey": "ArqwBVRyWTuij2OxedYdt8ra3OpptSbNqB7R2iub42s=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    },
+    "sealed": "lfjMDLadIlE229UTA0dOu6qyrbT13fizswa3REnPtUbX6gxRSXx66VxvFrbybFaz3aQaR3fwNRqwfILGS+jak+igZWJ3riFqeTHKWOy8Vk1VkLM5JMDbU5xjEozlKyW+P3GNN/KYHED+TkFj7HBcT4VMrDMm7fpW/vJK+n6/wN55GQW+pSvUSDVt2GPa7z33U/pokutkK5BVqrKpimnNo4ly0UQE3+IQtfRto+rv+EpQw9T19p1RW4VnFDMG6iog3cUqgnN+FUGf61Pi/byxm33k1PHJWd2X3Qty71eftqzIDS2NTFn5vA+UrG7bWLNs3dxLUV541CJYrfDioqKtLEF2WvGQFX6TdDdW5RKDIs/nqPSoohXp3DU="
+  },
+  {
+    "info": "AAAAF3JvZ2VyLnNlY3JldC1yZWxlYXNlLnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAACnRlc3QtdmF1bHQAAAAAAAAAAA==",
+    "name": "list",
+    "plaintext": "eyJ2IjoxLCJpdGVtcyI6W3siaWQiOiJTeW50aGV0aWNJdGVtXzEiLCJuYW1lIjoiRGVwbG95IGNhZsOpIPCflJEiLCJjYXRlZ29yeSI6IkFwaUNyZWRlbnRpYWxzIn1dfQ==",
+    "privateKey": "tq93ii3vOZKqmsAYRubjO1Dn7pOVLyWXLQpeesx9pD0=",
+    "request": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "reason": "Synthetic approval",
+      "recipientKey": "rP97oUC4yrIh3ZebyIWHbsToj6fE17ApYTJcLllxfiQ=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    },
+    "sealed": "K8Y+GhXOr0UZXGXuxqSA5acXm1Bvg8T6aEE/OykLYTpG29GvuzflL5Eiteph/l3itPW120zjIiG+lKytacaKtyHKtrR417nxoG/RsoaYVBM3Uc3bdHjxJUxlk1OUWCD5Yt+JEWJPW+/ymNqLh4ry1OXvwrMuABNhNeaXiDsXimcxtyxw5ppNWrGX25iwCAD5zg=="
+  }
+]

@@ -176,7 +176,7 @@ actor TokenStore {
         guard !busy else { throw TokenFailure.busy }
         guard policy[entryID] == vaultID else { throw TokenFailure.policy }
         guard let record = records[entryID], !invalidated.contains(entryID) else { throw TokenFailure.invalidated }
-        guard let module = Bundle.main.url(forResource: "core", withExtension: "wasm") else { throw CoreError.other }
+        guard let module = Bundle.main.url(forResource: "OnePasswordCore", withExtension: "wasm") else { throw CoreError.other }
         busy = true; defer { busy = false }
         let access = TokenReadAccess(group: group, keyTag: tag(record.generation), ciphertext: record.ciphertext,
                                      biometricState: record.biometricState,
@@ -193,9 +193,11 @@ actor TokenStore {
                 try? await OnePasswordCore.invalidateSession(entryID: entryID)
                 throw TokenFailure.invalidated
             }
+            guard access.authorized else { throw TokenFailure.biometric }
             // All SDK/provider errors are category-only; never surface CF/LA or
             // provider descriptions to a view, a log or a history record.
             if let category = error as? CoreError { throw category }
+            if let diagnostic = error as? SDKFailure { throw diagnostic }
             throw TokenFailure.biometric
         }
     }
@@ -301,7 +303,7 @@ private final class TokenReadAccess: @unchecked Sendable {
     private let operation: Data
     private var context: LAContext?
     private var key: SecKey?
-    private var authorized = false
+    private(set) var authorized = false
     private var tokenUsed = false
     private(set) var keyInvalidated = false
 

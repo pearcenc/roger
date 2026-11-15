@@ -3,6 +3,7 @@ package broker
 import (
 	"bytes"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/joshpearce/roger/internal/intents"
@@ -24,6 +25,9 @@ func (s *Server) allowed(c caller, hostID, account string) bool {
 	}
 	for _, a := range c.Requester.Access {
 		if a.Host == hostID {
+			if h.Kind == "vault" {
+				return a.Accounts == nil
+			}
 			return accountAllowed(a.Accounts, account)
 		}
 	}
@@ -58,14 +62,13 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := requestBody(r)
-	var request api.CertificateRequest
-	if err := api.DecodeV1(body, &request); err != nil {
+	request, message, signature, itemID, err := s.requestIntent(body)
+	if err != nil {
 		decodeProblem(w, err)
 		return
 	}
-	intent, err := intents.Certificate(request, s.config.AdvertisedOrigin)
 	key, keyErr := parseKey(c.Requester.PublicKey)
-	if err != nil || keyErr != nil || request.RequesterID != c.RequesterID || key == nil || !wire.VerifyApplicationSignature(key.Marshal(), intent.Message(), request.IntentSignature) {
+	if keyErr != nil || request.RequesterID != c.RequesterID || key == nil || !wire.VerifyApplicationSignature(key.Marshal(), message, signature) {
 		problem(w, 400, "bad_request", "")
 		return
 	}
@@ -79,7 +82,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 			problem(w, 409, "conflict", existing.State)
 			return
 		}
-		writeJSON(w, 200, stateResponse(existing))
+		writeJSON(w, 200, s.stateResponse(existing))
 		return
 	}
 	if !errors.Is(lookupErr, sql.ErrNoRows) {
@@ -162,16 +165,63 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	status := 200
 	if created {
 		status = 201
-		s.audit(r.Context(), "request.created", "created", auditFields{RequestID: request.RequestID, RequesterID: request.RequesterID, HostID: request.HostID})
+		s.audit(r.Context(), "request.created", "created", auditFields{RequestID: request.RequestID, RequesterID: request.RequesterID, HostID: request.HostID, ItemID: itemID})
 		s.schedulePush(request.RequestID)
 	}
-	writeJSON(w, status, stateResponse(stored))
+	writeJSON(w, status, s.stateResponse(stored))
+}
+
+// The common fields used for queue management, after kind-specific decoding.
+type requestMetadata struct {
+	RequestID, RequesterID, HostID, Account string
+	CreatedAt, ExpiresAt                    uint64
+}
+
+// Choose the domain from local configuration, then strictly decode that schema.
+func (s *Server) requestIntent(body []byte) (requestMetadata, []byte, []byte, string, error) {
+	var header struct {
+		HostID string `json:"hostId"`
+	}
+	if json.Unmarshal(body, &header) != nil {
+		return requestMetadata{}, nil, nil, "", errInvalid
+	}
+	if s.registry.Hosts[header.HostID].Kind == "vault" {
+		var r api.SecretRequest
+		if err := api.DecodeV1(body, &r); err != nil {
+			return requestMetadata{}, nil, nil, "", err
+		}
+		intent, err := intents.Secret(r, s.config.AdvertisedOrigin)
+		if err != nil {
+			return requestMetadata{}, nil, nil, "", err
+		}
+		common := requestMetadata{RequestID: r.RequestID, RequesterID: r.RequesterID,
+			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, HostID: r.HostID}
+		item := ""
+		if r.ItemID != nil {
+			item = *r.ItemID
+		}
+		return common, intent.Message(), r.IntentSignature, item, nil
+	}
+	var r api.CertificateRequest
+	if err := api.DecodeV1(body, &r); err != nil {
+		return requestMetadata{}, nil, nil, "", err
+	}
+	intent, err := intents.Certificate(r, s.config.AdvertisedOrigin)
+	if err != nil {
+		return requestMetadata{}, nil, nil, "", err
+	}
+	common := requestMetadata{RequestID: r.RequestID, RequesterID: r.RequesterID, HostID: r.HostID,
+		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Account: r.Account}
+	return common, intent.Message(), r.IntentSignature, "", nil
 }
 
 var errRateLimited = errors.New("rate_limited")
 
-func stateResponse(r storedRequest) api.State {
+func (s *Server) stateResponse(r storedRequest) api.State {
 	response := api.State{V: 1, RequestID: r.ID, State: r.State, CreatedAt: r.Created, ExpiresAt: r.Expires, Certificate: r.Certificate.String, CAFingerprint: r.CAFingerprint.String, Serial: r.Serial.String}
+	if len(r.Sealed) > 0 && r.Expires > s.now() {
+		response.SealedResult = base64.StdEncoding.EncodeToString(r.Sealed)
+	}
 	if r.Decided.Valid {
 		response.DecidedAt = uint64(r.Decided.Int64)
 	}
@@ -245,7 +295,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if stored.State != "pending" || wait == 0 {
-			writeJSON(w, 200, stateResponse(stored))
+			writeJSON(w, 200, s.stateResponse(stored))
 			return
 		}
 		select {

@@ -230,6 +230,39 @@ def generated(producer='all'):
             subprocess.run(command, cwd=ROOT.parent, env=environment, check=True)
             emit(path, json.loads(destination.read_bytes()))
 
+    # M5: independent native HPKE producers, with only public synthetic keys.
+    sealing_inputs = []
+    for entry in message_inputs[:2]:
+        plaintext = ({'v': 1, 'items': [{'id': 'SyntheticItem_1', 'name': 'Deploy café 🔑',
+                                       'category': 'ApiCredentials'}]} if entry['name'] == 'list' else
+                     {'v': 1, 'item': {'id': 'SyntheticItem_1', 'name': 'Deploy café 🔑',
+                                      'category': 'ApiCredentials'}, 'notes': '',
+                      'fields': [{'id': 'credential', 'label': 'credential', 'type': 'Concealed',
+                                  'section': '', 'value': 'ROGER-CANARY-synthetic-hpke-value'}]})
+        sealing_inputs.append({'name': entry['name'], 'request': entry['secret'],
+                               'privateKey': base64.b64encode(hashlib.sha256(
+                                   ('roger synthetic recipient ' + entry['name']).encode()).digest()).decode(),
+                               'plaintext': base64.b64encode(json.dumps(plaintext, ensure_ascii=False,
+                                   separators=(',', ':')).encode()).decode()})
+    emit('vectors/sealed-inputs.json', sealing_inputs)
+    with tempfile.TemporaryDirectory(prefix='roger-sealing-vectors-') as temporary:
+        directory = Path(temporary)
+        input_path = directory / 'inputs.json'
+        input_path.write_bytes(output['vectors/sealed-inputs.json'])
+        for language, command in {
+            'go': ['go', 'test', './internal/sealed', '-run', '^TestWriteSealingVectors$', '-count=1'],
+            'swift': ['swift', 'test', '--filter', 'writeSealingVectors'],
+        }.items():
+            path = 'vectors/sealed-' + language + '.json'
+            if producer not in ('all', language):
+                emit(path, json.loads((ROOT / path).read_bytes()))
+                continue
+            destination = directory / (language + '.json')
+            environment = dict(os.environ, ROGER_SEAL_INPUT=str(input_path),
+                               ROGER_SEAL_OUTPUT=str(destination), ROGER_SEAL_REFERENCE=str(ROOT / path))
+            subprocess.run(command, cwd=ROOT.parent, env=environment, check=True)
+            emit(path, json.loads(destination.read_bytes()))
+
     requester = {'id': 'test-agent', 'label': 'Synthetic requester',
                  'publicKey': ' '.join((ROOT / 'leaf.pub').read_text().split()[:2])}
     host = {'id': 'test-host', 'name': 'Synthetic host', 'kind': 'ssh',
@@ -271,6 +304,40 @@ def generated(producer='all'):
         'fields': [{'id': 'password', 'title': 'password', 'fieldType': 'Concealed',
                     'value': 'ROGER-CANARY-synthetic-password'}],
     })
+    # Full synthetic provider catalog. These are decoder/projection inputs,
+    # never evidence of a real SDK read or a live vault.
+    base_item = json.loads(output['onepassword/item.json'])
+    rich = copy.deepcopy(base_item)
+    rich.update(id='rich-item', title='Synthetic duplicate name', category='ApiCredentials',
+                sections=[{'id': 'deploy', 'title': 'Deployment'}],
+                fields=[{'id': 'credential', 'title': 'Credential', 'fieldType': 'Concealed',
+                         'sectionId': 'deploy', 'value': 'ROGER-CANARY-catalog-credential'},
+                        {'id': 'username', 'title': 'Username', 'fieldType': 'Text', 'value': 'synthetic-user'},
+                        {'id': 'otp', 'title': 'OTP', 'fieldType': 'Totp', 'value': 'ROGER-CANARY-catalog-otp'}],
+                files=[{'id': 'file', 'name': 'ROGER-CANARY-catalog-file', 'size': 42,
+                        'content': 'ROGER-CANARY-catalog-attachment'}],
+                document={'content': 'ROGER-CANARY-catalog-document'},
+                websites=[{'url': 'https://ROGER-CANARY-catalog.example'}],
+                tags=['ROGER-CANARY-catalog-tag'], extra='ROGER-CANARY-catalog-extra')
+    duplicate = copy.deepcopy(base_item)
+    duplicate.update(id='duplicate-item', title=rich['title'], category='FutureCategory')
+    empty = copy.deepcopy(base_item)
+    empty.update(id='empty-item', title='Synthetic empty item', fields=[], notes='')
+    otp = copy.deepcopy(base_item)
+    otp.update(id='otp-only-item', title='Synthetic OTP only', fields=[rich['fields'][2]])
+    oversize = copy.deepcopy(base_item)
+    oversize.update(id='oversize-item', title='Synthetic oversize item',
+                    notes='ROGER-CANARY-' + 'x' * 32768)
+    for name, value in [('rich', rich), ('duplicate', duplicate), ('empty', empty),
+                        ('otp-only', otp), ('oversize', oversize)]:
+        emit('onepassword/' + name + '.json', value)
+    # Overviews intentionally include extra properties to catch accidental
+    # forwarding. Duplicate titles must survive a private list.
+    emit('onepassword/overviews.json', [rich, duplicate, empty, otp])
+    emit('onepassword/catalog.json', {'vaultId': 'synthetic-vault', 'items': [
+        {'file': name + '.json', 'outputLimit': name == 'oversize'}
+        for name in ['rich', 'duplicate', 'empty', 'otp-only', 'oversize']]})
+
     # M3's inventory and requester registry live in one private broker config
     # and phone-approved SQLite enrollment respectively; no legacy sibling files.
     broker = {'brokerId': 'fixture-broker', 'advertisedOrigin': 'https://broker.example',
@@ -284,6 +351,13 @@ def generated(producer='all'):
         if accounts != 'absent':
             value['hosts'][0]['accounts'] = accounts
         emit('broker/valid/' + name + '.json', value)
+    vault_config = copy.deepcopy(broker)
+    vault_config['hosts'] = [{'id': 'test-vault', 'name': 'Synthetic vault', 'kind': 'vault'}]
+    emit('broker/valid/vault.json', vault_config)
+    for name, value in [('address', ''), ('port', 0), ('accounts', None), ('vaultId', 'provider-vault')]:
+        invalid_vault = copy.deepcopy(vault_config)
+        invalid_vault['hosts'][0][name] = value
+        emit('broker/invalid/vault-' + name + '.json', invalid_vault)
     invalid = {
         'unknown-kind': ('kind', 'unknown'), 'vault-with-address': ('kind', 'vault'),
         'missing-address': ('address', None), 'invalid-port': ('port', 0),
@@ -306,8 +380,8 @@ def generated(producer='all'):
         value = copy.deepcopy(broker)
         value[field] = replacement
         emit('broker/invalid/' + name + '.json', value)
-    emit('inventory.json', {'stage': 'M3 broker catalog complete', 'generated': sorted(output),
-                           'pending': ['M5: HPKE vectors and full synthetic SDK item catalog']})
+    emit('inventory.json', {'stage': 'M5 HPKE and synthetic SDK catalog; device and pipeline gates pending', 'generated': sorted(output),
+                           'pending': []})
     return output
 
 

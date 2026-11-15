@@ -62,8 +62,21 @@ the wire/software-CA gate from later phone, broker and release cases. M3 adds
 `broker/valid` and `broker/invalid`: the consolidated SSH inventory/config catalog,
 including absent/null/empty account lists, malformed hosts and legacy/credential
 field rejection. Requester grants are tested through durable phone-approved
-enrollment, rather than a legacy registry file. M5 adds HPKE ciphertext vectors
-and the full SDK item catalog. Sealing context vectors here do not claim HPKE encryption.
+enrollment, rather than a legacy registry file. M5 adds vault config acceptance
+and forbidden SSH/provider-member fixtures. `vectors/sealed-inputs.json` contains
+two synthetic recipient key pairs and list/release plaintexts. Native Go HPKE and
+Apple CryptoKit independently produce `sealed-go.json` and `sealed-swift.json`;
+both languages open both sets. Random encapsulations are preserved only after
+checking all inputs, canonical context and successful opening, so `--check`
+remains reproducible. These recipient private keys are public test material and
+must never be used in a deployment.
+
+`onepassword/catalog.json` indexes the generated rich, duplicate-name, empty,
+OTP-only and oversize items. `overviews.json` deliberately carries extra provider
+properties to catch accidental forwarding. Projection tests retain every
+overview, exclude OTP/attachment/extra properties, preserve allowed fields and
+sections, and refuse oversize output. This catalog is synthetic decoder input;
+it does not establish successful invocation of the real core or device acceptance.
 
 `certs/prefix/` contains independently generated unsigned prefixes for the fixed
 issuance shape. They preserve the reference nonce, leaf, serial, key ID,

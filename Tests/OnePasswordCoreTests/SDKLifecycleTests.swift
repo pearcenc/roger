@@ -36,6 +36,30 @@ private final class StubSession: SDKSession {
 
 private let credential = SDKCredential(entryID: "entry", vaultID: "vault", generation: UUID())
 
+@Test func sdkPreservesFixedFailureStageWithoutProviderTextOrRetry() throws {
+    let coordinator = SDKReadCoordinator()
+    var attempts = 0
+    do {
+        _ = try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                                 authorize: {}, token: { "synthetic" }, makeSession: {
+            attempts += 1
+            throw SDKFailure(stage: .module, reason: .runtime)
+        })
+        Issue.record("Failed module load succeeded")
+    } catch let failure as SDKFailure {
+        #expect(failure.stage == .module)
+        #expect(failure.description == "sdk/module/runtime")
+    }
+    #expect(attempts == 1)
+    #expect(SDKFailure(stage: .read, reason: .provider, httpStatus: 403).description == "sdk/read/provider/http-403")
+    #expect(SDKFailure(stage: .signIn, reason: .trap, httpStatus: -1).httpStatus == nil)
+    struct Untrusted: Error, CustomStringConvertible { var description: String { "ROGER-CANARY-provider-secret" } }
+    #expect(throws: CoreError.other) {
+        try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: { throw Untrusted() })
+    }
+}
+
 @Test func sdkReusesAuthenticatedClientButAuthorizesEveryRead() throws {
     let coordinator = SDKReadCoordinator()
     let stub = StubSession()

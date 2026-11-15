@@ -15,15 +15,17 @@ real push, permission denial, Focus, stale-token/offline recovery, fresh pairing
 and default routing after restart. Remaining M3 device checks are nice-to-have,
 nonblocking follow-ups. The [M3 software exit report](docs/testing/m3-evidence-2026-11-14.md)
 records the completed hardening, fault coverage and case map.
-**M5 is in progress:** SDK hosting, token enrollment/custody and projection are implemented; the complete secret-release path and metadata discovery are not.
+**M5 is in progress:** SDK hosting, token enrollment/custody, projection, Swift/Go HPKE and the broker secret queue are implemented. The phone release pipeline, secret CLI and metadata discovery remain unfinished.
 
 ## Handoff for the next agent
 
 ### Branch, decisions and evidence
 
-Continue on **`m5-secret-release`**. The implementation checkpoint is
-`1ddfb2a`; the architecture was reconciled at `5d5e466`. Check `git status` and
-recent commits before editing. M1–M3 are complete, M4 was absorbed into M3, and
+Continue on **`m5-secret-release`**. The custody baseline is `1ddfb2a`; the
+HPKE/broker continuation is described in
+[the software checkpoint](docs/testing/m5-crypto-broker-2026-11-14.md). Check
+`git status` and recent commits before editing; continuation changes may be uncommitted.
+M1–M3 are complete, M4 was absorbed into M3, and
 **M5 is not complete**. Remaining M3 device checks are optional and must not be
 reopened as blockers. See the [M3 exit report](docs/testing/m3-evidence-2026-11-14.md).
 
@@ -48,9 +50,12 @@ the relevant client. No automatic read/sign-in retry is authorized by an old
 approval. Local token-key signatures never leave the phone and do not
 authenticate a sealed result to the requester. See SEC-021 and D36.
 
-No M5 phone install, successful real-account sign-in or physical-device
-walkthrough was performed in this session. The accepted earlier SSH/APNs device
-records must not be rewritten to imply M5 acceptance. `scratch/` contains closed
+The operator initially deferred phone testing on 2026-11-14, then requested
+installation with the private `infra` vault policy and reported token enrollment.
+Settings now includes a biometric **Test connection** action. After the sign-in
+fuel fix, the operator reported **Connection verified**, establishing a successful
+live overview read from `infra`. The complete M5 device walkthrough remains
+pending. Earlier SSH/APNs device records must not imply M5 acceptance. `scratch/` contains closed
 spikes, including a real 1Password read; those are references, not production
 code or milestone exit evidence.
 
@@ -62,31 +67,28 @@ code or milestone exit evidence.
 | `Sources/RogerCore/SecretProjection.swift`, `StrictJSON.swift` | Typed snapshots, `VaultReading`, strict bounded SDK JSON decoding, item/vault identity checks, UTF-8 byte comparison of the approved name, allowlisted item/list plaintext, OTP/attachment exclusion and exact 32 KiB encoded-output limit. Lists retain every overview, including duplicate names. |
 | `Sources/RogerCore/TokenEnrollment.swift` | Token syntax validation and a one-use replacement permit bound to the entry/current generation, expiring after 60 seconds. |
 | `Sources/Roger/TokenStore.swift` | ECIES wrapping to generation-specific Secure Enclave keys, device-only nonsynchronized Keychain records, staged replacement, Forget, policy/orphan cleanup, biometric-state binding, fresh enclave-key authorization on every read and `OnePasswordVaultReader` adapter. |
-| `Sources/Roger/TokenEnrollmentView.swift`, `RogerApp.swift`, `AppModel.swift` | Settings enrollment by system paste or QR, status/time only, biometric Replace/Forget, clipboard clearing after paste, camera permission handling, SDK version/digest and a `vaultReader(entryID:)` factory. No secret request approval flow calls that factory yet. |
+| `Sources/Roger/TokenEnrollmentView.swift`, `RogerApp.swift`, `AppModel.swift` | Settings enrollment by system paste or QR, status/time only, biometric Replace/Forget, clipboard clearing after paste, camera permission handling, SDK version/digest and a `vaultReader(entryID:)` factory. Settings connection testing uses it for a biometric overview read and displays status/time only; secret request approval still does not call it. |
+| `Sources/RogerCore/SealedSecret.swift`, `internal/sealed` | Native CryptoKit/Go base-mode HPKE, X25519/HKDF-SHA256/ChaCha20-Poly1305, empty AAD, canonical request context, fresh encapsulation and bounded opening. Neither is connected to the phone/CLI pipeline yet; the broker cannot import the Go crypto package. |
+| `internal/api/secret.go`, `internal/intents/secret.go`, `internal/broker` | Vault inventory and authenticated secret intake, enrollment grants/routing, opaque sealed-result storage, immutable retries, `released` state, digest-only audit and expiry cleanup. Schema v5 preserves certificate/routing state. |
+| `fixtures/vectors/sealed-*.json`, `fixtures/onepassword/` | Independent Swift/Go list/release HPKE vectors and the synthetic SDK catalog, including duplicate names, OTP/attachments, extra properties and oversize output. |
 
 Tests cover malformed-token rejection by the real pinned core, session reuse
 and isolation, authorization cancellation, invalidation, token/permit boundaries
-and projection/privacy/size cases. **Hardware custody, Face ID, ECIES, camera and
-Keychain persistence remain unverified on a physical phone.**
+and projection/privacy/size cases. **The operator reported a successful live
+connection check after enrollment and reinstall. Full custody/biometric, camera,
+Replace/Forget, invalidation and persistence acceptance cases remain pending.**
 
 ### Next work, in order
 
-1. **Validate enrollment on the phone before building further on custody.**
-   Use a disposable synthetic vault and a service account with read-only access
-   to that vault and an expiry. Configure a `vault` entry in the private phone
-   policy so Settings offers enrollment, then build/install with the established
-   signing identity. Start with the independently testable enrollment portions
-   of [E2E-406/407](docs/testing/e2e-device.md#7-stage-4-secret-release-m5): paste
-   and QR, clipboard clearing, malformed input, persistence across relaunch and
-   rebuild, Replace/Forget cancellation and success, and policy cleanup. Keep
-   CA/transport keys and signing identifiers stable. The complete stage-4
-   commands cannot work yet because secret requests and the CLI are missing.
-   Warm-session reads need the forthcoming approval pipeline or a narrowly
-   scoped synthetic test harness; do not add a developer tool that prints values.
-   Record the build, commit and observed outcomes. Keep destructive biometric/CA
-   lifecycle drills in their runbook order; E2E-114 is explicitly last.
-2. **Finish the SDK boundary.** Check successful `ItemsGet`/`ItemsList` with the
-   real pinned core and synthetic data. Verify repeated reads avoid sign-in but
+1. **Finish the SDK boundary.** The app is installed with an `infra` vault entry;
+   The operator reported a successful Settings overview read after the fuel fix.
+   Still check `ItemsGet`, warm-session/repeated/cancelled reads and synthetic-vault
+   device cases. Verify enrollment/persistence/Replace/Forget
+   under [E2E-406/407](docs/testing/e2e-device.md#7-stage-4-secret-release-m5),
+   without changing CA/transport keys or signing identifiers. No developer tool
+   may print values. Keep destructive biometric/CA lifecycle drills in their
+   runbook order; E2E-114 is explicitly last.
+   Verify repeated reads avoid sign-in but
    still prompt for fresh biometrics; cancellation invokes nothing; two entries
    never share clients; replacement/forgetting invalidates the old client; and
    relaunch starts cold. Complete provider error mapping, especially reliable
@@ -94,23 +96,11 @@ Keychain persistence remain unverified on a physical phone.**
    implement the strict 60-second read limit: current host-import/HTTP deadlines
    and finite Wasm fuel do **not** establish a wall-clock interrupt inside pure
    Wasm execution. Preserve the HTTPS/import/resource boundaries.
-3. **Implement HPKE in Swift and Go, with shared vectors first.** Follow
-   [PRO-050](docs/spec/01-protocol.md#92-sealing): base mode,
-   X25519/HKDF-SHA256/ChaCha20-Poly1305, empty AAD, and the existing canonical
-   `SecretIntent.sealingInfo`/Go wire context. Add independent seal/open and
-   tamper/context-mismatch tests, fresh encapsulation and recipient-key checks.
-   Extend generated fixtures with HPKE vectors and the full synthetic SDK item
-   catalog; the existing single-item fixture is not the complete M5 catalog.
-4. **Add authenticated secret requests and sealed-result storage to the broker.**
-   Current broker config accepts SSH hosts only. Extend `internal/broker`,
-   `internal/api` and `internal/intents` for `vault` entries, secret creation,
-   requester grants/routing, phone approval responses and opaque sealed results.
-   Require `recipientKey`, pair `itemId`/`itemName`, and reject SSH-only members;
-   do not weaken certificate validation. Preserve durable queue/idempotency,
-   owner/phone authorization, result immutability, expiry deletion, bounded
-   responses, crash recovery and digest-only audit records. The broker must
-   never obtain credentials, plaintext values or a 1Password connection.
-5. **Connect the phone's complete release pipeline.** `CertificateRequest`,
+   HPKE and the broker secret queue are implemented and covered by the
+   [software checkpoint](docs/testing/m5-crypto-broker-2026-11-14.md). Preserve
+   the SSH schema, opaque broker boundary, exact-body replay, immutable decisions
+   and deadline deletion when connecting the remaining pipeline.
+2. **Connect the phone's complete release pipeline.** `CertificateRequest`,
    `BrokerClient`, `AppModel`, review UI and `ApprovalLedger` are still
    certificate-oriented. Add typed secret intake and local intent/policy/clock
    checks; review only requester-supplied metadata before approval. After fresh
@@ -120,7 +110,7 @@ Keychain persistence remain unverified on a physical phone.**
    without another prompt or vault read. Delete sealed bytes on acknowledgment
    or deadline; history retains permitted metadata/digests only. No plaintext
    in views, logs, history, files or the broker.
-6. **Implement `roger secrets list` and `roger secrets exec`.** Extend
+3. **Implement `roger secrets list` and `roger secrets exec`.** Extend
    `internal/rogercli` with per-request in-memory recipient keys, strict opening
    and plaintext validation, approved item ID/name matching and prescribed exit
    codes. `exec` requires explicit field bindings and a command; pass values via
@@ -128,7 +118,7 @@ Keychain persistence remain unverified on a physical phone.**
    from child output, and clean up on success, errors and signals. Do not print
    a released value from Roger itself. Implement MNT-015's complete lifecycle,
    not just a happy-path command launch.
-7. **Implement optional published metadata discovery.** Optional means disabled
+4. **Implement optional published metadata discovery.** Optional means disabled
    by default in deployment, not omitted from M5's specified deliverable.
    `discovery.enabled` is not accepted by current config. Add explicit
    biometric Publish/Refresh per vault, complete snapshot validation/atomic
@@ -137,7 +127,7 @@ Keychain persistence remain unverified on a physical phone.**
    reads still need approval. The allowlist beyond ID/name/category is an open
    operator decision; settle it before adding provider properties. Follow
    [SEC-025–028](docs/spec/05-secret-release.md#51-optional-published-metadata-catalog).
-8. **Close M5 with evidence.** Map all secret portions of SWT/GOT/IOP/INT/FLT to
+5. **Close M5 with evidence.** Map all secret portions of SWT/GOT/IOP/INT/FLT to
    real assertions; cover fault recovery and canary absence as well as success.
    Run the required full [stage-4 phone scenario](docs/testing/e2e-device.md#7-stage-4-secret-release-m5),
    including actual 1Password reads, warm-session biometric behavior, renamed and
@@ -150,11 +140,13 @@ Keychain persistence remain unverified on a physical phone.**
 
 ### Validation and local environment
 
-At the enrollment checkpoint: **65 Swift tests, 15 signing-workflow tests and the
-unsigned iPhone release build passed**. No successful real-vault read or M5
-physical-phone acceptance is claimed. The Go, interoperability and shared
-fixture evidence linked above belongs to earlier milestones; rerun those gates
-for the new M5 implementation rather than treating older passes as new evidence.
+At this continuation checkpoint: **73 Swift tests, 15 signing-workflow tests,
+the unsigned iPhone release build, full Go CI and 72-fixture reproducibility
+checks passed**. The broker also has race-enabled subprocess crash/drop and
+schema migration coverage. See the [checkpoint report](docs/testing/m5-crypto-broker-2026-11-14.md)
+for precise scope and remaining gaps. The operator reported a successful live
+overview read; complete M5 physical-phone acceptance is still pending. Earlier SSH interoperability evidence
+remains historical; the complete M5 integration/device gates have not run.
 
 Use the repository checks as the work grows:
 
@@ -255,6 +247,24 @@ remove `configDir`, and enroll former bootstrap requesters using `roger register
 before requesting access. Restart to apply config edits; existing database
 requests and enrolled identities are retained. Keep the config at mode `0600`.
 An APNs signing key remains a separate private file referenced by its path.
+
+### Find the 1Password vault ID
+
+With 1Password CLI (`op`) authenticated on your Mac and `jq` installed, look up
+the vault by its name. For the `infra` vault, the command used during setup was:
+
+```sh
+op vault get "infra" --format json | jq -r .id
+```
+
+Replace `infra` with your vault's name, keeping the quotes. This prints just the
+vault ID. Use that output as `vaultId` in the private phone policy's entry of
+kind `vault`; the display name alone is not the vault ID.
+
+Rebuild and install with `./build.sh --install` after adding the entry. Its
+1Password section then appears in Roger Settings, where you enroll the
+service-account token and tap **Test connection**. The token is enrolled on the
+phone separately and never goes into the policy.
 
 Optional 1Password metadata discovery is planned with M5: a broker setting,
 `discovery.enabled` (default false), permits the app to publish a complete vault

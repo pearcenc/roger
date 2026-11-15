@@ -16,11 +16,16 @@
     "broker/invalid/public-listen.json",
     "broker/invalid/unknown-host-field.json",
     "broker/invalid/unknown-kind.json",
+    "broker/invalid/vault-accounts.json",
+    "broker/invalid/vault-address.json",
+    "broker/invalid/vault-port.json",
+    "broker/invalid/vault-vaultId.json",
     "broker/invalid/vault-with-address.json",
     "broker/valid/absent.json",
     "broker/valid/empty.json",
     "broker/valid/null.json",
     "broker/valid/populated.json",
+    "broker/valid/vault.json",
     "certs/malformed/altered-signature.pub",
     "certs/malformed/duplicate-options.pub",
     "certs/malformed/empty-principals.pub",
@@ -38,7 +43,14 @@
     "certs/prefix/one-source.bin",
     "certs/prefix/several-sources.bin",
     "der/signatures.json",
+    "onepassword/catalog.json",
+    "onepassword/duplicate.json",
+    "onepassword/empty.json",
     "onepassword/item.json",
+    "onepassword/otp-only.json",
+    "onepassword/oversize.json",
+    "onepassword/overviews.json",
+    "onepassword/rich.json",
     "policy/digests.json",
     "policy/invalid/legacy-prefix.json",
     "policy/invalid/token-member.json",
@@ -55,10 +67,11 @@
     "vectors/messages-go.json",
     "vectors/messages-inputs.json",
     "vectors/messages-swift.json",
+    "vectors/sealed-go.json",
+    "vectors/sealed-inputs.json",
+    "vectors/sealed-swift.json",
     "vectors/source-addresses.json"
   ],
-  "pending": [
-    "M5: HPKE vectors and full synthetic SDK item catalog"
-  ],
-  "stage": "M3 broker catalog complete"
+  "pending": [],
+  "stage": "M5 HPKE and synthetic SDK catalog; device and pipeline gates pending"
 }

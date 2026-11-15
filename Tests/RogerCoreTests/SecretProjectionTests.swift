@@ -12,6 +12,47 @@ private func projected(_ item: VaultItem, name: String = "Synthetic fixture") th
     try SecretProjection.item(item, vaultID: "synthetic-vault", expectedID: "synthetic-item", approvedName: name)
 }
 
+@Test func syntheticSDKCatalogProjectsWithoutProviderExtras() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("fixtures/onepassword")
+    struct Catalog: Decodable {
+        let vaultId: String
+        let items: [Entry]
+        struct Entry: Decodable { let file: String; let outputLimit: Bool }
+    }
+    let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: root.appendingPathComponent("catalog.json")))
+    #expect(catalog.items.count == 5)
+    for entry in catalog.items {
+        let item = try VaultItem.decodeSDKResponse(Data(contentsOf: root.appendingPathComponent(entry.file)))
+        if entry.outputLimit {
+            #expect(throws: SecretProjectionError.outputLimit) {
+                try SecretProjection.item(item, vaultID: catalog.vaultId, expectedID: item.overview.id, approvedName: item.overview.name)
+            }
+            continue
+        }
+        let data = try SecretProjection.item(item, vaultID: catalog.vaultId, expectedID: item.overview.id, approvedName: item.overview.name)
+        let result = try object(data)
+        #expect(Set(result.keys) == ["v", "item", "notes", "fields"])
+        let text = String(decoding: data, as: UTF8.self)
+        for suffix in ["otp", "file", "attachment", "document", "tag", "extra"] {
+            #expect(!text.contains("ROGER-CANARY-catalog-" + suffix))
+        }
+        if entry.file == "rich.json" {
+            let fields = try #require(result["fields"] as? [[String: String]])
+            #expect(fields.count == 2)
+            #expect(fields.first?["section"] == "Deployment")
+            #expect(fields.first?["value"] == "ROGER-CANARY-catalog-credential")
+        }
+    }
+    let overviews = try VaultItemOverview.decodeSDKResponse(Data(contentsOf: root.appendingPathComponent("overviews.json")))
+    let list = try SecretProjection.list(overviews, vaultID: catalog.vaultId)
+    let items = try #require(try object(list)["items"] as? [[String: String]])
+    #expect(items.count == 4)
+    #expect(items[0]["name"] == items[1]["name"])
+    #expect(items[0]["id"] != items[1]["id"])
+    #expect(!String(decoding: list, as: UTF8.self).contains("ROGER-CANARY"))
+}
+
 @Test func secretItemProjectionUsesOnlyAllowlistedMembers() throws {
     var source = try fixture()
     source["sections"] = [["id": "deployment", "title": "Deploy"]]

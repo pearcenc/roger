@@ -3,6 +3,7 @@ package broker
 import (
 	"bytes"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -16,6 +17,10 @@ import (
 
 func parseKey(text string) (ssh.PublicKey, error) { return api.ParsePublicKey(text) }
 func validDecision(body []byte) (api.Decision, []byte, error) {
+	return validDecisionKind(body, "ssh")
+}
+
+func validDecisionKind(body []byte, kind string) (api.Decision, []byte, error) {
 	var d api.Decision
 	if err := api.DecodeV1(body, &d); err != nil {
 		return d, nil, err
@@ -26,15 +31,30 @@ func validDecision(body []byte) (api.Decision, []byte, error) {
 	}
 	switch d.Decision {
 	case "approved":
-		if d.Certificate == nil || members["denialCode"] != nil || members["denialReason"] != nil {
+		if members["denialCode"] != nil || members["denialReason"] != nil {
+			return d, nil, errInvalid
+		}
+		if kind == "vault" {
+			if d.SealedResult == nil || members["certificate"] != nil {
+				return d, nil, errInvalid
+			}
+			sealed, err := base64.StdEncoding.Strict().DecodeString(*d.SealedResult)
+			if err != nil || len(sealed) < 49 || len(sealed) > 32816 || base64.StdEncoding.EncodeToString(sealed) != *d.SealedResult {
+				return d, nil, errInvalid
+			}
+		} else if d.Certificate == nil || members["sealedResult"] != nil {
 			return d, nil, errInvalid
 		}
 	case "denied":
-		if members["certificate"] != nil || d.DenialCode == nil {
+		if members["certificate"] != nil || members["sealedResult"] != nil || d.DenialCode == nil {
 			return d, nil, errInvalid
 		}
 		switch *d.DenialCode {
 		case "user_denied", "policy_rejected", "unknown_requester", "invalid_intent", "clock_skew", "unsupported":
+		case "name_mismatch", "item_not_found":
+			if kind != "vault" {
+				return d, nil, errInvalid
+			}
 		default:
 			return d, nil, errInvalid
 		}
@@ -58,8 +78,18 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "bad_request", "")
 		return
 	}
-	decision, canonical, err := validDecision(requestBody(r))
-	if err != nil {
+	// Preserve structural rejection before looking up a request. This first
+	// pass grants nothing; the configured kind is enforced after ownership.
+	var syntax api.Decision
+	if err := api.DecodeV1(requestBody(r), &syntax); err != nil {
+		decodeProblem(w, err)
+		return
+	}
+	hint := "ssh"
+	if syntax.SealedResult != nil || (syntax.DenialCode != nil && (*syntax.DenialCode == "name_mismatch" || *syntax.DenialCode == "item_not_found")) {
+		hint = "vault"
+	}
+	if _, _, err := validDecisionKind(requestBody(r), hint); err != nil {
 		decodeProblem(w, err)
 		return
 	}
@@ -76,9 +106,49 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "not_found", "")
 		return
 	}
+	if err := s.expire(r.Context(), s.now()); err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	// Expiry may remove a released artifact; never return the stale copy.
+	stored, err = s.store.getRequest(r.Context(), id)
+	if err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	kind := s.registry.Hosts[stored.HostID].Kind
+	decision, canonical, err := validDecisionKind(requestBody(r), kind)
+	if err != nil {
+		decodeProblem(w, err)
+		return
+	}
+	itemID := ""
+	if kind == "vault" {
+		// A configuration change from SSH to vault must not allow a sealed
+		// artifact to answer an old certificate request. Validate before commit.
+		var request api.SecretRequest
+		if err := api.Decode(stored.Body, &request); err != nil {
+			problem(w, 400, "bad_request", "")
+			return
+		}
+		if request.ItemID != nil {
+			itemID = *request.ItemID
+		}
+	}
+	var sealed []byte
+	if decision.SealedResult != nil {
+		sealed, err = base64.StdEncoding.Strict().DecodeString(*decision.SealedResult)
+		if err != nil {
+			problem(w, 400, "bad_request", "")
+			return
+		}
+		// Retain only a decision digest in requests; ciphertext lives in one
+		// expiring artifact column, never a second copy in decision JSON.
+		canonical = []byte(digest(canonical))
+	}
 	if stored.State != "pending" {
-		if (stored.State == "issued" || stored.State == "denied") && bytes.Equal(stored.Decision, canonical) {
-			writeJSON(w, 200, stateResponse(stored))
+		if (stored.State == "issued" || stored.State == "released" || stored.State == "denied") && bytes.Equal(stored.Decision, canonical) {
+			writeJSON(w, 200, s.stateResponse(stored))
 			return
 		}
 		problem(w, 409, "conflict", stored.State)
@@ -93,7 +163,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var certificate *ssh.Certificate
-	if decision.Decision == "approved" {
+	if decision.Decision == "approved" && kind == "ssh" {
 		certificate, err = sshcert.ParseText(*decision.Certificate)
 		var request api.CertificateRequest
 		decodeErr := api.Decode(stored.Body, &request)
@@ -112,7 +182,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if state != "pending" {
-			if (state == "issued" || state == "denied") && bytes.Equal(old, canonical) {
+			if (state == "issued" || state == "released" || state == "denied") && bytes.Equal(old, canonical) {
 				return nil
 			}
 			return errConflict
@@ -124,6 +194,9 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			return errInvalid
 		}
 		state = "denied"
+		if sealed != nil {
+			state = "released"
+		}
 		if certificate != nil {
 			state = "issued"
 		}
@@ -140,6 +213,11 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		}
 		if certificate != nil {
 			if _, err = tx.ExecContext(r.Context(), "INSERT INTO artifacts(request_id,certificate,ca_fingerprint,serial) VALUES (?,?,?,?)", id, *decision.Certificate, c.CAFingerprint, uintText(certificate.Serial)); err != nil {
+				return err
+			}
+		}
+		if sealed != nil {
+			if _, err := tx.ExecContext(r.Context(), "INSERT INTO artifacts(request_id,sealed,sealed_digest) VALUES (?,?,?)", id, sealed, digest(sealed)); err != nil {
 				return err
 			}
 		}
@@ -175,6 +253,8 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		}
 		if certificate != nil {
 			s.audit(r.Context(), "ssh.certificate.stored", "stored", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, CAFingerprint: c.CAFingerprint, Serial: uintText(certificate.Serial), LeafFingerprint: ssh.FingerprintSHA256(certificate.Key)})
+		} else if sealed != nil {
+			s.audit(r.Context(), "secret.result.stored", "stored", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, ItemID: itemID, SealedDigest: digest(sealed)})
 		} else {
 			s.audit(r.Context(), "request.denied", "denied", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, DenialCode: *decision.DenialCode})
 		}
@@ -182,7 +262,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, stateResponse(current))
+	writeJSON(w, 200, s.stateResponse(current))
 }
 
 var errExpired = errors.New("expired")

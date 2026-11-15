@@ -1,0 +1,34 @@
+[
+  {
+    "name": "release",
+    "plaintext": "eyJ2IjoxLCJpdGVtIjp7ImlkIjoiU3ludGhldGljSXRlbV8xIiwibmFtZSI6IkRlcGxveSBjYWbDqSDwn5SRIiwiY2F0ZWdvcnkiOiJBcGlDcmVkZW50aWFscyJ9LCJub3RlcyI6IiIsImZpZWxkcyI6W3siaWQiOiJjcmVkZW50aWFsIiwibGFiZWwiOiJjcmVkZW50aWFsIiwidHlwZSI6IkNvbmNlYWxlZCIsInNlY3Rpb24iOiIiLCJ2YWx1ZSI6IlJPR0VSLUNBTkFSWS1zeW50aGV0aWMtaHBrZS12YWx1ZSJ9XX0=",
+    "privateKey": "IH6U/qQM+pUwb54HqvMqwxkwKF0eioPb4rwGfj9UpvY=",
+    "request": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "itemId": "SyntheticItem_1",
+      "itemName": "Deploy café 🔑",
+      "reason": "Synthetic approval",
+      "recipientKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    }
+  },
+  {
+    "name": "list",
+    "plaintext": "eyJ2IjoxLCJpdGVtcyI6W3siaWQiOiJTeW50aGV0aWNJdGVtXzEiLCJuYW1lIjoiRGVwbG95IGNhZsOpIPCflJEiLCJjYXRlZ29yeSI6IkFwaUNyZWRlbnRpYWxzIn1dfQ==",
+    "privateKey": "tq93ii3vOZKqmsAYRubjO1Dn7pOVLyWXLQpeesx9pD0=",
+    "request": {
+      "audience": "https://broker.example",
+      "createdAt": 1794480000,
+      "expiresAt": 1794480300,
+      "hostId": "test-vault",
+      "reason": "Synthetic approval",
+      "recipientKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "requesterId": "test-agent"
+    }
+  }
+]

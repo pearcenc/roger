@@ -14,6 +14,28 @@ type Host struct {
 	CAFingerprint string    `json:"caFingerprint,omitempty"`
 	Accounts      *[]string `json:"accounts,omitempty"`
 }
+
+func (h *Host) UnmarshalJSON(data []byte) error {
+	type plain Host
+	var value plain
+	if json.Unmarshal(data, &value) != nil {
+		return ErrInvalid
+	}
+	if value.Kind == "vault" {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(data, &fields) != nil {
+			return ErrInvalid
+		}
+		for _, name := range []string{"address", "port", "accounts"} {
+			if _, ok := fields[name]; ok {
+				return ErrInvalid
+			}
+		}
+	}
+	*h = Host(value)
+	return nil
+}
+
 type Hosts struct {
 	V              int    `json:"v"`
 	ManifestDigest string `json:"manifestDigest"`
@@ -52,6 +74,7 @@ type Decision struct {
 	V            int     `json:"v"`
 	Decision     string  `json:"decision"`
 	Certificate  *string `json:"certificate,omitempty"`
+	SealedResult *string `json:"sealedResult,omitempty"`
 	DenialCode   *string `json:"denialCode,omitempty"`
 	DenialReason *string `json:"denialReason,omitempty"`
 }
@@ -63,6 +86,7 @@ type State struct {
 	ExpiresAt     uint64  `json:"expiresAt"`
 	DecidedAt     uint64  `json:"decidedAt,omitempty"`
 	Certificate   string  `json:"certificate,omitempty"`
+	SealedResult  string  `json:"sealedResult,omitempty"`
 	CAFingerprint string  `json:"caFingerprint,omitempty"`
 	Serial        string  `json:"serial,omitempty"`
 	DenialCode    string  `json:"denialCode,omitempty"`

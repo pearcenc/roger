@@ -71,7 +71,7 @@ func NewSecretIntent(f SecretIntentFields) (*SecretIntent, error) {
 // Message returns independent signing bytes.
 func (i *SecretIntent) Message() []byte { return append([]byte(nil), i.message...) }
 
-// SealingInfo returns the context only; sealing and opening arrive in M5.
+// SealingInfo returns the canonical PRO-050 context for single-shot HPKE.
 func (i *SecretIntent) SealingInfo() []byte { return append([]byte(nil), i.info...) }
 
 // HTTPAuthFields carries the exact target and body sent by the HTTP transport.

@@ -36,6 +36,12 @@ the hardware UDID covered by the profile. `POLICY_FILE` defaults to the bundled
 empty policy, which enrolls no requesters or hosts. Replace it with your own
 policy as implementation proceeds; it never contains a 1Password token.
 
+For a 1Password vault, first retrieve its ID with
+`op vault get "infra" --format json | jq -r .id` (replace `infra` with your vault
+name). Put the result in the vault entry's `vaultId` before rebuilding. See
+[Find the 1Password vault ID](../README.md#find-the-1password-vault-id) for the
+setup and token-enrollment steps.
+
 `./build.sh` builds and signs without installing. Both modes compile an arm64
 iPhone release binary, render `Resources/Logo.svg` with native macOS tools,
 assemble the icon catalog and bundle, embed the exact policy bytes and profile,

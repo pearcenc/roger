@@ -76,7 +76,7 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return nil, err
 	}
-	if version > 4 {
+	if version > 5 {
 		return nil, errors.New("unsupported database schema")
 	}
 	if version == 0 {
@@ -132,6 +132,32 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 			return nil, err
 		}
 	}
+	if version < 5 {
+		// Rebuild the checked state column while preserving existing artifacts
+		// and all phone/routing identities. Foreign keys stay enabled throughout.
+		_, err = tx.ExecContext(ctx, `CREATE TABLE requests_v5 (
+   id TEXT PRIMARY KEY, requester_id TEXT NOT NULL, host_id TEXT NOT NULL,
+   phone_id TEXT NOT NULL REFERENCES phones(id), body BLOB NOT NULL,
+   state TEXT NOT NULL CHECK(state IN ('pending','issued','released','denied','expired')),
+   created INTEGER NOT NULL, expires INTEGER NOT NULL, decided INTEGER, decision BLOB);
+   INSERT INTO requests_v5 SELECT * FROM requests;
+   CREATE TEMP TABLE saved_artifacts AS SELECT * FROM artifacts;
+   DROP TABLE artifacts;
+   DROP TABLE requests;
+   ALTER TABLE requests_v5 RENAME TO requests;
+   CREATE INDEX pending_phone ON requests(phone_id,state,created);
+   CREATE INDEX pending_requester ON requests(requester_id,state);
+   CREATE TABLE artifacts (request_id TEXT PRIMARY KEY REFERENCES requests(id),
+   certificate TEXT NOT NULL DEFAULT '', ca_fingerprint TEXT NOT NULL DEFAULT '',
+   serial TEXT NOT NULL DEFAULT '', sealed BLOB, sealed_digest TEXT NOT NULL DEFAULT '');
+   INSERT INTO artifacts(request_id,certificate,ca_fingerprint,serial)
+   SELECT request_id,certificate,ca_fingerprint,serial FROM saved_artifacts;
+   DROP TABLE saved_artifacts;
+   PRAGMA user_version=5;`)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var savedID string
 	if err = tx.QueryRowContext(ctx, "SELECT broker_id FROM meta").Scan(&savedID); err != nil {
 		return nil, err
@@ -170,15 +196,17 @@ type storedRequest struct {
 	Created, Expires                        uint64
 	Decided                                 sql.NullInt64
 	Certificate, CAFingerprint, Serial      sql.NullString
+	Sealed                                  []byte
+	SealedDigest                            sql.NullString
 }
 
 func scanRequest(row interface{ Scan(...any) error }) (storedRequest, error) {
 	var r storedRequest
-	err := row.Scan(&r.ID, &r.RequesterID, &r.HostID, &r.PhoneID, &r.Body, &r.State, &r.Created, &r.Expires, &r.Decided, &r.Decision, &r.Certificate, &r.CAFingerprint, &r.Serial)
+	err := row.Scan(&r.ID, &r.RequesterID, &r.HostID, &r.PhoneID, &r.Body, &r.State, &r.Created, &r.Expires, &r.Decided, &r.Decision, &r.Certificate, &r.CAFingerprint, &r.Serial, &r.Sealed, &r.SealedDigest)
 	return r, err
 }
 
-const requestQuery = `SELECT r.id,r.requester_id,r.host_id,r.phone_id,r.body,r.state,r.created,r.expires,r.decided,r.decision,a.certificate,a.ca_fingerprint,a.serial FROM requests r LEFT JOIN artifacts a ON a.request_id=r.id WHERE r.id=?`
+const requestQuery = `SELECT r.id,r.requester_id,r.host_id,r.phone_id,r.body,r.state,r.created,r.expires,r.decided,r.decision,a.certificate,a.ca_fingerprint,a.serial,a.sealed,a.sealed_digest FROM requests r LEFT JOIN artifacts a ON a.request_id=r.id WHERE r.id=?`
 
 func (s *Store) getRequest(ctx context.Context, id string) (storedRequest, error) {
 	return scanRequest(s.read.QueryRowContext(ctx, requestQuery, id))
@@ -186,6 +214,9 @@ func (s *Store) getRequest(ctx context.Context, id string) (storedRequest, error
 func (s *Store) expireRequests(ctx context.Context, now uint64) ([]auditFields, error) {
 	var expired []auditFields
 	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE artifacts SET sealed=NULL WHERE sealed IS NOT NULL AND request_id IN (SELECT id FROM requests WHERE expires<=?)", now); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, "UPDATE requests SET state='expired',decided=? WHERE id IN (SELECT id FROM requests WHERE state='pending' AND expires<=? LIMIT 100) AND state='pending' RETURNING id,requester_id,host_id,phone_id", now, now)
 		if err != nil {
 			return err

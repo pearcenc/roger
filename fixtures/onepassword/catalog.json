@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "file": "rich.json",
+      "outputLimit": false
+    },
+    {
+      "file": "duplicate.json",
+      "outputLimit": false
+    },
+    {
+      "file": "empty.json",
+      "outputLimit": false
+    },
+    {
+      "file": "otp-only.json",
+      "outputLimit": false
+    },
+    {
+      "file": "oversize.json",
+      "outputLimit": true
+    }
+  ],
+  "vaultId": "synthetic-vault"
+}

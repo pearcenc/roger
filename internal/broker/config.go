@@ -1,4 +1,4 @@
-// Package broker owns the authenticated SSH certificate request queue.
+// Package broker owns the authenticated certificate and secret request queue.
 package broker
 
 import (
@@ -177,8 +177,20 @@ func registryFromConfig(config Config) (Registry, error) {
 		return registry, errors.New("hosts array is required")
 	}
 	for _, h := range config.Hosts {
-		if !idPattern.MatchString(h.ID) || registry.Hosts[h.ID].ID != "" || h.Kind != "ssh" || h.Address == "" || h.Address[0] == '-' || h.Port < 1 || h.Port > 65535 || validateAccounts(h.Accounts) != nil {
-			return registry, errors.New("invalid or duplicate SSH host in hosts")
+		if !idPattern.MatchString(h.ID) || registry.Hosts[h.ID].ID != "" {
+			return registry, errors.New("invalid or duplicate host in hosts")
+		}
+		switch h.Kind {
+		case "ssh":
+			if h.Address == "" || h.Address[0] == '-' || h.Port < 1 || h.Port > 65535 || validateAccounts(h.Accounts) != nil {
+				return registry, errors.New("invalid SSH host in hosts")
+			}
+		case "vault":
+			if h.Address != "" || h.Port != 0 || h.Accounts != nil {
+				return registry, errors.New("vault has SSH configuration")
+			}
+		default:
+			return registry, errors.New("invalid host kind")
 		}
 		for _, r := range h.Address {
 			if r <= 32 || r == 127 {

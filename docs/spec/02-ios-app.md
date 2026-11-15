@@ -207,6 +207,12 @@ Denying works the same way for shell, item-release, and item-list requests.
 | IOS-026 | After the broker URL is saved and the CA key exists, the app registers under PRO-026, then performs notification setup under IOS-030 as part of that same pairing flow. Registration success and notification readiness are separate facts. With sending configured, alert permission allowed, an APNs device token obtained, and broker acceptance of that token, it shows “Connected — notifications ready”. Otherwise pairing still completes, and it shows “Notifications unavailable — open Roger to check requests”, with the specific cause in Settings. It shows the CA fingerprint for host enrollment and explains that default routing installs no SSH trust. It re-reads `GET /v1/phones/me` on each foreground and reports a registration no longer accepted by the broker. |
 | IOS-027 | The app exports the CA public key through the share sheet as a file holding one line of OpenSSH public-key text, and shows its fingerprint in Settings. There is no CA QR-code action. Export is available with no broker configured. |
 
+### Vault connection test
+
+| ID | Requirement |
+| --- | --- |
+| IOS-052 | For an enrolled, valid vault entry, Settings offers **Test connection**. An explicit tap requires fresh biometric token-key authorization under SEC-021, then performs one `ItemsList` through the existing reader for that entry's policy vault ID. It requests no item, publishes nothing, contacts no broker, and displays or persists no item names, counts or values. An accessible empty vault succeeds. Only after a successful typed overview response for the configured vault does Settings show **Connection verified** with an in-memory check time. Failure replaces prior success with a fixed, sanitized message and triggers no retry. Cancellation reads nothing. Every subsequent tap requires fresh authorization, including cached-session reads. Replacing or forgetting the token clears the previous test status; a restart starts untested. Token enrollment itself still makes no provider request. |
+
 ### Vault metadata publication
 
 When paired with a broker that enables metadata discovery, Settings for each
