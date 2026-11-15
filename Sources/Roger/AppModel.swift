@@ -26,6 +26,11 @@ enum VaultConnectionStatus {
     var ca: SSHPublicKey?
     var keyInvalidated = false
     var pending: [CertificateRequest] = []
+    var pendingSecrets: [SecretRequest] = []
+    var secretMessages: [String: String] = [:]
+    var secretRejectionNotice: String?
+    var secretHistory: [SecretHistoryRecord] = []
+    var secretStore: SecretLedger?
     var selected: String?
     var enrollments: [RequesterEnrollment] = []
     var requesterTrust: [RequesterTrust] = []
@@ -60,7 +65,7 @@ enum VaultConnectionStatus {
     private var tokens: TokenStore?
     private var keys: KeyStore?
     private var store: ApprovalLedger?
-    private var client: BrokerClient?
+    var client: BrokerClient?
     private var exportDirectory: URL?
     private var refreshing = false
     var now: UInt64 { UInt64(Date().timeIntervalSince1970) }
@@ -79,6 +84,10 @@ enum VaultConnectionStatus {
             let disk = HistoryStore(directory: directory)
             let archive = try await disk.load()
             let store = try ApprovalLedger(records: archive.records, retiredRequestIDs: archive.retiredRequestIDs, storage: disk)
+            let secretDisk = SecretHistoryStore(directory: directory)
+            let secretStore = try SecretLedger(archive: await secretDisk.load(), storage: secretDisk)
+            try await secretStore.expire(now)
+            self.secretStore = secretStore; secretHistory = await secretStore.all()
             let keys = try KeyStore(directory: directory)
             guard let url = Bundle.main.url(forResource: "policy", withExtension: "json") else { throw KeyFailure(message: "Bundled policy is missing.") }
             let data = try Data(contentsOf: url)
@@ -246,7 +255,7 @@ enum VaultConnectionStatus {
             let client = try BrokerClient(origin: brokerURLInput, keys: keys)
             queueStatus = .checking
             try rebuildPolicy(origin: brokerURLInput)
-            pending = []; enrollments = []; selected = nil
+            pending = []; pendingSecrets = []; secretMessages = [:]; enrollments = []; selected = nil
             self.client = client; configuredOrigin = brokerURLInput
             UserDefaults.standard.set(brokerURLInput, forKey: "brokerOrigin")
             _ = try await client.register(ca: ca)
@@ -271,7 +280,7 @@ enum VaultConnectionStatus {
         registered = false; hasBrokerRegistration = false
         pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil
         connection = "Not configured"; lastContact = nil; serverTime = nil
-        pending = []; enrollments = []; selected = nil; message = nil
+        pending = []; pendingSecrets = []; secretMessages = [:]; enrollments = []; selected = nil; message = nil
         queueStatus = .checking
         UserDefaults.standard.removeObject(forKey: "brokerOrigin")
         UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
@@ -330,7 +339,7 @@ enum VaultConnectionStatus {
             guard let index = values.firstIndex(where: { $0.origin == trust.origin && $0.enrollment.id == trust.enrollment.id }) else { throw ApprovalError.invalidRequest }
             values[index].acknowledged = true; try saveTrust(values)
             enrollments.removeAll { $0.id == trust.enrollment.id }
-            message = trust.decision == "approved" ? "Requester registered. Each SSH request still needs your approval." : "Requester enrollment denied."
+            message = trust.decision == "approved" ? "Requester registered. Each SSH or 1Password read request still needs your approval." : "Requester enrollment denied."
         } catch { message = "Enrollment decision saved. Delivery will retry without changing your decision." }
     }
     func review(_ request: CertificateRequest) throws -> CertificateReview {
@@ -356,6 +365,7 @@ enum VaultConnectionStatus {
             enrollments = proposed.filter { e in !requesterTrust.contains(where: { $0.origin == origin && $0.enrollment.id == e.id }) }
             // A committed broker decision disappears from its pending queue even when
             // the upload response never reached us. Recover from durable local history.
+            try await recoverSecretDeliveries(origin: origin)
             let recoveries = try await store.pendingDeliveries(audience: origin)
             for record in recoveries {
                 guard !busy, configuredOrigin == origin else { return }
@@ -369,24 +379,33 @@ enum VaultConnectionStatus {
             history = await store.all()
             let unresolved = history.filter { $0.audience == origin && $0.needsDelivery && $0.request.expiresAt > now }
             let incoming = Set(response.approvals.map(\.requestId)).union(unresolved.map(\.id))
+            let secretUnresolved = secretHistory.filter { $0.audience == origin && $0.needsDelivery && $0.request.expiresAt > now }
+            let secretIncoming = incoming.union(secretUnresolved.map(\.id))
+            pendingSecrets.removeAll { !secretIncoming.contains($0.id) }
             let vanished = pending.filter { !incoming.contains($0.requestId) }
             pending.removeAll { !incoming.contains($0.requestId) }
             if !vanished.isEmpty { message = "Request no longer pending at the broker." }
             for summary in response.approvals {
                 guard !busy, configuredOrigin == origin else { return }
                 if await store.isRetired(summary.requestId) { continue }
+                if await secretStore?.isRetired(summary.requestId) == true { continue }
+                if let record = await secretStore?.record(summary.requestId), record.decision != nil { continue }
                 if let record = try await store.record(summary.requestId) {
                     guard !busy, configuredOrigin == origin else { return }
                     if record.audience == origin, record.needsDelivery, record.request.expiresAt > now,
                        !pending.contains(where: { $0.requestId == record.id }) { pending.append(record.request) }
                     continue
                 }
-                if pending.contains(where: { $0.requestId == summary.requestId }) { continue }
+                if pending.contains(where: { $0.requestId == summary.requestId }) || pendingSecrets.contains(where: { $0.id == summary.requestId }) { continue }
                 let envelope = try await client.request(summary.requestId)
                 guard !busy, configuredOrigin == origin else { return }
                 serverTime = envelope.serverTime
                 guard envelope.state == "pending" else { continue }
-                let request = envelope.request
+                if case .secret(let request) = envelope.request {
+                    await receiveSecret(request, origin: origin)
+                    continue
+                }
+                guard case .certificate(let request) = envelope.request else { continue }
                 do { _ = try review(request); pending.append(request) }
                 catch {
                     let code: String
@@ -405,7 +424,7 @@ enum VaultConnectionStatus {
                 }
             }
             history = await store.all()
-            if let selected, !pending.contains(where: { $0.requestId == selected }) { self.selected = nil }
+            if let selected, !pending.contains(where: { $0.requestId == selected }) && !pendingSecrets.contains(where: { $0.id == selected }) { self.selected = nil }
             queueStatus = .current
         } catch {
             guard !Task.isCancelled, !busy, configuredOrigin == origin else { return }
@@ -491,6 +510,10 @@ enum VaultConnectionStatus {
     }
     func expire() {
         guard !busy else { return }
+        pendingSecrets.removeAll { $0.expiresAt <= now }
+        let activeSecretIDs = Set(pendingSecrets.map(\.id))
+        secretMessages = secretMessages.filter { activeSecretIDs.contains($0.key) }
+        Task { try? await secretStore?.expire(now); secretHistory = await secretStore?.all() ?? [] }
         let expired = pending.filter { $0.expiresAt <= now }
         pending.removeAll { $0.expiresAt <= now }
         if !expired.isEmpty {
@@ -498,7 +521,7 @@ enum VaultConnectionStatus {
                 ? "Request deadline passed. A signed certificate stays valid until its own expiry; delivery status is in History."
                 : "Request expired."
         }
-        if let selected, !pending.contains(where: { $0.requestId == selected }) { self.selected = nil }
+        if let selected, !pending.contains(where: { $0.requestId == selected }) && !pendingSecrets.contains(where: { $0.id == selected }) { self.selected = nil }
     }
     func createCA(replace: Bool = false) async {
         guard !busy, let keys else { return }

@@ -59,7 +59,7 @@ extension PhonePolicy {
             if trust.decision == "denied" { continue }
             requesters.append(["id": trust.enrollment.id, "label": trust.enrollment.label, "publicKey": trust.enrollment.publicKey])
             for id in trust.hosts {
-                guard let index = hosts.firstIndex(where: { $0["id"] as? String == id && $0["kind"] as? String == "ssh" }) else { throw WireError.invalid }
+                guard let index = hosts.firstIndex(where: { $0["id"] as? String == id }) else { throw WireError.invalid }
                 guard var access = hosts[index]["requesters"] as? [[String: Any]] else { throw WireError.invalid }
                 access.append(["id": trust.enrollment.id]); hosts[index]["requesters"] = access
             }

@@ -230,3 +230,20 @@ private func projected(_ item: VaultItem, name: String = "Synthetic fixture") th
     let items = try #require(output["items"] as? [[String: String]])
     #expect(items.first?["name"] == title)
 }
+
+@Test func secretSnapshotAcceptsSDKDefaultSectionWithoutDroppingFields() throws {
+    var source = try fixture()
+    source["sections"] = [["id": "", "title": ""], ["id": "custom", "title": "Custom"]]
+    source["fields"] = [
+        ["id": "credential", "title": "Credential", "fieldType": "Concealed", "sectionId": "", "value": "ROGER-CANARY-default"],
+        ["id": "other", "title": "Other", "fieldType": "Text", "sectionId": "custom", "value": "ROGER-CANARY-custom"],
+    ]
+    let snapshot = try VaultItem.decodeSDKResponse(encoded(source))
+    #expect(snapshot.fields.count == 2)
+    #expect(snapshot.fields[0].section == "")
+    #expect(snapshot.fields[1].section == "Custom")
+    let result = try object(projected(snapshot))
+    #expect((result["fields"] as? [[String: String]])?.count == 2)
+    source["sections"] = [["id": "", "title": ""], ["id": "", "title": "Duplicate"]]
+    #expect(throws: SecretProjectionError.malformed) { try VaultItem.decodeSDKResponse(encoded(source)) }
+}

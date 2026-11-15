@@ -76,7 +76,12 @@ final class SDKInstance: SDKSession {
         // A costly cold sign-in cannot consume the approved read's allowance;
         // a warm read also starts with exactly the same bounded budget.
         store.fuel = Fuel(remaining: Self.readFuel)
-        return try call("invoke", read.invocation(client: client))
+        do { return try call("invoke", read.invocation(client: client)) }
+        catch let failure as SDKFailure {
+            // A 404 is final only for an item invocation, never sign-in/list.
+            if case .item = read, failure.stage == .read, failure.reason == .provider, failure.httpStatus == 404 { throw CoreError.notFound }
+            throw failure
+        }
     }
 
     func release(client: UInt64) throws {

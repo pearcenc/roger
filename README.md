@@ -15,7 +15,11 @@ real push, permission denial, Focus, stale-token/offline recovery, fresh pairing
 and default routing after restart. Remaining M3 device checks are nice-to-have,
 nonblocking follow-ups. The [M3 software exit report](docs/testing/m3-evidence-2026-11-14.md)
 records the completed hardening, fault coverage and case map.
-**M5 is in progress:** SDK hosting, token enrollment/custody, projection, Swift/Go HPKE and the broker secret queue are implemented. The phone release pipeline, secret CLI and metadata discovery remain unfinished.
+**M5 is in progress:** the SDK host, token custody, projection, HPKE, broker
+queue, phone approval/delivery and secret CLI are implemented. Core physical-phone
+release, cancellation, denial, expiry and recovery checks passed. SDK hardening,
+full custody/stage-4 acceptance and metadata discovery remain unfinished. See
+[the approval checkpoint](docs/testing/m5-secret-approval-2026-11-15.md).
 
 ## Handoff for the next agent
 
@@ -50,14 +54,20 @@ the relevant client. No automatic read/sign-in retry is authorized by an old
 approval. Local token-key signatures never leave the phone and do not
 authenticate a sealed result to the requester. See SEC-021 and D36.
 
-The operator initially deferred phone testing on 2026-11-14, then requested
-installation with the private `infra` vault policy and reported token enrollment.
-Settings now includes a biometric **Test connection** action. After the sign-in
-fuel fix, the operator reported **Connection verified**, establishing a successful
-live overview read from `infra`. The complete M5 device walkthrough remains
-pending. Earlier SSH/APNs device records must not imply M5 acceptance. `scratch/` contains closed
-spikes, including a real 1Password read; those are references, not production
-code or milestone exit evidence.
+Settings **Test connection** passed against the configured `infra` vault after
+token enrollment. On November 15, the operator also accepted live list and
+`roger-test` item release, repeated release with fresh Face ID in a warm app,
+biometric cancellation with no release, wrong-name/missing-item denials, and
+unapproved expiry. Lost-acknowledgment replay and app-restart recovery each
+preserved one read and the same encrypted result, required no additional Face
+ID, and removed phone ciphertext after acknowledgment. Requester checks verified
+nonempty matching env/file bindings and cleanup without printing the credential.
+See [the approval checkpoint](docs/testing/m5-secret-approval-2026-11-15.md) for
+request IDs, digests, observations and limits.
+
+The complete M5 device walkthrough remains pending. Earlier SSH/APNs evidence
+must not imply M5 acceptance. `scratch/` contains closed spikes, including a real
+1Password read; these are references, not production code or milestone exits.
 
 ### M5 implemented so far
 
@@ -67,9 +77,11 @@ code or milestone exit evidence.
 | `Sources/RogerCore/SecretProjection.swift`, `StrictJSON.swift` | Typed snapshots, `VaultReading`, strict bounded SDK JSON decoding, item/vault identity checks, UTF-8 byte comparison of the approved name, allowlisted item/list plaintext, OTP/attachment exclusion and exact 32 KiB encoded-output limit. Lists retain every overview, including duplicate names. |
 | `Sources/RogerCore/TokenEnrollment.swift` | Token syntax validation and a one-use replacement permit bound to the entry/current generation, expiring after 60 seconds. |
 | `Sources/Roger/TokenStore.swift` | ECIES wrapping to generation-specific Secure Enclave keys, device-only nonsynchronized Keychain records, staged replacement, Forget, policy/orphan cleanup, biometric-state binding, fresh enclave-key authorization on every read and `OnePasswordVaultReader` adapter. |
-| `Sources/Roger/TokenEnrollmentView.swift`, `RogerApp.swift`, `AppModel.swift` | Settings enrollment by system paste or QR, status/time only, biometric Replace/Forget, clipboard clearing after paste, camera permission handling, SDK version/digest and a `vaultReader(entryID:)` factory. Settings connection testing uses it for a biometric overview read and displays status/time only; secret request approval still does not call it. |
-| `Sources/RogerCore/SealedSecret.swift`, `internal/sealed` | Native CryptoKit/Go base-mode HPKE, X25519/HKDF-SHA256/ChaCha20-Poly1305, empty AAD, canonical request context, fresh encapsulation and bounded opening. Neither is connected to the phone/CLI pipeline yet; the broker cannot import the Go crypto package. |
+| `Sources/Roger/TokenEnrollmentView.swift`, `RogerApp.swift`, `AppModel.swift` | Settings enrollment by system paste or QR, status/time only, biometric Replace/Forget, clipboard clearing after paste, camera permission handling, SDK version/digest and a `vaultReader(entryID:)` factory. Settings connection testing uses it for a biometric overview read. Secret request approval now calls the same biometric adapter through `ApprovalVaultReader`. |
+| `Sources/RogerCore/SealedSecret.swift`, `internal/sealed` | Native CryptoKit/Go base-mode HPKE, X25519/HKDF-SHA256/ChaCha20-Poly1305, empty AAD, canonical request context, fresh encapsulation and bounded opening. Both are connected to the phone/CLI pipeline; the broker cannot import the Go crypto package. |
 | `internal/api/secret.go`, `internal/intents/secret.go`, `internal/broker` | Vault inventory and authenticated secret intake, enrollment grants/routing, opaque sealed-result storage, immutable retries, `released` state, digest-only audit and expiry cleanup. Schema v5 preserves certificate/routing state. |
+| `Sources/RogerCore/SecretRequest.swift`, `SecretLedger.swift`, `Sources/Roger/SecretApproval.swift`, `SecretReviewView.swift` | Signed vault intake, local policy/time checks, metadata-only review, one biometric read, name/ID validation, projection/sealing, durable ciphertext retries and metadata-only history. Feedback belongs to one request; final read rejections show a stable notice. |
+| `internal/rogercli/secrets.go`, `secret_process.go` | In-memory recipient keys, authenticated list/exec, strict opening/JSON validation, explicit env/file bindings, streaming redaction, terminal/process-group handling and cleanup. |
 | `fixtures/vectors/sealed-*.json`, `fixtures/onepassword/` | Independent Swift/Go list/release HPKE vectors and the synthetic SDK catalog, including duplicate names, OTP/attachments, extra properties and oversize output. |
 
 Tests cover malformed-token rejection by the real pinned core, session reuse
@@ -80,44 +92,28 @@ Replace/Forget, invalidation and persistence acceptance cases remain pending.**
 
 ### Next work, in order
 
-1. **Finish the SDK boundary.** The app is installed with an `infra` vault entry;
-   The operator reported a successful Settings overview read after the fuel fix.
-   Still check `ItemsGet`, warm-session/repeated/cancelled reads and synthetic-vault
-   device cases. Verify enrollment/persistence/Replace/Forget
-   under [E2E-406/407](docs/testing/e2e-device.md#7-stage-4-secret-release-m5),
-   without changing CA/transport keys or signing identifiers. No developer tool
-   may print values. Keep destructive biometric/CA lifecycle drills in their
-   runbook order; E2E-114 is explicitly last.
-   Verify repeated reads avoid sign-in but
-   still prompt for fresh biometrics; cancellation invokes nothing; two entries
-   never share clients; replacement/forgetting invalidates the old client; and
-   relaunch starts cold. Complete provider error mapping, especially reliable
-   `auth` and item-only `not-found`, without exposing provider text. Validate or
-   implement the strict 60-second read limit: current host-import/HTTP deadlines
-   and finite Wasm fuel do **not** establish a wall-clock interrupt inside pure
-   Wasm execution. Preserve the HTTPS/import/resource boundaries.
-   HPKE and the broker secret queue are implemented and covered by the
-   [software checkpoint](docs/testing/m5-crypto-broker-2026-11-14.md). Preserve
-   the SSH schema, opaque broker boundary, exact-body replay, immutable decisions
-   and deadline deletion when connecting the remaining pipeline.
-2. **Connect the phone's complete release pipeline.** `CertificateRequest`,
-   `BrokerClient`, `AppModel`, review UI and `ApprovalLedger` are still
-   certificate-oriented. Add typed secret intake and local intent/policy/clock
-   checks; review only requester-supplied metadata before approval. After fresh
-   biometrics, read once, compare the name, project, seal, persist the sealed
-   result, then upload. Handle `name_mismatch`/`item_not_found`, pending read
-   failures, cancellation and expiry. Delivery retries must resend stored bytes
-   without another prompt or vault read. Delete sealed bytes on acknowledgment
-   or deadline; history retains permitted metadata/digests only. No plaintext
-   in views, logs, history, files or the broker.
-3. **Implement `roger secrets list` and `roger secrets exec`.** Extend
-   `internal/rogercli` with per-request in-memory recipient keys, strict opening
-   and plaintext validation, approved item ID/name matching and prescribed exit
-   codes. `exec` requires explicit field bindings and a command; pass values via
-   its environment/private files, redact bound values of at least eight bytes
-   from child output, and clean up on success, errors and signals. Do not print
-   a released value from Roger itself. Implement MNT-015's complete lifecycle,
-   not just a happy-path command launch.
+1. **Finish SDK hardening and custody acceptance.** Live `ItemsGet`, list,
+   warm-session approval, cancellation and item-only not-found have passed.
+   Still validate synthetic-vault boundaries, two-entry isolation,
+   enrollment/persistence/Replace/Forget, token revocation and invalidation under
+   [E2E-406/407](docs/testing/e2e-device.md#7-stage-4-secret-release-m5). Preserve
+   the signing identifiers, CA/transport keys and cached-client design. Keep
+   destructive biometric/CA lifecycle drills in runbook order; E2E-114 is last.
+   Complete provider error mapping without exposing provider text. Establish a
+   strict 60-second wall-clock interrupt inside pure Wasm: import/HTTP deadlines
+   and finite fuel do not currently prove that guarantee.
+2. **Complete phone stage-4 acceptance.** The read/seal/upload path and durable
+   retry/restart recovery have live evidence. Cover the remaining synthetic,
+   policy, custody, privacy and fault matrix before claiming the milestone.
+   Preserve the opaque broker boundary, immutable decisions, exact retries,
+   no-plaintext storage and expiry cleanup. The iOS suspension/deadline
+   limitation is recorded in the checkpoint.
+3. **Complete requester acceptance.** `roger secrets list/exec`, strict opening,
+   bindings, streaming redaction, signals, terminal input and cleanup have
+   software coverage; live env/file delivery and cleanup also passed. Finish
+   the live canary/privacy/redaction and negative/fault case mapping. Guaranteed
+   erasure of hidden Go key/string copies remains an explicit gap under
+   MNT-014/015; do not claim strict zeroization from clearing owned byte slices.
 4. **Implement optional published metadata discovery.** Optional means disabled
    by default in deployment, not omitted from M5's specified deliverable.
    `discovery.enabled` is not accepted by current config. Add explicit
@@ -140,13 +136,13 @@ Replace/Forget, invalidation and persistence acceptance cases remain pending.**
 
 ### Validation and local environment
 
-At this continuation checkpoint: **73 Swift tests, 15 signing-workflow tests,
-the unsigned iPhone release build, full Go CI and 72-fixture reproducibility
-checks passed**. The broker also has race-enabled subprocess crash/drop and
-schema migration coverage. See the [checkpoint report](docs/testing/m5-crypto-broker-2026-11-14.md)
-for precise scope and remaining gaps. The operator reported a successful live
-overview read; complete M5 physical-phone acceptance is still pending. Earlier SSH interoperability evidence
-remains historical; the complete M5 integration/device gates have not run.
+The current approval checkpoint records **82 passing Swift tests**, 15 signing
+workflow tests, iPhone release builds, Go race/fault suites, static/vulnerability
+checks, cross-platform builds and 72-fixture reproducibility. Physical evidence
+covers the cases above, not the entire M5 acceptance matrix. See
+[the current checkpoint](docs/testing/m5-secret-approval-2026-11-15.md) and the
+[earlier crypto/broker checkpoint](docs/testing/m5-crypto-broker-2026-11-14.md)
+for precise software scope and remaining gaps.
 
 Use the repository checks as the work grows:
 

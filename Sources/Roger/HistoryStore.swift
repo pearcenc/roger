@@ -15,4 +15,17 @@ actor HistoryStore: DecisionStorage {
         try file.setResourceValues(values)
     }
 }
+
+actor SecretHistoryStore: SecretDecisionStorage {
+    private let url: URL
+    init(directory: URL) { url = directory.appendingPathComponent("secret-history.json") }
+    func load() throws -> SecretArchive {
+        FileManager.default.fileExists(atPath: url.path) ? try JSONDecoder().decode(SecretArchive.self, from: Data(contentsOf: url)) : SecretArchive()
+    }
+    func save(_ archive: SecretArchive) throws {
+        try JSONEncoder().encode(archive).write(to: url, options: [.atomic, .completeFileProtection])
+        var file = url; var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try file.setResourceValues(values)
+    }
+}
 #endif

@@ -83,7 +83,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		args = args[2:]
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR")
+		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR | secrets list [--vault VAULT] | secrets exec ITEM-ID --name NAME (--env VAR=FIELD | --file VAR=FIELD)... -- COMMAND...")
 		if err != nil {
 			return 1
 		}
@@ -110,6 +110,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		return 0
+	}
+	if len(args) > 0 && args[0] == "secrets" {
+		return secrets(ctx, c, root, args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && (args[0] == "hosts" || args[0] == "ssh" || args[0] == "cert") {
 		return online(ctx, c, root, args, stdout, stderr)

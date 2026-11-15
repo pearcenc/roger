@@ -27,13 +27,16 @@ struct MainView: View {
     @Bindable var model: AppModel
     @State private var settings = false
     @State private var selectedEnrollment: String?
+    @State private var queuedRejectionNotice: String?
+    @State private var presentedRejectionNotice = ""
+    @State private var showingRejectionNotice = false
     @Environment(\.scenePhase) private var phase
     var body: some View {
         NavigationStack {
             Group {
                 if let fatal = model.fatal {
                     ContentUnavailableView("Approvals disabled", systemImage: "exclamationmark.shield", description: Text(fatal))
-                } else if model.pending.isEmpty && model.enrollments.isEmpty {
+                } else if (model.pending.isEmpty && model.pendingSecrets.isEmpty) && model.enrollments.isEmpty {
                     if !model.loaded {
                         ProgressView("Checking requests…")
                     } else if model.configuredOrigin == nil {
@@ -55,9 +58,16 @@ struct MainView: View {
                         Button("All requests") { selectedEnrollment = nil }.padding().frame(maxWidth: .infinity, alignment: .leading).disabled(model.busy)
                         EnrollmentView(model: model, enrollment: enrollment).id(enrollment.id)
                     }
-                } else if model.enrollments.count == 1 && model.pending.isEmpty, let enrollment = model.enrollments.first {
+                } else if model.enrollments.count == 1 && (model.pending.isEmpty && model.pendingSecrets.isEmpty), let enrollment = model.enrollments.first {
                     EnrollmentView(model: model, enrollment: enrollment).id(enrollment.id)
-                } else if model.pending.count == 1 && model.enrollments.isEmpty, let request = model.pending.first {
+                } else if model.pendingSecrets.count == 1 && model.pending.isEmpty && model.enrollments.isEmpty, let request = model.pendingSecrets.first {
+                    SecretReviewView(model: model, request: request)
+                } else if let selected = model.selected, let request = model.pendingSecrets.first(where: { $0.id == selected }) {
+                    VStack(spacing: 0) {
+                        Button("All requests") { model.selected = nil }.padding().disabled(model.busy)
+                        SecretReviewView(model: model, request: request)
+                    }
+                } else if model.pending.count == 1 && model.pendingSecrets.isEmpty && model.enrollments.isEmpty, let request = model.pending.first {
                     ReviewView(model: model, request: request)
                 } else if let selected = model.selected, let request = model.pending.first(where: { $0.requestId == selected }) {
                     VStack(spacing: 0) {
@@ -78,6 +88,14 @@ struct MainView: View {
                                 }
                             }
                         }
+                        ForEach(model.pendingSecrets) { request in
+                            Button { model.selected = request.id } label: {
+                                VStack(alignment: .leading) {
+                                    Text(DisplayText.sanitize((request.itemName ?? "List item names") + " · " + request.hostId))
+                                    Text(request.id).font(.caption)
+                                }
+                            }
+                        }
                         ForEach(model.pending, id: \.requestId) { request in
                         Button { model.selected = request.requestId } label: {
                             VStack(alignment: .leading) {
@@ -89,9 +107,6 @@ struct MainView: View {
                         }
                     }
                 }
-            }
-            .onChange(of: model.notificationOpenCount) {
-                settings = false; selectedEnrollment = nil
             }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top) {
@@ -107,27 +122,54 @@ struct MainView: View {
                     .padding(.horizontal, 16).padding(.vertical, 4)
                     .background(Color(uiColor: .systemBackground))
                     Divider()
-                    if model.queueStatus == .unreachable && (!model.pending.isEmpty || !model.enrollments.isEmpty) {
+                    if model.queueStatus == .unreachable && (!(model.pending.isEmpty && model.pendingSecrets.isEmpty) || !model.enrollments.isEmpty) {
                         Text("Broker unreachable. Showing previously fetched requests.")
                             .font(.subheadline).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8)
                     }
                 }
             }
-            .sheet(isPresented: $settings) { NavigationStack { SettingsView(model: model) } }
-            .sheet(item: Binding(get: { settings ? nil : model.share }, set: { model.share = $0 })) { ShareSheet(url: $0.url) }
-            .task(id: phase == .active && !settings && model.loaded) {
-                guard phase == .active, !settings, model.loaded else { return }
-                model.queueStatus = .checking
-                await model.checkConnection()
-                var tick = 0
-                await model.refresh()
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                    model.expire(); tick = (tick + 1) % 5
-                    if tick == 0 { await model.refresh() }
-                }
+        }
+        .onChange(of: model.notificationOpenCount) {
+            settings = false; selectedEnrollment = nil
+        }
+        .onChange(of: model.secretRejectionNotice) { _, notice in
+            guard let notice else { return }
+            queuedRejectionNotice = notice
+            model.secretRejectionNotice = nil
+            presentRejectionIfReady()
+        }
+        .onChange(of: model.busy) { _, busy in
+            if !busy { presentRejectionIfReady() }
+        }
+        .sheet(isPresented: $settings) { NavigationStack { SettingsView(model: model) } }
+        .alert("Nothing released", isPresented: $showingRejectionNotice) {
+            Button("OK") { showingRejectionNotice = false }
+        } message: {
+            Text(presentedRejectionNotice)
+        }
+        .sheet(item: Binding(get: { settings ? nil : model.share }, set: { model.share = $0 })) { ShareSheet(url: $0.url) }
+        .task(id: phase == .active && !settings && model.loaded) {
+            guard phase == .active, !settings, model.loaded else { return }
+            model.queueStatus = .checking
+            await model.checkConnection()
+            var tick = 0
+            await model.refresh()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                model.expire(); tick = (tick + 1) % 5
+                if tick == 0 { await model.refresh() }
             }
+        }
+    }
+    private func presentRejectionIfReady() {
+        guard !model.busy, !showingRejectionNotice, let notice = queuedRejectionNotice else { return }
+        queuedRejectionNotice = nil
+        presentedRejectionNotice = notice
+        Task { @MainActor in
+            // Finish the queue/busy transition before presenting the notice.
+            await Task.yield()
+            showingRejectionNotice = true
         }
     }
 }
@@ -157,14 +199,19 @@ struct EnrollmentView: View {
                 PlainValue(title: "Requester ID", value: enrollment.id)
                 PlainValue(title: "Identity fingerprint", value: enrollment.fingerprint)
                 Text("This name was supplied by the requester. Register it only if you recognize the agent you are setting up.")
-                Text("Allowed hosts").font(.headline)
-                Text("Choose which hosts this requester may ask to access. Every SSH request still needs your biometric approval, where you review its login user and source addresses.")
-                ForEach(model.policy?.hosts.filter { $0.kind == "ssh" } ?? [], id: \.id) { host in
-                    Toggle(isOn: Binding(get: { hosts.contains(host.id) }, set: { value in
-                        if value { hosts.insert(host.id) } else { hosts.remove(host.id) }
-                    })) {
-                        Text(DisplayText.sanitize(host.name + " (" + host.id + ")"))
-                    }.disabled(model.busy)
+                Text("Choose which SSH hosts and 1Password vaults this requester may ask to access. Every SSH or 1Password read request still needs your biometric approval.")
+                ForEach(["ssh", "vault"], id: \.self) { kind in
+                    let entries = model.policy?.hosts.filter { $0.kind == kind } ?? []
+                    if !entries.isEmpty {
+                        Text(kind == "vault" ? "Allowed 1Password vaults" : "Allowed SSH hosts").font(.headline)
+                        ForEach(entries, id: \.id) { host in
+                            Toggle(isOn: Binding(get: { hosts.contains(host.id) }, set: { value in
+                                if value { hosts.insert(host.id) } else { hosts.remove(host.id) }
+                            })) {
+                                Text(DisplayText.sanitize(host.name == host.id ? host.name : host.name + " (" + host.id + ")"))
+                            }.disabled(model.busy)
+                        }
+                    }
                 }
             }.padding()
         }
@@ -403,21 +450,26 @@ struct SettingsView: View {
                             PlainValue(title: "Name", value: requester.label)
                             PlainValue(title: "Requester ID", value: requester.id)
                             let hosts = policy.hosts.filter { $0.requesters.contains(where: { $0.id == requester.id }) }
-                            FieldBlock("Allowed hosts") {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    if hosts.isEmpty { Text("None").foregroundStyle(.primary) }
-                                    ForEach(hosts, id: \.id) { host in
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(DisplayText.sanitize(host.name == host.id ? host.name : host.name + " (" + host.id + ")")).foregroundStyle(.primary)
-                                            if let access = host.requesters.first(where: { $0.id == requester.id }) {
+                            if hosts.isEmpty { PlainValue(title: "Allowed access", value: "None") }
+                            ForEach(["ssh", "vault"], id: \.self) { kind in
+                                let entries = hosts.filter { $0.kind == kind }
+                                if !entries.isEmpty {
+                                    FieldBlock(kind == "vault" ? "Allowed 1Password vaults" : "Allowed SSH hosts") {
+                                        VStack(alignment: .leading, spacing: 12) {
+                                            ForEach(entries, id: \.id) { host in
                                                 VStack(alignment: .leading, spacing: 4) {
-                                                    if let accounts = access.allowedAccounts {
-                                                        Text(DisplayText.sanitize(accounts.isEmpty ? "Login users: none permitted" : "Login users: " + accounts.joined(separator: ", ")))
+                                                    Text(DisplayText.sanitize(host.name == host.id ? host.name : host.name + " (" + host.id + ")")).foregroundStyle(.primary)
+                                                    if let access = host.requesters.first(where: { $0.id == requester.id }) {
+                                                        VStack(alignment: .leading, spacing: 4) {
+                                                            if let accounts = access.allowedAccounts {
+                                                                Text(DisplayText.sanitize(accounts.isEmpty ? "Login users: none permitted" : "Login users: " + accounts.joined(separator: ", ")))
+                                                            }
+                                                            if let sources = access.allowedSourceCIDRs {
+                                                                Text(sources.isEmpty ? "Sources: none permitted" : "Sources: " + sources.joined(separator: ", "))
+                                                            }
+                                                        }.font(.subheadline).foregroundStyle(.secondary).padding(.leading, detailIndent)
                                                     }
-                                                    if let sources = access.allowedSourceCIDRs {
-                                                        Text(sources.isEmpty ? "Sources: none permitted" : "Sources: " + sources.joined(separator: ", "))
-                                                    }
-                                                }.font(.subheadline).foregroundStyle(.secondary).padding(.leading, detailIndent)
+                                                }
                                             }
                                         }
                                     }
@@ -432,6 +484,7 @@ struct SettingsView: View {
                 Text("New requesters appear for approval when they run roger register. Registration does not grant a login.").font(.subheadline)
             }
             Section {
+                NavigationLink("1Password history") { SecretHistoryView(model: model) }
                 NavigationLink("History") { HistoryView(model: model) }
                 DisclosureGroup("Developer tools") {
                     if let ca = model.ca { PlainValue(title: "CA public key", value: ca.text) }

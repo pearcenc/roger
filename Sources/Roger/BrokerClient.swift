@@ -20,12 +20,13 @@ struct PendingApproval: Decodable, Sendable {
     let v: Int
     let serverTime: UInt64
     let state: String
-    let request: CertificateRequest
+    let request: ApprovalRequest
 }
 struct BrokerDecision: Encodable, Sendable {
     let v = 1
     let decision: String
     let certificate: String?
+    var sealedResult: String? = nil
     let denialCode: String?
     let denialReason: String?
 }
@@ -37,6 +38,7 @@ struct BrokerRequestState: Decodable, Sendable {
     let expiresAt: UInt64
     let decidedAt: UInt64?
     let certificate: String?
+    let sealedResult: String?
     let caFingerprint: String?
     let serial: String?
     let denialCode: String?
@@ -138,6 +140,13 @@ actor BrokerClient {
             denialCode: record.denialCode, denialReason: record.denialReason)
         return try await call(BrokerRequestState.self, method: "POST", path: "/v1/approvals/" + record.id + "/result",
             body: JSONEncoder().encode(decision), allowed: ["v", "requestId", "state", "createdAt", "expiresAt", "decidedAt", "certificate", "caFingerprint", "serial", "denialCode", "denialReason"])
+    }
+    func submit(_ record: SecretHistoryRecord) async throws -> BrokerRequestState {
+        guard let decision = record.decision else { throw ApprovalError.invalidRequest }
+        let body = BrokerDecision(decision: decision, certificate: nil, sealedResult: record.sealedResult?.base64EncodedString(),
+                                  denialCode: record.denialCode, denialReason: record.denialReason)
+        return try await call(BrokerRequestState.self, method: "POST", path: "/v1/approvals/" + record.id + "/result",
+            body: JSONEncoder().encode(body), allowed: ["v", "requestId", "state", "createdAt", "expiresAt", "decidedAt", "sealedResult", "denialCode", "denialReason"])
     }
 }
 #endif

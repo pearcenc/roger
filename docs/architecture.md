@@ -2,7 +2,7 @@
 
 This document shows how the parts of Roger fit together: the components, who trusts whom, where each piece runs, and how each flow proceeds. The diagrams use Mermaid. The normative detail is in the [specification](spec/00-overview.md); where a diagram and a requirement disagree, the requirement governs.
 
-M1–M3 are complete. M5 now includes the SDK host, typed vault snapshots and release projections, Settings token enrollment, protected token custody, and the biometric SDK adapter. Swift/Go HPKE and broker secret intake/opaque result storage are also implemented. Phone secret intake/review, durable phone delivery, CLI support and metadata publication remain target behavior.
+M1–M3 are complete. M5 now includes the SDK host, typed vault snapshots and release projections, Settings token enrollment, protected token custody, and the biometric SDK adapter. Swift/Go HPKE and broker secret intake/opaque result storage are also implemented. Phone secret intake/review, durable encrypted phone delivery and CLI list/exec are now implemented with software coverage. Metadata publication remains target behavior; the basic physical-phone list/item release path has passed, while the complete stage-4 matrix remains unaccepted.
 
 The new camera, Keychain, ECIES and Face ID paths have not been accepted on a physical phone; the [device runbook](testing/e2e-device.md#7-stage-4-secret-release-m5) records those pending gates. Diagrams of a complete secret release or catalog publication describe the target, not passing end-to-end evidence.
 
@@ -157,8 +157,8 @@ The implemented app uses `AppModel` and SwiftUI views for queue, review and
 Settings behavior. Notification setup uses `AppModel`, `PushDelegate` and the
 token-free `RogerCore.PushSetup` state. `TokenStore`, `TokenReadAccess` and
 `OnePasswordVaultReader` now implement enrollment, custody and the biometric SDK
-adapter. The app can construct that adapter, but the secret approval pipeline
-that will call it is still pending. `QueueModel`, `ReviewModel`, `SettingsModel`
+adapter. The secret approval pipeline calls that adapter through `ApprovalVaultReader`,
+with `SecretReview` for local validation and `SecretLedger` for encrypted retries. `QueueModel`, `ReviewModel`, `SettingsModel`
 and `PolicyStore` remain proposed separations, not current source types.
 
 ```mermaid
@@ -221,15 +221,14 @@ flowchart TB
     READER --> SNAP
     PROJ --> SNAP
     SEAL["SealedSecret: native PRO-050 HPKE helper"]
-    TARGET["Pending: secret review pipeline and durable phone delivery"]
+    TARGET["SecretReview / SecretLedger: review, read and durable encrypted delivery"]
     TARGET -. calls .-> VREAD
     TARGET -. projects .-> PROJ
     TARGET -. seals .-> SEAL
 ```
 
 `RogerCore` never imports `OnePasswordCore` and never sees a token. Its
-`VaultReading` seam and typed projection are implemented; the pipeline that
-requests a read and seals the projected result is not. `OnePasswordVaultReader`
+`VaultReading` seam, typed projection and read/seal ledger are implemented. `OnePasswordVaultReader`
 strictly decodes SDK output into snapshots. Raw SDK errors are reduced to
 categories, and no view or history receives token or item values.
 
@@ -273,7 +272,7 @@ flowchart TB
         WIREG["wire"]
         SSHC["sshcert"]
         MCLI["rogercli"]
-        SEALED["sealed: HPKE helpers, not yet called by CLI"]
+        SEALED["sealed: requester-side HPKE"]
     end
     BMAIN --> BROKER
     MMAIN --> MCLI
@@ -285,6 +284,7 @@ flowchart TB
     MCLI --> API
     MCLI --> INT
     MCLI --> WIREG
+    MCLI --> SEALED
     INT --> API
     INT --> WIREG
     SEALED --> WIREG
@@ -306,7 +306,7 @@ phones.
 decomposition. Separate `config`, `manifest`, `store`, `auth`, `httpserver`,
 `requests`, `pairing` and `audit` packages have not been extracted. The implemented
 `sealed` package uses Go native HPKE for requester-side cryptography and shared
-fixtures. It is not yet connected to `rogercli`, and the broker must never import it. This target layout does not describe completed refactoring.
+fixtures. `rogercli` uses it to open secret responses; the broker must never import it. This target layout does not describe completed refactoring.
 
 ## 5. Deployment
 
@@ -644,11 +644,11 @@ The broker and the phone play no part in authentication. A broker outage stops n
 
 ### 7.7 Secret release
 
-This is the target end-to-end flow. The SDK adapter, biometric gate and projection
-exist, as do the independent HPKE helpers and broker secret queue. Phone secret
-intake/review, calling the sealing helper, durable phone delivery and CLI
-execution remain to be implemented. The [software checkpoint](testing/m5-crypto-broker-2026-11-14.md)
-records implemented behavior and tests; no full pipeline/device pass is claimed.
+This flow is now implemented through phone review, biometric read, projection,
+HPKE sealing, durable ciphertext retries and CLI list/exec. The
+[approval checkpoint](testing/m5-secret-approval-2026-11-15.md) records software
+validation. The first physical-phone list/item release checks passed;
+no full stage-4 device pass is claimed.
 
 ```mermaid
 sequenceDiagram
@@ -925,7 +925,8 @@ The main screen is the pending queue and nothing else. It shows no history, and 
 
 The SDK/custody rows describe the implemented adapter, pending phone acceptance.
 Broker sealed-result persistence/replay/expiry have software coverage. Phone
-sealed-result delivery and catalogs remain M5 target behavior.
+sealed-result delivery and requester commands have software coverage. Catalogs
+remain M5 target behavior, and physical-phone release acceptance is pending.
 
 | Failure | Effect |
 | --- | --- |
@@ -941,7 +942,7 @@ sealed-result delivery and catalogs remain M5 target behavior.
 | Request decided or expired while its review is open | The phone leaves the review, says why, and returns to the remaining queue; a refresh never swaps the request under an active biometric prompt or denial dialog |
 | Denial upload fails | The request stays visible as denied and undelivered, with its note; a retry sends the same decision, and the request cannot be approved afterwards |
 | `roger` interrupted while a request is pending | `roger` deletes its key and sends nothing; the request waits until it is decided or expires, and a certificate approved afterwards is unusable, as is a sealed result, which no one can then open |
-| 1Password read fails after approval: network, sign-in, timeout, or a trap in the core | Target pipeline: nothing is sealed or uploaded; the request stays pending with an error category. The implemented SDK adapter requires new biometric authorization for another read; authentication failures evict the client without an automatic retry, and an unusable interpreter needs app restart |
+| 1Password read fails after approval: network, sign-in, timeout, or a trap in the core | Nothing is sealed or uploaded; the request stays pending with an error category. The implemented SDK adapter requires new biometric authorization for another read; authentication failures evict the client without an automatic retry, and an unusable interpreter needs app restart |
 | Item renamed between request and approval, or deleted | The phone releases nothing and uploads `name_mismatch` or `item_not_found`; a new request is required |
 | Request expires during a read | Nothing is sealed or uploaded; the phone reports the request as expired |
 | Sealed result not acknowledged before the request's deadline | The phone deletes the sealed result and records the request as read and not delivered; the requester gets nothing |

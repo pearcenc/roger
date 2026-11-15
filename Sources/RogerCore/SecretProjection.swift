@@ -53,15 +53,18 @@ public struct VaultItem: Sendable, Decodable {
         let sections = try c.decodeIfPresent([ProviderSection].self, forKey: .sections) ?? []
         var titles: [String: String] = [:]
         for section in sections {
-            guard !section.id.isEmpty, titles.updateValue(section.title, forKey: section.id) == nil else {
+            // The SDK permits an unnamed default section (id == ""). It is
+            // still a section identity and must remain unique.
+            guard titles.updateValue(section.title, forKey: section.id) == nil else {
                 throw SecretProjectionError.malformed
             }
         }
         fields = try c.decode([ProviderField].self, forKey: .fields).map { field in
             let section: String
-            if let id = field.sectionId, !id.isEmpty {
-                guard let title = titles[id] else { throw SecretProjectionError.malformed }
-                section = title
+            if let id = field.sectionId {
+                if let title = titles[id] { section = title }
+                else if id.isEmpty { section = "" }
+                else { throw SecretProjectionError.malformed }
             } else { section = "" }
             return VaultField(id: field.id, label: field.title, type: field.fieldType, section: section, value: field.value)
         }
