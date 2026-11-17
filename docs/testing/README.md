@@ -65,6 +65,8 @@ Retain only useful numeric/metadata summaries of manual runs. Local evidence can
 contain private state; do not add it to Git or recreate dated completion-report
 archives. Record issue outcomes in the closing commit.
 
-AWS intent codec regression checks: `go test -race ./internal/api ./internal/intents ./internal/wire` and
+AWS intent codec regression checks: `go test -race ./internal/api ./internal/intents ./internal/wire ./internal/awsprofile` and
 `swift test --filter aws`. Regenerate the shared public vectors with
-`python3 fixtures/generate-aws-intent.py`. These do not exercise AWS or a phone.
+`python3 fixtures/generate-aws-intent.py` and `python3 fixtures/generate-aws-profile.py`.
+The [AWS library contracts](../spec/07-aws-intent.md) document signed request fixture
+regeneration. These checks do not exercise AWS or a phone.

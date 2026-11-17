@@ -2,7 +2,8 @@
 
 **Status: design draft; end-to-end feature not implemented.**
 The isolated [intent and request verification libraries](../07-aws-intent.md)
-implement canonical bytes, strict intake and a pure phone verification gate;
+implement canonical bytes, strict intake, profile validation/revisions and a pure
+phone verification gate;
 they enable no AWS route or provider operation. This document records the agreed
 extension for feature [#0012](../../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
 It does not change Roger 0.1's supported requests, routes or trust contracts.

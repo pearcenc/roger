@@ -23,9 +23,11 @@ must never be used as routine release credentials or transferred to the CLI.
   into authenticated routing and local runtime trust, with persistent replay
   enforcement and signed fixtures from both languages. Finalize remaining wire
   fields, domain tags, nonce/replay rules, limits, route dispatch, error codes,
-  profile revision encoding, sealed-result context and
+  sealed-result context and
   compatibility behavior without changing existing protocol version by accident.
-- Specify profile trust review, routing/discovery, requester grants and revocation,
+- Connect validated profile/revision records to explicit runtime trust review
+  and protected persistence; keep validation separate from acceptance. Specify
+  routing/discovery, requester grants and revocation,
   including authoritative versus merely descriptive permission scope. Define
   state transitions for interrupted enrollment, replacement and leaf renewal.
 - Verify actual iPhone OIDC registration/callback/authorize/token behavior before

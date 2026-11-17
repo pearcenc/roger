@@ -1,0 +1,1171 @@
+[
+  {
+    "name": "valid",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    },
+    "revision": "ajfX6f/9rWUrmDWh3JEq7SfbSW6BABJTZLxV68s37Zo="
+  },
+  {
+    "name": "v-missing",
+    "body": {
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "v-null",
+    "body": {
+      "v": null,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "profileId-missing",
+    "body": {
+      "v": 1,
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "profileId-null",
+    "body": {
+      "v": 1,
+      "profileId": null,
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "displayName-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "displayName-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": null,
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "ssoStartUrl-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "ssoStartUrl-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": null,
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "ssoRegion-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "ssoRegion-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": null,
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "accountId-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "accountId-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": null,
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "bootstrapRole-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "bootstrapRole-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": null,
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "region-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "region-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": null,
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "trustAnchorArn-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "trustAnchorArn-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": null,
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "profileArn-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "profileArn-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": null,
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "roleArn-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "roleArn-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": null,
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "certificateOu-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "certificateOu-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": null,
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "permissionScope-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "duration": 900
+    }
+  },
+  {
+    "name": "permissionScope-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": null,
+      "duration": 900
+    }
+  },
+  {
+    "name": "duration-missing",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges"
+    }
+  },
+  {
+    "name": "duration-null",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": null
+    }
+  },
+  {
+    "name": "invalid-v-29",
+    "body": {
+      "v": 2,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-duration-30",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 3600
+    }
+  },
+  {
+    "name": "invalid-profileId-31",
+    "body": {
+      "v": 1,
+      "profileId": "Bad",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-displayName-32",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": " ",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-displayName-33",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-displayName-34",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": " ",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-displayName-35",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "　",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-certificateOu-36",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-certificateOu-37",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "\n",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-permissionScope-38",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-accountId-39",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "1234",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-bootstrapRole-40",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "role/path",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-ssoStartUrl-41",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com.evil.test/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-ssoStartUrl-42",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start?redirect=evil",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-ssoStartUrl-43",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start/",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-ssoStartUrl-44",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://user@example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-ssoStartUrl-45",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com:443/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-ssoStartUrl-46",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start\n",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-ssoRegion-47",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "https://evil.test",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-region-48",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-gov-west-1",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-region-49",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "cn-north-1",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-region-50",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-1",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-trustAnchorArn-51",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:999999999999:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-profileArn-52",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-profileArn-53",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002/extra",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-profileArn-54",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile-alias/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-roleArn-55",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::999999999999:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-roleArn-56",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:user/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-roleArn-57",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/a/../b",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    }
+  },
+  {
+    "name": "invalid-endpoint-58",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900,
+      "endpoint": "https://evil.test"
+    }
+  },
+  {
+    "name": "invalid-privateKey-59",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900,
+      "privateKey": "synthetic-disallowed"
+    }
+  },
+  {
+    "name": "unicode-60",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME café",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    },
+    "revision": "r7ft3rQJN3+gDBrashecMqicMPpwpNff3XlMkFI6iHA="
+  },
+  {
+    "name": "unicode-61",
+    "body": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME café",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    },
+    "revision": "/wRD1Yn7MEo7TOnAbYD0XUL3/FlRhZoLKXcM0oCE4Vc="
+  }
+]
