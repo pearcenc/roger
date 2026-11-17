@@ -17,6 +17,7 @@ are in [the testing guide](../testing/README.md).
 | [03 Broker and roger](03-broker.md) | Go broker service and `roger` requester CLI |
 | [04 SSH policy and hosts](04-ssh-policy-and-hosts.md) | Certificate shape, real enforcement limits, host enrollment, rotation |
 | [05 Secret release](05-secret-release.md) | Optional: the phone holds a 1Password token, reads an approved item itself, and returns it sealed to the requester |
+| [AWS intent codec](07-aws-intent.md) | Isolated canonical AWS signing bytes; no AWS request API yet |
 | [06 Audit and logging](06-audit-logging.md) | Audit events, service JSONL output, system logger collection |
 | [Go best practices](../go-best-practices.md) | Engineering standard for all Go code |
 | [Testing](../testing/README.md) | Automated suites, public fixtures and reusable harnesses |
@@ -27,7 +28,7 @@ are in [the testing guide](../testing/README.md).
 The [AWS Roles Anywhere design draft](proposed/aws-roles-anywhere.md) records
 proposed contracts for runtime phone enrollment and temporary credential release.
 It is not part of the implemented 0.1 specification; implementation and validation
-are tracked in [#0012](../../issues/0012-feature-med-new-aws-roles-anywhere.md).
+are tracked in [#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
 
 ## Conventions
 

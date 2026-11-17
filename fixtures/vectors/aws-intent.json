@@ -1,0 +1,70 @@
+[
+  {
+    "name": "unicode",
+    "fields": {
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "audience": "https://broker.example",
+      "requesterId": "requester-01",
+      "createdAt": 1700000000,
+      "expiresAt": 1700000120,
+      "profileId": "acme-dns",
+      "profileRevision": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+      "duration": 900,
+      "recipientKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+      "reason": "Renew café certificate"
+    },
+    "message": "AAAAG3JvZ2VyLmF3cy1yZXF1ZXN0LWludGVudC52MQAAAAthd3Mtc2Vzc2lvbgAAACAwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZgAAACAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAABZodHRwczovL2Jyb2tlci5leGFtcGxlAAAADHJlcXVlc3Rlci0wMQAAAABlU/EAAAAAAGVT8XgAAAAIYWNtZS1kbnMAAAAgICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8AAAOEAAAAF1JlbmV3IGNhZsOpIGNlcnRpZmljYXRlAAAAIEBBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5f"
+  },
+  {
+    "name": "empty",
+    "fields": {
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "audience": "https://broker.example",
+      "requesterId": "requester-01",
+      "createdAt": 1700000000,
+      "expiresAt": 1700000120,
+      "profileId": "acme-dns",
+      "profileRevision": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+      "duration": 900,
+      "recipientKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+      "reason": ""
+    },
+    "message": "AAAAG3JvZ2VyLmF3cy1yZXF1ZXN0LWludGVudC52MQAAAAthd3Mtc2Vzc2lvbgAAACAwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZgAAACAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAABZodHRwczovL2Jyb2tlci5leGFtcGxlAAAADHJlcXVlc3Rlci0wMQAAAABlU/EAAAAAAGVT8XgAAAAIYWNtZS1kbnMAAAAgICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8AAAOEAAAAAAAAACBAQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eXw=="
+  },
+  {
+    "name": "decomposed",
+    "fields": {
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "audience": "https://broker.example",
+      "requesterId": "requester-01",
+      "createdAt": 1700000000,
+      "expiresAt": 1700000120,
+      "profileId": "acme-dns",
+      "profileRevision": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+      "duration": 900,
+      "recipientKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+      "reason": "Renew café certificate"
+    },
+    "message": "AAAAG3JvZ2VyLmF3cy1yZXF1ZXN0LWludGVudC52MQAAAAthd3Mtc2Vzc2lvbgAAACAwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZgAAACAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAABZodHRwczovL2Jyb2tlci5leGFtcGxlAAAADHJlcXVlc3Rlci0wMQAAAABlU/EAAAAAAGVT8XgAAAAIYWNtZS1kbnMAAAAgICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8AAAOEAAAAGFJlbmV3IGNhZmXMgSBjZXJ0aWZpY2F0ZQAAACBAQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eXw=="
+  },
+  {
+    "name": "limit",
+    "fields": {
+      "requestId": "0123456789abcdef0123456789abcdef",
+      "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "audience": "https://broker.example",
+      "requesterId": "requester-01",
+      "createdAt": 1700000000,
+      "expiresAt": 1700000120,
+      "profileId": "acme-dns",
+      "profileRevision": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+      "duration": 900,
+      "recipientKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+      "reason": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    },
+    "message": "AAAAG3JvZ2VyLmF3cy1yZXF1ZXN0LWludGVudC52MQAAAAthd3Mtc2Vzc2lvbgAAACAwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZgAAACAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAABZodHRwczovL2Jyb2tlci5leGFtcGxlAAAADHJlcXVlc3Rlci0wMQAAAABlU/EAAAAAAGVT8XgAAAAIYWNtZS1kbnMAAAAgICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8AAAOEAAABAMOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6kAAAAgQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8="
+  }
+]

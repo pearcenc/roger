@@ -1,7 +1,9 @@
 # Proposed AWS Roles Anywhere credential release
 
-**Status: design draft; not implemented.** This document records the agreed
-extension for feature [#0012](../../../issues/0012-feature-med-new-aws-roles-anywhere.md).
+**Status: design draft; end-to-end feature not implemented.**
+The isolated [intent codec](../07-aws-intent.md) implements canonical bytes and
+field validation only; it enables no AWS request or provider operation. This document records the agreed
+extension for feature [#0012](../../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
 It does not change Roger 0.1's supported requests, routes or trust contracts.
 `AWS` IDs below reserve proposed requirements; implementation must promote the
 applicable contracts together with code and tests. Existing requirement IDs,
