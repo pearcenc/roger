@@ -73,7 +73,9 @@ An explicit [phone SSO compatibility check](../08-aws-sso-check.md) implements
 parts of AWS-007/012 without key enrollment or role credentials. Physical phone
 loopback return, token validation and browser cancellation were observed in #0014.
 The browser HTTP warning persists, and positive NFC YubiKey MFA remains unverified
-under #0012. The full enrollment requirements below remain open.
+under #0012. [Local key and certificate staging](../09-aws-local-keys.md) implements AWS-003/009/010
+and the local portion of AWS-020. Physical key observations and the full remote
+enrollment requirements below remain open.
 
 | ID | Proposed requirement |
 | --- | --- |

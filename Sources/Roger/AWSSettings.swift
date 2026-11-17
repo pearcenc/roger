@@ -195,10 +195,27 @@ struct AWSSettingsView: View {
                     }.disabled(disabled || input.isEmpty || model.configuredOrigin == nil)
                 }
             }
+            Section("Retained local key generations") {
+                if model.awsGenerationProtectionVerified {
+                    Text("Local key metadata protection verified: complete file protection and excluded from backup.")
+                }
+                if model.awsGenerations == nil, let message = model.awsGenerationMessage { Text(message) }
+                Text("Local staging is separate from AWS enrollment. Retained generations remain available for explicit cleanup after profile removal.")
+                ForEach(model.awsGenerationArchive.generations.filter { $0.origin == model.configuredOrigin }, id: \.id) { generation in
+                    if let profile = try? AWSProfile(generation.profile) {
+                        NavigationLink("Local generation " + generation.id) {
+                            AWSLocalKeysView(model: model, profile: profile, origin: generation.origin)
+                        }
+                    }
+                }
+            }
             ForEach(snapshot.profiles.filter { $0.origin == model.configuredOrigin }, id: \.profile.profileId) { entry in
                 Section {
                     if let profile = try? AWSProfile(entry.profile) {
                         AWSProfileDetails(profile: profile)
+                        NavigationLink("Review local AWS keys and certificates") {
+                            AWSLocalKeysView(model: model, profile: profile, origin: entry.origin)
+                        }.disabled(disabled)
                         Button("Check AWS sign-in compatibility") { authorizationReview = .init(profile: profile) }
                             .disabled(disabled)
                     }
@@ -277,15 +294,7 @@ struct AWSSettingsView: View {
 private struct AWSConfigurationValue: View {
     let title: String
     let value: String
-    @State private var expanded = false
-    var body: some View {
-        FieldBlock(title) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(DisplayText.sanitize(value)).lineLimit(expanded ? nil : 3).textSelection(.enabled)
-                Button(expanded ? "Show less" : "Show full text") { expanded.toggle() }.font(.caption)
-            }
-        }
-    }
+    var body: some View { PlainValue(title: title, value: value) }
 }
 
 private struct AWSProfileDetails: View {

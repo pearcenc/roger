@@ -136,6 +136,14 @@ public actor AWSTrustLedger {
         try await storage.save(candidate)
         archive = candidate; pending = nil
     }
+    /// Atomic snapshot validation for local-only key staging. This returns
+    /// configuration, never permission to enroll remotely or release credentials.
+    public func profileForLocalStaging(_ profileId: String, origin: String, expectedSequence: UInt64) throws -> AWSProfile {
+        try check(expectedSequence)
+        guard let entry = archive.profiles.first(where: { $0.origin == origin && $0.profile.profileId == profileId })
+        else { throw AWSTrustError.staleReview }
+        return try AWSProfile(entry.profile)
+    }
     /// Invoke only after explicit local review. Replacement clears all old grants,
     /// including when the same configuration is deliberately accepted again.
     public func accept(_ profile: AWSProfile, origin: String, expectedSequence: UInt64) async throws {

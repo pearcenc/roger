@@ -260,13 +260,33 @@ struct PlainValue: View {
     let title: String
     let value: String
     @State private var expanded = false
+    @State private var fullHeight: CGFloat = 0
+    @State private var collapsedHeight: CGFloat = 0
     var body: some View {
+        let sanitized = DisplayText.sanitize(value)
         FieldBlock(title) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(DisplayText.sanitize(value)).foregroundStyle(.primary).lineLimit(expanded ? nil : 3).textSelection(.enabled)
-                if value.count > 80 { Button(expanded ? "Show less" : "Show full text") { expanded.toggle() }.font(.caption) }
+                Text(sanitized).foregroundStyle(.primary)
+                    .lineLimit(expanded ? nil : 3).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        // Measure both layouts at the displayed width. Character
+                        // counts cannot predict wrapping or Dynamic Type truncation.
+                        Text(sanitized).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                            .hidden().accessibilityHidden(true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapsedHeight = $0 }
+                    }
+                    .background {
+                        Text(sanitized).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                            .hidden().accessibilityHidden(true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                    }
+                if fullHeight > collapsedHeight + 0.5 {
+                    Button(expanded ? "Show less" : "Show full text") { expanded.toggle() }.font(.caption)
+                }
             }
         }
+        .onChange(of: value) { _, _ in expanded = false }
     }
 }
 

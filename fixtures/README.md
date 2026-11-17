@@ -41,3 +41,10 @@ inputs with new throwaway keys/signatures and regenerates derivatives. Private
 reference keys stay under ignored, owner-only `.keys/`. Review and commit the
 public changes together after an intentional refresh. Live harness artifacts
 stay under ignored `build/` and never replace parser fixtures.
+
+`vectors/aws-certificates.json` contains deterministic public X.509 certificates
+from synthetic publicly known software keys. Regenerate with
+`python3 fixtures/generate-aws-certificates.py` (`cryptography >= 45`); use
+`--check` for a read-only comparison. Swift verifies the fixed template and Go
+independently verifies X.509 constraints/signatures, including 2050 time encoding.
+Never use these fixture identities as device or AWS authority.

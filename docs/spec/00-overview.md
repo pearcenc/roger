@@ -18,6 +18,7 @@ are in [the testing guide](../testing/README.md).
 | [04 SSH policy and hosts](04-ssh-policy-and-hosts.md) | Certificate shape, real enforcement limits, host enrollment, rotation |
 | [05 Secret release](05-secret-release.md) | Optional: the phone holds a 1Password token, reads an approved item itself, and returns it sealed to the requester |
 | [AWS phone SSO check](08-aws-sso-check.md) | Explicit runtime OIDC compatibility check; physical callback/MFA observation remains open |
+| [AWS local keys](09-aws-local-keys.md) | Local-only isolated enclave key staging and X.509 certificates; no usable AWS enrollment |
 | [AWS intent codec](07-aws-intent.md) | AWS profile proposals, library contracts and local profile/grant Settings; no AWS credential release yet |
 | [06 Audit and logging](06-audit-logging.md) | Audit events, service JSONL output, system logger collection |
 | [Go best practices](../go-best-practices.md) | Engineering standard for all Go code |

@@ -11,8 +11,11 @@ profile validation/revisions, local profile/grant Settings with protected storag
 and signed CLI proposal export/paste plus broker delivery with durable local
 decisions (#0013). The separate [SSO check](../docs/spec/08-aws-sso-check.md) was
 observed on the physical iPhone through token validation and browser cancellation
-(#0014). None of these enrolls AWS keys or releases AWS credentials. AWS infrastructure prepared outside this
-repository does not implement or validate that integration.
+(#0014). Isolated local key/certificate staging (#0016) and its main device
+validation (#0017) are implemented, with remaining edge checks in #0018. None
+of these remotely enrolls an AWS generation or releases AWS credentials. AWS
+infrastructure prepared outside this repository does not implement or validate
+that integration.
 The [proposed specification](../docs/spec/proposed/aws-roles-anywhere.md) records
 the intended behavior, with SSO confined to phone enrollment/recovery and routine
 credential acquisition through Secure Enclave-backed Roles Anywhere signing.
@@ -25,10 +28,16 @@ must never be used as routine release credentials or transferred to the CLI.
 
 ## What would close this
 
-The next AWS implementation slice is #0016: isolated Secure Enclave keys and
-X.509 certificate construction, without AWS anchor mutation or credential
-issuance. HTTPS callback exploration (#0015) is intentionally deferred and does
-not block that slice. The remaining capability requirements are:
+Local [key/certificate staging](../docs/spec/09-aws-local-keys.md) is implemented
+under #0016, with the main physical biometric/staging/protection flow observed
+in #0017 and remaining fault/invalidation observations tracked in #0018. It
+performs no AWS anchor mutation or credential issuance. The next implementation
+slice is [#0019](0019-story-med-new-aws-enrollment-and-anchor-reconciliation.md):
+enrollment state-machine and synthetic failure tests, followed by SSO/bootstrap
+integration, exact anchor replacement/readback, remote authentication verification
+and crash reconciliation before any generation can become usable. Routine
+credential release follows that enrollment slice. HTTPS callback exploration (#0015) remains intentionally deferred. The
+remaining capability requirements are:
 
 - Integrate the [isolated intent/request verification libraries](../docs/spec/07-aws-intent.md)
   into authenticated routing and local runtime trust, with persistent replay

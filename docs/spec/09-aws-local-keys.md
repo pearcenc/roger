@@ -1,0 +1,174 @@
+# Local AWS keys and certificates
+
+This implements AWS-003/009/010 and the local fail-closed portion of AWS-020.
+It stages local keys and public certificates only. There is no AWS enrollment,
+bootstrap credential, anchor mutation, CreateSession call or credential release.
+The [remaining enrollment design](proposed/aws-roles-anywhere.md#3-enrollment-and-certificate-custody)
+requires remote reconciliation before any generation can become usable.
+
+## Authority and key custody
+
+Settings offers **Review local AWS keys and certificates** for each accepted
+profile. Review displays the exact broker origin, profile ID, revision, OU,
+lifetimes and separate local-staging boundary. Confirmation captures the local
+trust sequence. `AWSGenerationLedger` in `AWSAuth` resolves that exact accepted
+profile/revision and sequence before reservation, after reservation and before
+saving completed certificates. Pending trust writes refuse staging. Profile
+changes during signing leave an interrupted attempt or a retained generation
+bound to the original revision; they never confer release authority.
+
+`AWSKeyStore` is an iOS adapter outside RogerCore. It generates separate permanent
+P-256 keys with `kSecAttrTokenIDSecureEnclave`, under the existing signed Keychain
+access group and a new `.aws.v1.<generation>.<ca|authentication>` namespace.
+Random generation IDs are scoped by protected metadata to exact origin, profile
+and accepted revision. No API imports/exports private keys. It does not reuse or
+modify SSH CA, transport, vault or callback keys, or signing identifiers.
+
+Both keys require `WhenUnlockedThisDeviceOnly`, `privateKeyUsage` and
+`biometryCurrentSet`. Every signature uses a new LAContext, zero allowable reuse,
+a biometric-only availability check, hidden passcode fallback and that exact
+key's access control evaluated for signing. The same context is bound to key
+lookup/signing and invalidated afterwards. Staging requests three separate
+signatures: CA self-signature, leaf signature by the CA, and an authentication-key
+signature over `roger.aws-local-key-check.v1:<generation>` plus the profile digest.
+The last proof is local and discarded. It establishes no remote authentication.
+Cancellation/failure leaves an interrupted reservation for explicit discard;
+there is no automatic signing retry. Public-reference checks do not exercise
+biometrics or prove a key remains valid for signing after biometric changes.
+
+Secure Enclave origin and fresh biometric behavior depend on the trusted iPhone
+implementation. Neither X.509 nor AWS attests that custody. Compilation, software
+keys and disk fakes are not physical-device evidence.
+
+## Fixed certificate template
+
+RogerCore constructs only a fixed X.509v3 DER template; it contains no Keychain,
+UI, networking or provider credentials. Certificates use ECDSA-SHA256 with absent
+AlgorithmIdentifier parameters, P-256 SubjectPublicKeyInfo and X9.62 DER `(r,s)`
+signatures. `P256Signature` strictly checks scalar ranges/encoding and verifies
+each CA signature before a certificate can be stored. Certificate validation
+reconstructs the entire expected template and requires byte equality, rejecting
+changes to issuer, subject, keys, generation, serials, validity or extensions.
+
+- CA: self-issued, critical BasicConstraints `CA=true,pathLen=0`, critical key
+  usage `keyCertSign`, noncritical SKI and AKI.
+- Leaf: CA issuer, critical BasicConstraints `CA=false`, critical key usage
+  `digitalSignature`, noncritical SKI and AKI matching the CA SKI.
+- Key identifiers: SHA-256 of the uncompressed X9.63 public point. SKI is an
+  identifier, not a signature algorithm or hardware attestation.
+- Subject: CN `roger-ca-<generation>` for the CA, `roger-<generation>` for the leaf,
+  then the accepted profile OU, encoded as UTF8String. CN is nonempty and stable
+  for that generation; replacement creates a new identity. Future leaf renewal
+  must preserve the authentication identity within the generation.
+- Serials: distinct random 16-byte positive magnitudes, with the first low bit
+  set to prevent a zero leading byte. The codec permits minimal nonzero positive
+  magnitudes up to 20 encoded octets, including any DER sign padding.
+- Local lifetime policy: notBefore is staging time minus 300 seconds; CA expiry
+  is staging time plus 5 × 365 days; leaf expiry is staging time plus 90 days
+  minus 300 seconds. Leaf validity is 90 days inclusive of skew and nests within
+  the CA. These are Roger defaults, not AWS-mandated durations. Codec bounds are
+  2020–9999, positive intervals, CA interval at most 5 × 366 days and leaf at most
+  90 days. UTCTime is used through 2049, GeneralizedTime thereafter.
+
+The template follows [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) and the
+[AWS trust-model constraints](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/trust-model.html).
+No test here establishes service acceptance or actual IAM authorization.
+AWS request-signature encoding and leaf renewal remain future work under #0012.
+
+## Durable local staging and cleanup
+
+`aws-local-generations.json` is an independent archive v1, capped at 1 MiB and
+64 generations. It stores only public settings, trust sequence, generation/key
+references, certificate plan and public certificates. Loads reject unknown,
+missing/null, duplicate or unsupported fields/states and verify stored templates
+and signatures. Atomic writes use complete file protection and backup exclusion
+inside the existing protected Application Support directory. Storage failure
+disables this feature independently of SSH/vault operation. At startup, an
+existing archive also undergoes a read-only check of its actual complete file
+protection and backup-exclusion attributes. Settings reports successful
+verification; unavailable or mismatched attributes disable local key staging.
+
+States are `creating` → `staged`, or either state → `deleting` → removed.
+There is deliberately no `active`, `enrolled` or `usable` state. A durable
+`creating` reservation precedes every key creation. An interrupted creation,
+including a partially created key pair, never resumes signing. The operator may
+stage a new generation explicitly while preserving every older generation.
+A completed staged generation is still not remotely enrolled or usable.
+
+An uncertain save retains the exact candidate and blocks mutations/reference
+checks until **Retry pending local save** saves the identical bytes. Retry
+never recreates keys or signs. Restart loads whichever archive was actually
+persisted: a pre-write failure can retain the earlier state, while a lost response
+or protection-metadata failure may have persisted the candidate. Nothing claims
+cross-resource transactionality or remote rollback.
+
+Explicit discard durably marks `deleting`, deletes only the two exact generation
+key tags (missing keys are idempotent), then removes its metadata. Restart or
+partial deletion requires another explicit discard. No automatic wildcard key
+sweep or deletion of another generation occurs. Retained generations remain
+accessible in Settings for their exact origin even after profile removal; broker
+reconnection is needed to show another origin's records. Missing/replaced keys
+fail the explicit reference check; they are never silently recreated. Loss or
+corruption of the metadata cannot reconstruct enrollment authority or establish
+remote revocation; unreferenced keys are never automatically adopted/deleted.
+Future enrollment must protect remotely active generations during cleanup.
+
+## Validation
+
+`awsCertificate` tests consume deterministic independently generated Python
+certificates, verify signatures/template equality, cover UTC/generalized time and
+reject bounds, key and generation substitutions and individual byte mutations.
+Go `internal/awscert` independently parses the same DER, verifies the chain and
+checks keys, serials, validity, names, extension criticality and constraints.
+`awsGeneration` tests use synthetic keys/storage for stage/replacement, stale
+trust, interrupted signing, missing keys, strict archives, uncertain saves with
+identical retry, restart and partial deletion. No automated check calls AWS.
+The main device flow was observed under #0017; remaining fault/invalidation and
+accessibility checks are in #0018, following the
+[device procedure](../testing/device.md#aws-local-key-staging).
+
+## Observed device behavior
+
+The operator completed local staging on the physical iPhone and reported three
+separate biometric authorizations. The resulting UI showed `staged` and
+**Not remotely enrolled or usable**. Public metadata read back from the phone
+contained the separate CA/authentication points and matching certificates.
+Independent Python parsing verified both certificate signatures, CA/leaf
+constraints and key usages, issuer, accepted synthetic OU, generation-bound CN,
+AKI/SKI binding, public-point correspondence and nested validity.
+
+The operator reported interrupted creation after cancelling each authorization
+prompt. Force-quit/relaunch preserved interrupted and staged records without an
+automatic biometric prompt; scoped interrupted cleanup preserved the staged
+generation. A second successful staging retained its predecessor. Removing the
+synthetic accepted profile retained access to its generations for explicit
+cleanup, with the revision shown as no longer accepted.
+
+The initial reported cleanup left three staged synthetic entries in the device
+archive. This was reconciled by counting the actual retained rows and explicitly
+discarding each remaining generation. Final device reads confirmed an empty
+archive, including after relaunch. The existing public SSH CA matched its
+pre-validation baseline byte for byte. The operator confirmed that the old
+accepted profile remained present. No claim is made about independently
+comparing transport/vault key references; those checks remain in #0018.
+
+Device filesystem metadata exposed the backup-exclusion attribute. The updated
+app's read-only check then verified actual complete-file-protection and backup
+exclusion attributes at startup, and the operator confirmed its success message.
+A bounded developer-tool read of the public archive failed while the operator
+held the phone locked and succeeded after unlocking. Developer services can
+also restrict locked-device access; that read failure alone does not identify
+the file's protection class or prove OS cryptographic enforcement.
+
+During the run, the operator found unnecessary **Show full text** links on fully
+visible values. The shared field view now compares full and three-line rendered
+heights at the displayed width; only actual truncation offers expansion. The
+operator observed that short-field links disappeared and a long synthetic name
+showed an ellipsis, expanded fully, then collapsed again. This last check used
+an unaccepted review only; it created no keys or local trust. Changes in Dynamic
+Type, orientation and VoiceOver remain unobserved under #0018.
+
+These observations establish the app flow and public output, not hardware
+attestation, a memory-erasure measurement or remote AWS acceptance. Missing-key
+and biometric-invalidation fault observations remain in #0018. No AWS operation,
+anchor change or biometric enrollment change was performed.

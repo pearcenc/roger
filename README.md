@@ -173,7 +173,9 @@ review one explicitly. Export mode makes no network request; neither mode calls 
 describe supported flags, local author trust and remaining limits. An accepted
 profile also offers an explicit [phone SSO compatibility check](docs/spec/08-aws-sso-check.md);
 it discards its OIDC tokens without enrolling keys or requesting role credentials.
-This check does not enforce or attest hardware MFA.
+This check does not enforce or attest hardware MFA. A separate
+[local key-staging review](docs/spec/09-aws-local-keys.md) creates isolated enclave
+keys and public certificates; it makes no AWS changes and cannot release credentials.
 
 ## Development references
 

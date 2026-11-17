@@ -153,3 +153,44 @@ cannot authorize reads/signatures and require the documented new enrollment.
 Record device/build, scenario, observation and limitations in the relevant issue
 closure. Clean up only the temporary containers/routes you created; keep or
 remove private local evidence deliberately, independently of source cleanup.
+
+## AWS local key staging
+
+Use synthetic public profile settings and preserve the app's existing signing
+identity and all unrelated local state. Installation is a separate operator
+action; source changes and unsigned CI do not authorize installing a build.
+No AWS account, SSO, anchor or role operation is needed for this procedure.
+
+1. Accept a synthetic profile for the intended exact broker origin, open **Review
+   local AWS keys and certificates**, review origin/revision/OU/lifetimes, then
+   explicitly confirm staging. Observe separate fresh biometric authorization
+   for CA self-signing, leaf signing and the authentication-key proof; do not
+   count software tests or a key-reference check as biometric evidence.
+2. Confirm the state says locally staged and never remotely enrolled/usable.
+   Record only public generation/fingerprint metadata as needed. Observe that
+   existing SSH, transport and vault identities remain unchanged.
+3. Cancel each biometric prompt in separate attempts. Relaunch after interruption;
+   the attempt must remain interrupted, with no automatic signing retry. Discard
+   only that attempt. Stage another generation and verify the prior staged
+   generation remains intact. Exercise explicit deletion and relaunch.
+4. Reopen Settings after profile replacement/removal. Retained generations remain
+   available for explicit cleanup under the same broker origin; an old revision
+   cannot be used to stage a current accepted profile silently.
+5. Confirm **Local key metadata protection verified: complete file protection
+   and excluded from backup** in AWS Settings after relaunch. This read-only
+   startup check inspects the actual archive attributes. Lock the phone and
+   attempt a bounded read of only the public metadata, then repeat unlocked;
+   developer services may independently refuse locked-device access, so a failed
+   read alone does not establish the protection class.
+6. Check Keychain attributes using a permitted local diagnostic without exposing
+   key material: distinct Secure Enclave CA/authentication tags per generation,
+   ThisDeviceOnly and biometric-current-set protection. Verify metadata complete
+   file protection and backup exclusion on the device. Observe lock/relaunch
+   behavior; successful atomic-write fakes do not cover that boundary.
+7. With explicit operator approval for changing device biometrics, observe key
+   invalidation and refusal to sign without silently creating replacement keys
+   or using passcode fallback. This optional destructive device-state check is
+   not implied by the code change. Keep it open if not performed.
+
+No stage proves remote Roles Anywhere acceptance, hardware MFA, remote revocation
+or release correctness. Those require the later enrollment/credential slices.

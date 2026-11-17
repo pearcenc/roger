@@ -98,3 +98,13 @@ duplicate protection, and real Mac loopback binding/receipt/cancellation; full S
 were observed under #0014. Which factor satisfied the IdP and positive NFC YubiKey
 verification remain open under #0012. No automated test calls AWS or changes an
 anchor.
+
+AWS local keys/certificates: `swift test --filter 'awsGeneration|awsCertificate'`
+and `go test -race ./internal/awscert`. Full Swift CI compiles the real unsigned
+Secure Enclave/Settings adapters. Deterministic public fixtures are regenerated
+with `python3 fixtures/generate-aws-certificates.py` (Python `cryptography >= 45`,
+used only for fixture regeneration); `--check` compares without writing. Swift
+and Go consume the committed fixture without that Python dependency. These
+checks establish no enclave custody, biometric behavior or AWS acceptance; follow
+[physical local-staging checks](device.md#aws-local-key-staging). The main device
+flow was observed in #0017; remaining fault/accessibility checks are in #0018.

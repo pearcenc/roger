@@ -8,6 +8,7 @@ AWS shapes. Strict request parsers, validated profiles/revisions, a pure phone
 verification gate, and local profile/grant acceptance with protected storage are
 implemented. Signed CLI proposals support file export/paste and authenticated
 broker delivery with durable configuration decisions and replay protection.
+[Local key/certificate staging](09-aws-local-keys.md) is implemented separately; remote
 AWS key enrollment, credential-request replay tracking, role-credential acquisition
 and credential delivery remain unimplemented. An explicit
 [phone SSO compatibility check](08-aws-sso-check.md) exercises OIDC separately
@@ -126,7 +127,9 @@ The operator pastes public profile JSON, explicitly opens its review, and accept
 it for the displayed exact broker origin. The review shows all validated settings,
 including account/role/anchor/profile, expected permission scope clearly labeled
 as descriptive, duration, SSO settings, OU and computed revision. Values are plain
-sanitized text with bounded lines and an explicit expansion control. Cancel
+sanitized text with a three-line collapsed limit. An expansion control appears
+only when the full rendered text exceeds that limit at the current width and
+Dynamic Type size. Cancel
 creates no record. No clipboard read is automatic. The explicit **Refresh proposals
 and retry saved decisions** Settings action fetches broker proposals; file paste
 and broker delivery use the same profile review path described below.
@@ -138,7 +141,8 @@ explicitly grants access. The selected identity/key must still match current
 local policy at confirmation. A saved grant permits asking; it performs no key
 enrollment, biometric authorization, AWS session creation or credential release.
 Configuration acceptance must never be interpreted as an enrolled/usable AWS key.
-The UI states that key enrollment and release are not available yet.
+The UI states that key enrollment and release are not available yet. Local key
+staging is a separate explicit review and never creates usable AWS enrollment.
 
 `AWSTrustLedger` owns an archive scoped by exact origin and local profile ID.
 Removing broker configuration hides its AWS records but retains them for an

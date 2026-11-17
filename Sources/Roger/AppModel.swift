@@ -6,6 +6,7 @@ import UIKit
 import os
 import RogerCore
 import OnePasswordCore
+import AWSAuth
 
 enum QueueStatus {
     case checking, current, unreachable
@@ -33,6 +34,11 @@ enum VaultConnectionStatus {
     var secretStore: SecretLedger?
     var selected: String?
     var enrollments: [RequesterEnrollment] = []
+    var awsGenerations: AWSGenerationLedger?
+    var awsGenerationArchive = AWSGenerationArchive()
+    var awsGenerationWritePending = false
+    var awsGenerationProtectionVerified = false
+    var awsGenerationMessage: String?
     var awsTrust: AWSTrustLedger?
     var awsArchive = AWSTrustArchive()
     var awsWritePending = false
@@ -94,6 +100,13 @@ enum VaultConnectionStatus {
                 let awsTrust = try AWSTrustLedger(archive: await awsDisk.load(), storage: awsDisk)
                 self.awsTrust = awsTrust; awsArchive = await awsTrust.snapshot()
             } catch { awsMessage = "AWS configuration storage is unavailable. Existing SSH and vault approvals are unaffected." }
+            do {
+                let disk = AWSGenerationStore(directory: directory)
+                let ledger = try AWSGenerationLedger(archive: await disk.load(), storage: disk, keys: AWSKeyStore())
+                let protectionVerified = try await disk.verifyProtection()
+                awsGenerations = ledger; awsGenerationArchive = await ledger.snapshot()
+                awsGenerationProtectionVerified = protectionVerified
+            } catch { awsGenerationMessage = "Local AWS key storage is unavailable. No enrollment is usable." }
             let disk = HistoryStore(directory: directory)
             let archive = try await disk.load()
             let store = try ApprovalLedger(records: archive.records, retiredRequestIDs: archive.retiredRequestIDs, storage: disk)

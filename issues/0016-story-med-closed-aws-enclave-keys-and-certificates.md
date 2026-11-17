@@ -68,3 +68,20 @@ this local workspace. It can supply runtime public settings and verify AWS
 prerequisites; treat those files as temporary/private coordination, reverify
 external state before use and never commit their deployment values or credentials.
 Any needed AWS changes or iPhone interaction must be coordinated with the operator.
+
+## Outcome
+
+Implemented local-only generation staging, independent protected archive,
+generation-scoped enclave adapters, explicit Settings review/replacement/cleanup
+and fixed verified X.509 construction. The [current contract](../docs/spec/09-aws-local-keys.md)
+records lifetime policy, interrupted/uncertain-save behavior and custody limits.
+Deterministic synthetic fixtures are independently parsed/verified by Go and
+checked against Swift's exact templates; regression coverage exercises local
+failure/restart/retry and substitution boundaries. Physical phone observations
+are explicitly deferred to #0017 with a maintained procedure. No AWS changes,
+installation, signing-input change or credential issuance occurred.
+
+Validation passed: `scripts/ci-swift.sh` (including unsigned iPhone release,
+signing tests and maintained fixture verification), `scripts/ci-go.sh`,
+`python3 fixtures/generate-aws-certificates.py --check`, `scripts/check-docs.py`
+and diff whitespace checks. These are software checks, not device observations.

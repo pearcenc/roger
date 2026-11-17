@@ -149,6 +149,11 @@ The broker holds no key that can sign an SSH certificate or open a sealed result
 
 ### 4.1 iOS app
 
+[Local AWS key staging](spec/09-aws-local-keys.md) separates pure certificate
+encoding in RogerCore, generation orchestration in AWSAuth, and enclave/Keychain,
+protected storage and Settings adapters in the iOS app. Staged generations have
+no remote enrollment or credential-release authority.
+
 AWS integration currently provides local Settings profile acceptance, separate
 requester grants, protected local storage, signed CLI proposal export/phone paste, authenticated broker proposal delivery
 with atomic local decisions, and pure request verification. It has
