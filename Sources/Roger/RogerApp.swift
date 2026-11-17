@@ -471,6 +471,11 @@ struct SettingsView: View {
                     Button("Create CA key") { Task { await model.createCA() } }.disabled(model.busy || model.fatal != nil)
                 }
             }
+            Section("AWS") {
+                NavigationLink("AWS profiles and requester grants") { AWSSettingsView(model: model) }
+                Text("Local configuration only. AWS key enrollment and credential release are not available yet.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             VaultTokenSettings(model: model)
             Section("Registered requesters") {
                 if let policy = model.policy, !policy.requesters.isEmpty {

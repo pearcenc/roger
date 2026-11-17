@@ -149,6 +149,11 @@ The broker holds no key that can sign an SSH certificate or open a sealed result
 
 ### 4.1 iOS app
 
+AWS integration currently provides local Settings profile acceptance, separate
+requester grants, protected local storage and pure request verification. It has
+no AWS key enrollment, broker routing or provider calls yet. The [AWS contracts](spec/07-aws-intent.md)
+describe the implemented boundary; feature #0012 tracks the remaining integration.
+
 The implemented app uses `AppModel` and SwiftUI views for queue, review and
 Settings behavior. Notification setup uses `AppModel`, `PushDelegate` and the
 token-free `RogerCore.PushSetup` state. `TokenStore`, `TokenReadAccess` and

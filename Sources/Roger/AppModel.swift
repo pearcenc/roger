@@ -33,6 +33,10 @@ enum VaultConnectionStatus {
     var secretStore: SecretLedger?
     var selected: String?
     var enrollments: [RequesterEnrollment] = []
+    var awsTrust: AWSTrustLedger?
+    var awsArchive = AWSTrustArchive()
+    var awsWritePending = false
+    var awsMessage: String?
     var requesterTrust: [RequesterTrust] = []
     private var trustURL: URL?
     private var bundledPolicy: PhonePolicy?
@@ -84,6 +88,11 @@ enum VaultConnectionStatus {
                 attributes: [.protectionKey: FileProtectionType.complete])
             var protected = directory; var values = URLResourceValues(); values.isExcludedFromBackup = true
             try protected.setResourceValues(values)
+            do {
+                let awsDisk = AWSTrustStore(directory: directory)
+                let awsTrust = try AWSTrustLedger(archive: await awsDisk.load(), storage: awsDisk)
+                self.awsTrust = awsTrust; awsArchive = await awsTrust.snapshot()
+            } catch { awsMessage = "AWS configuration storage is unavailable. Existing SSH and vault approvals are unaffected." }
             let disk = HistoryStore(directory: directory)
             let archive = try await disk.load()
             let store = try ApprovalLedger(records: archive.records, retiredRequestIDs: archive.retiredRequestIDs, storage: disk)

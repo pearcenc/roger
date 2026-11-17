@@ -70,3 +70,7 @@ AWS intent codec regression checks: `go test -race ./internal/api ./internal/int
 `python3 fixtures/generate-aws-intent.py` and `python3 fixtures/generate-aws-profile.py`.
 The [AWS library contracts](../spec/07-aws-intent.md) document signed request fixture
 regeneration. These checks do not exercise AWS or a phone.
+
+AWS local trust tests run with `swift test --filter awsTrust` (also in full Swift
+CI). They exercise synthetic archive/save failures and concurrent updates. UI,
+backup exclusion and device-lock observations remain tracked in #0012.

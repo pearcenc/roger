@@ -25,9 +25,9 @@ must never be used as routine release credentials or transferred to the CLI.
   fields, domain tags, nonce/replay rules, limits, route dispatch, error codes,
   sealed-result context and
   compatibility behavior without changing existing protocol version by accident.
-- Connect validated profile/revision records to explicit runtime trust review
-  and protected persistence; keep validation separate from acceptance. Specify
-  routing/discovery, requester grants and revocation,
+- Integrate the local profile/grant Settings and protected ledger with signed
+  broker/CLI proposals, routing/discovery and runtime key enrollment. Specify
+  requester grant publication and revocation,
   including authoritative versus merely descriptive permission scope. Define
   state transitions for interrupted enrollment, replacement and leaf renewal.
 - Verify actual iPhone OIDC registration/callback/authorize/token behavior before
@@ -41,6 +41,9 @@ must never be used as routine release credentials or transferred to the CLI.
   signing fixtures; test recipient/root/role/anchor substitutions, stale revisions,
   mixed request shapes, replay, cancellation, provider uncertainty, crash recovery,
   credential/log exclusion and immutable decisions.
+- Observe the actual profile import/replacement, separate requester-grant review
+  and revocation Settings flow, relaunch, device-lock protection and backup
+  exclusion for the trust archive. Software disk fakes do not cover these checks.
 - Observe real phone custody/enrollment, certificate renewal and invalidation,
   correct OU/root/anchor authentication, wrong role/identity/anchor denials, a
   900-second session including attempted longer duration, and revocation/recovery.

@@ -17,7 +17,7 @@ are in [the testing guide](../testing/README.md).
 | [03 Broker and roger](03-broker.md) | Go broker service and `roger` requester CLI |
 | [04 SSH policy and hosts](04-ssh-policy-and-hosts.md) | Certificate shape, real enforcement limits, host enrollment, rotation |
 | [05 Secret release](05-secret-release.md) | Optional: the phone holds a 1Password token, reads an approved item itself, and returns it sealed to the requester |
-| [AWS intent codec](07-aws-intent.md) | Isolated AWS signing bytes, profile validation and request verification; no AWS request API yet |
+| [AWS intent codec](07-aws-intent.md) | AWS library contracts and local profile/grant Settings; no AWS credential release yet |
 | [06 Audit and logging](06-audit-logging.md) | Audit events, service JSONL output, system logger collection |
 | [Go best practices](../go-best-practices.md) | Engineering standard for all Go code |
 | [Testing](../testing/README.md) | Automated suites, public fixtures and reusable harnesses |

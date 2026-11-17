@@ -4,9 +4,10 @@ The Go `internal/wire` and Swift `RogerCore` libraries implement an isolated
 canonical AWS credential-release intent codec. This is a foundation for
 [#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md), not an enabled
 AWS request API. Existing broker routes and phone approval dispatch still reject
-AWS shapes. Separate strict request parsers, validated profile records with revision digests,
-and a pure phone verification gate are implemented. Enrollment, profile acceptance/persistence, replay tracking,
-routing, provider use and delivery remain unimplemented. The remaining
+AWS shapes. Strict request parsers, validated profiles/revisions, a pure phone
+verification gate, and local profile/grant acceptance with protected storage are
+implemented. AWS key enrollment, broker proposals/routing, replay tracking,
+provider use and delivery remain unimplemented. The remaining
 requirements remain in the [design draft](proposed/aws-roles-anywhere.md).
 
 ## Canonical bytes
@@ -64,9 +65,9 @@ inferring a vault request from `recipientKey` (AWS-013).
 against a caller-supplied `AWSLocalGrant` from local trust. It requires an exact
 requester ID, local profile ID and revision match (AWS-006/013). It rejects
 `now >= expiresAt`, creation over 90 seconds in the future, and a broker clock
-offset over 90 seconds. `AWSLocalGrant` does not accept proposals or establish
-trust; future runtime acceptance must supply these records independently of
-broker assertions. Verification is not biometric approval or a provider permit.
+offset over 90 seconds. `AWSLocalGrant` itself does not accept proposals or establish
+trust. The local ledger below resolves its records independently of broker
+assertions. Verification is not biometric approval or a provider permit.
 The future provider pipeline must repeat verification with the current local
 grant before provider use, and recheck the deadline after the provider returns.
 Replay storage, grant revocation persistence and that pipeline remain under #0012.
@@ -75,8 +76,8 @@ Replay storage, grant revocation persistence and that pipeline remain under #001
 
 Go `awsprofile.Parse` and Swift `AWSProfile.load` implement profile shape and
 revision portions of AWS-006. They validate public settings with the existing
-64 KiB/object/strict-JSON boundary, without accepting proposals, persisting trust,
-enrolling keys or contacting AWS. Every field is required and non-null:
+64 KiB/object/strict-JSON boundary. Profile validation alone accepts no proposal,
+persists no trust, enrolls no key and contacts no AWS service. Every field is required and non-null:
 
 | Field | Roger initial accepted subset |
 | --- | --- |
@@ -113,6 +114,72 @@ requests. Requester grants remain separate approvals, not profile settings.
 requester to the validated profile's computed revision; validation alone creates
 no trust and releases no credentials.
 
+## Local profile acceptance and requester grants
+
+The Settings **AWS profiles and requester grants** screen implements the manual
+local-review portion of AWS-004/005 and revision-bound trust from AWS-006/013.
+The operator pastes public profile JSON, explicitly opens its review, and accepts
+it for the displayed exact broker origin. The review shows all validated settings,
+including account/role/anchor/profile, expected permission scope clearly labeled
+as descriptive, duration, SSO settings, OU and computed revision. Values are plain
+sanitized text with bounded lines and an explicit expansion control. Cancel
+creates no record. No clipboard read is automatic and no proposal is fetched.
+Authenticated broker/CLI proposals remain unimplemented.
+
+Profile acceptance and requester grants are separate actions. After acceptance,
+the operator selects a locally trusted requester from the current phone policy,
+reviews its label, ID and exact key fingerprint beside the full profile, and
+explicitly grants access. The selected identity/key must still match current
+local policy at confirmation. A saved grant permits asking; it performs no key
+enrollment, biometric authorization, AWS session creation or credential release.
+Configuration acceptance must never be interpreted as an enrolled/usable AWS key.
+The UI states that key enrollment and release are not available yet.
+
+`AWSTrustLedger` owns an archive scoped by exact origin and local profile ID.
+Removing broker configuration hides its AWS records but retains them for an
+explicit reconnection to that same origin; another origin never inherits them.
+Stored AWS grants are independent of SSH/vault grants and remain until explicitly
+revoked or cleared by profile replacement.
+Accepting or replacing a profile clears all its previous requester grants, even
+when deliberately accepting identical settings again. Grant removal and profile
+removal change local permission only; they do not disable an AWS trust anchor or
+revoke AWS sessions (AWS-019). `verify` resolves the current stored profile and
+requester key into `AWSVerifiedRequest`. Previously verified snapshots are not
+provider permits: the future acquisition pipeline must recheck current local
+trust before every provider call.
+
+Every mutation compares the archive's persisted uint64 sequence with the sequence
+captured by the review, increments it without wrapping, and atomically saves the
+entire candidate before exposing new trust. The UI captures the sequence from the same snapshot as the displayed record;
+grant confirmation also checks the explicitly reviewed profile revision. Sequence
+checking prevents stale reviews from overwriting replacement/revocation, including remove-and-reaccept
+of the same profile. While a save is in flight, concurrent mutations and AWS
+verification fail closed. After an error, the pending candidate is retained,
+all AWS verification/mutations remain blocked, and **Retry pending save** saves
+the identical update without a new trust decision. Serialization uses sorted
+keys so retry bytes are identical. The previous confirmed snapshot may still be
+displayed alongside the explicit pending-save status.
+
+The iOS `AWSTrustStore` writes only public profile settings and approved requester
+public keys to `aws-trust.json` in the existing protected Application Support
+folder. Atomic writes use complete file protection and set backup exclusion;
+metadata-write failure is treated as an uncertain save too. Startup strictly
+validates the archive, revalidates all profiles/keys and rejects duplicate scope
+records/grants, unknown/missing/null fields and unsupported archive version. It
+caps the archive at 1 MiB, 32 profile records, 64 grants per profile and 512 total
+grants. Corruption/unavailability disables AWS configuration independently of
+SSH/vault features. The archive version is independent of protocol/database and
+software versions.
+
+A failed save is not successful revocation: if the process ends before a failed
+pre-write is retried, startup can only load the previous durable permissions.
+An error after replacement may instead leave the new permissions on disk. The UI
+reports uncertainty and never claims the requested update succeeded. The runtime
+blocks AWS verification until the pending write succeeds; no design here proves
+revocation of an AWS session or hardware protection through software tests.
+Device lock/backup behavior and the actual Settings flow still require physical
+phone observation under #0012.
+
 ## Verification
 
 `fixtures/generate-aws-intent.py` independently generates public canonical vectors
@@ -140,3 +207,8 @@ SHA-256 revision. Go tests mutate every variable setting; fixed version/duration
 changes are rejected. Swift tests prove profile replacement rejects a previously
 valid request at the local verification gate. The Go parser has fuzz seeds from
 all shared profile cases. These checks exercise no AWS account or device.
+
+`swift test --filter awsTrust` covers separate acceptance/grant authority,
+origin scoping, restart, replacement/revocation, stale review sequences, archive
+corruption/bounds, suspended-save concurrency, before/after-write errors and exact
+retry. The disk fakes do not establish iOS file protection or observe UI behavior.
