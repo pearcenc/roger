@@ -35,9 +35,12 @@ must never be used as routine release credentials or transferred to the CLI.
   publication, credential-request routing/discovery and revocation,
   including authoritative versus merely descriptive permission scope. Define
   state transitions for interrupted enrollment, replacement and leaf renewal.
-- Verify actual iPhone OIDC registration/callback/authorize/token behavior before
-  choosing callback plumbing. Observe Google NFC YubiKey MFA with the operator;
-  do not infer it from ephemeral mode or software tests.
+- Integrate the runtime SSO check observed in #0014 into enrollment, preserving
+  exact loopback/PKCE/state binding and its documented HTTP-warning limitation.
+  Observe positive Google NFC YubiKey MFA and establish the actual IdP factor
+  policy with the operator. Passkey offer/credential filling and no separate NFC
+  prompt were observed; do not infer verified MFA from private mode or successful
+  token exchange.
 - Implement the proposed contracts with isolated enclave keys, X.509 construction,
   request signing, phone approval, ciphertext-only retry, broker routing and
   flags-only CLI proposal/command consumption. Promote implemented contracts into

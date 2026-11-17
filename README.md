@@ -170,7 +170,10 @@ profile configuration and separate requester grants. `roger aws propose-profile`
 supports `--out FILE` for signed public file export/phone paste, or `--submit`
 for authenticated broker delivery. In phone AWS Settings, refresh proposals and
 review one explicitly. Export mode makes no network request; neither mode calls AWS. The [AWS contracts and command example](docs/spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
-describe supported flags, local author trust and remaining limits.
+describe supported flags, local author trust and remaining limits. An accepted
+profile also offers an explicit [phone SSO compatibility check](docs/spec/08-aws-sso-check.md);
+it discards its OIDC tokens without enrolling keys or requesting role credentials.
+This check does not enforce or attest hardware MFA.
 
 ## Development references
 

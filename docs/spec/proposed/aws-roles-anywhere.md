@@ -5,7 +5,8 @@ The isolated [intent and request verification libraries](../07-aws-intent.md)
 implement canonical bytes, strict intake, profile validation/revisions, a pure
 phone verification gate, signed CLI proposal export/paste and broker delivery, and local Settings
 acceptance/grant storage with durable proposal decisions. They enable
-no AWS credential route or provider operation. This document records the agreed
+no AWS role-credential route or anchor operation. The separate SSO check below
+can contact Identity Center only during an explicit phone compatibility attempt. This document records the agreed
 extension for feature [#0012](../../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
 It does not change Roger 0.1's supported requests, routes or trust contracts.
 `AWS` IDs below reserve proposed requirements; implementation must promote the
@@ -67,6 +68,12 @@ defines signed export/intake. The [broker proposal contracts](../07-aws-intent.m
 define routing and durable configuration decisions; AWS enrollment remains under #0012.
 
 ## 3. Enrollment and certificate custody
+
+An explicit [phone SSO compatibility check](../08-aws-sso-check.md) implements
+parts of AWS-007/012 without key enrollment or role credentials. Physical phone
+loopback return, token validation and browser cancellation were observed in #0014.
+The browser HTTP warning persists, and positive NFC YubiKey MFA remains unverified
+under #0012. The full enrollment requirements below remain open.
 
 | ID | Proposed requirement |
 | --- | --- |

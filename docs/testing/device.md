@@ -106,6 +106,39 @@ changes/revoked uploaders cannot expose a prior catalog. Removal is an
 administrative API operation, not a Settings button. Actual secret release still
 requires approval and compares the current name independently of the catalog.
 
+## AWS SSO compatibility
+
+This check is separate from AWS enrollment. It obtains/discards an SSO access
+token, not role credentials, and performs no trust-anchor mutation. Follow
+[the current contract](../spec/08-aws-sso-check.md). Physical results remain under
+#0014 until actually observed.
+
+1. Have the AWS operator verify the Identity Center Issuer URL and SSO region
+   against the active instance (console or documented live-instance derivation). Keep the value on the phone/private coordination surface; do not
+   infer it from the portal start URL or copy credentials into a fixture.
+2. Build/install with the existing identifiers and policy through the signing
+   guide. Do not run setup/identity replacement or change a running broker.
+3. Open Settings → AWS profiles and requester grants. Accept/review the intended
+   public profile if necessary; profile acceptance still grants no requester.
+4. Under the accepted profile choose **Check AWS sign-in compatibility**. Verify
+   the profile/portal/region, paste the verified Issuer URL, review the human SSO
+   access disclosure, then acknowledge it and start the check.
+5. Observe registration. If rejected, record only the fixed category/stage and
+   stop; coordinate the loopback callback candidate with the AWS operator. Do not silently
+   substitute device flow or change the anchor. Do not export raw responses.
+6. If the browser opens, verify the intended organization/federation and perform
+   the sign-in. Observe whether Google actually requests NFC YubiKey MFA and
+   whether the phone can complete it. Private mode alone is not evidence.
+7. Observe return to Roger and the token-exchange result. Record device/OS/build,
+   callback accepted or rejected, final stage/category and the actual MFA event
+   (or absence). Do not capture codes, tokens, client secrets or authorization URLs.
+8. Exercise explicit cancellation and a fresh attempt. Verify cancellation does
+   not continue to token exchange. A fresh attempt must get new state/verifier
+   and client registration; the app shows no enrollment-ready state afterward.
+
+Do not claim later AWS role/OU/anchor authentication, session duration, renewal
+or credential delivery from this compatibility check. Those remain under #0012.
+
 ## Recovery and destructive drills
 
 Run independent recovery, CA overlap/removal, KRL revocation and broker phone

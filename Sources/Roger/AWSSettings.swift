@@ -70,6 +70,10 @@ private struct AWSProfileReview: Sendable {
     let authorLabel: String?
     let authorFingerprint: String?
 }
+private struct AWSAuthorizationReview: Identifiable {
+    let id = UUID()
+    let profile: AWSProfile
+}
 private struct AWSGrantReview: Identifiable, Sendable {
     let id: String
     let label: String
@@ -83,6 +87,7 @@ struct AWSSettingsView: View {
     @State private var input = ""
     @State private var review: AWSProfileReview?
     @State private var grantReview: AWSGrantReview?
+    @State private var authorizationReview: AWSAuthorizationReview?
     @State private var inputError: String?
     private var disabled: Bool { model.busy || model.awsTrust == nil || model.awsWritePending }
     var body: some View {
@@ -194,6 +199,8 @@ struct AWSSettingsView: View {
                 Section {
                     if let profile = try? AWSProfile(entry.profile) {
                         AWSProfileDetails(profile: profile)
+                        Button("Check AWS sign-in compatibility") { authorizationReview = .init(profile: profile) }
+                            .disabled(disabled)
                     }
                     Text("Configuration accepted; AWS enrollment is not implemented.").foregroundStyle(.secondary)
                     ForEach(entry.grants, id: \.requesterId) { grant in
@@ -234,6 +241,7 @@ struct AWSSettingsView: View {
         }
         .navigationTitle("AWS configuration")
         .onChange(of: model.configuredOrigin) { _, _ in model.awsProposals = []; review = nil; grantReview = nil; input = "" }
+        .sheet(item: $authorizationReview) { AWSAuthorizationCheckView(profile: $0.profile) }
         .sheet(item: $grantReview) { grant in
             NavigationStack {
                 Form {

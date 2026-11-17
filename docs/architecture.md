@@ -152,7 +152,13 @@ The broker holds no key that can sign an SSH certificate or open a sealed result
 AWS integration currently provides local Settings profile acceptance, separate
 requester grants, protected local storage, signed CLI proposal export/phone paste, authenticated broker proposal delivery
 with atomic local decisions, and pure request verification. It has
-no AWS key enrollment, credential-request routing or provider calls yet. The [AWS contracts](spec/07-aws-intent.md)
+no AWS key enrollment, credential-request routing or credential issuance yet.
+The separate `AWSAuth` module and an iOS AuthenticationServices adapter provide
+an explicit [SSO compatibility check](spec/08-aws-sso-check.md) for accepted
+profiles. AWSAuth owns transient OIDC state and provider networking; RogerCore
+supplies only generic strict-JSON validation. The broker receives no OIDC material.
+Phone callback/token exchange and browser cancellation have been observed;
+which factor satisfied the IdP policy remains unverified. The [AWS contracts](spec/07-aws-intent.md)
 describe the implemented boundary; feature #0012 tracks the remaining integration.
 
 The implemented app uses `AppModel` and SwiftUI views for queue, review and

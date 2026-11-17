@@ -8,8 +8,10 @@ AWS shapes. Strict request parsers, validated profiles/revisions, a pure phone
 verification gate, and local profile/grant acceptance with protected storage are
 implemented. Signed CLI proposals support file export/paste and authenticated
 broker delivery with durable configuration decisions and replay protection.
-AWS key enrollment, credential-request replay tracking, provider use and credential
-delivery remain unimplemented. The remaining
+AWS key enrollment, credential-request replay tracking, role-credential acquisition
+and credential delivery remain unimplemented. An explicit
+[phone SSO compatibility check](08-aws-sso-check.md) exercises OIDC separately
+without role credentials or anchor operations. The remaining
 requirements remain in the [design draft](proposed/aws-roles-anywhere.md).
 
 ## Canonical bytes

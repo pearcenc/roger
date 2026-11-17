@@ -32,6 +32,7 @@ access must be available. Linux can verify Go-produced fixtures with
 
 | Location | Coverage |
 | --- | --- |
+| `Tests/AWSAuthTests/` | Synthetic OIDC registration/token responses, PKCE, exact one-use callbacks, endpoint substitution and cancellation |
 | `Tests/RogerCoreTests/` | Wire/certificate codecs, signatures, policy, approval/history durability, secret projection/sealing, connection and publication adapters |
 | `Tests/OnePasswordCoreTests/` | Module pin, Extism/HTTP limits, fuel/deadline boundaries, fixed errors, session authorization/cache isolation; real pinned core with an intentionally invalid token |
 | `internal/api/`, `internal/wire/`, `internal/sshcert/`, `internal/sealed/` tests | Strict JSON, signed messages, independent certificate verification and HPKE opening |
@@ -89,3 +90,11 @@ expiry, concurrent immutable decisions, restart and process crash/dropped respon
 profile/handled-ID saving, uncertain saves and duplicate delivery after a later
 grant. Settings refresh, actual phone review/lock/backup and relaunch still require
 physical observation under #0012; these tests need no AWS account or phone.
+
+AWS SSO compatibility: `swift test --filter 'awsAuthorization|awsLoopback'` exercises synthetic
+flow/HTTP/parser failures, ignored token extensions with strict required-field/
+duplicate protection, and real Mac loopback binding/receipt/cancellation; full Swift CI also compiles the iPhone browser adapter.
+[Physical callback/token/cancellation checks](device.md#aws-sso-compatibility)
+were observed under #0014. Which factor satisfied the IdP and positive NFC YubiKey
+verification remain open under #0012. No automated test calls AWS or changes an
+anchor.

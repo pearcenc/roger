@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [
         .library(name: "RogerCore", targets: ["RogerCore"]),
+        .library(name: "AWSAuth", targets: ["AWSAuth"]),
         .library(name: "OnePasswordCore", targets: ["OnePasswordCore"]),
         .executable(name: "Roger", targets: ["Roger"]),
     ],
@@ -14,10 +15,12 @@ let package = Package(
                             revision: "09b5718094c62495c137817a214c025c29656969")],
     targets: [
         .target(name: "RogerCore"),
+        .target(name: "AWSAuth", dependencies: ["RogerCore"]),
         .target(name: "OnePasswordCore", dependencies: [.product(name: "WasmKit", package: "WasmKit")]),
         .executableTarget(name: "RogerPolicyCheck", dependencies: ["RogerCore"]),
-        .executableTarget(name: "Roger", dependencies: ["RogerCore", "OnePasswordCore"]),
+        .executableTarget(name: "Roger", dependencies: ["RogerCore", "OnePasswordCore", "AWSAuth"]),
         .testTarget(name: "RogerCoreTests", dependencies: ["RogerCore"]),
+        .testTarget(name: "AWSAuthTests", dependencies: ["AWSAuth"]),
         .testTarget(name: "OnePasswordCoreTests", dependencies: [
             "OnePasswordCore", .product(name: "WAT", package: "WasmKit"),
         ]),
