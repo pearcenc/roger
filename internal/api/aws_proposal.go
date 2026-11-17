@@ -59,3 +59,24 @@ func (r AWSProfileProposal) String() string { return "[AWS profile proposal reda
 
 // LogValue redacts the whole proposal from structured logs.
 func (r AWSProfileProposal) LogValue() slog.Value { return slog.StringValue(r.String()) }
+
+// AWSProposalDecision is immutable; acceptance acknowledges configuration only.
+type AWSProposalDecision struct {
+	V        int    `json:"v"`
+	Decision string `json:"decision"`
+}
+
+// AWSProposalState never contains provider state or credential material.
+type AWSProposalState struct {
+	V          int                 `json:"v"`
+	ProposalID string              `json:"proposalId"`
+	State      string              `json:"state"`
+	ExpiresAt  uint64              `json:"expiresAt"`
+	Proposal   *AWSProfileProposal `json:"proposal,omitempty"`
+}
+
+// AWSProposalQueue lists identifiers only, keeping responses bounded.
+type AWSProposalQueue struct {
+	V         int      `json:"v"`
+	Proposals []string `json:"proposals"`
+}

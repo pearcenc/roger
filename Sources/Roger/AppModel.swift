@@ -37,6 +37,7 @@ enum VaultConnectionStatus {
     var awsArchive = AWSTrustArchive()
     var awsWritePending = false
     var awsMessage: String?
+    var awsProposals: [AWSProfileProposal] = []
     var requesterTrust: [RequesterTrust] = []
     private var trustURL: URL?
     private var bundledPolicy: PhonePolicy?
@@ -290,7 +291,7 @@ enum VaultConnectionStatus {
         guard !busy else { return }
         pushUploadTask?.cancel(); pushUploadTask = nil
         vaultCatalogStatus = [:]; vaultCatalogMessage = [:]
-        client = nil; configuredOrigin = nil; brokerURLInput = ""
+        awsProposals = []; client = nil; configuredOrigin = nil; brokerURLInput = ""
         registered = false; hasBrokerRegistration = false
         pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil
         connection = "Not configured"; lastContact = nil; serverTime = nil

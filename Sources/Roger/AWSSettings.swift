@@ -3,6 +3,49 @@ import SwiftUI
 import RogerCore
 
 extension AppModel {
+    /// Settings refresh retries handled queue entries without reopening their review.
+    func refreshAWSProposals() async {
+        guard !busy, let client, let origin = configuredOrigin, let awsTrust, let policy else { return }
+        busy = true; defer { busy = false }
+        do {
+            let ids = try await client.awsProposals()
+            var pending: [AWSProfileProposal] = []
+            for id in ids {
+                let envelope = try await client.awsProposal(id)
+                guard configuredOrigin == origin else { return }
+                guard envelope.state == "pending", let proposal = envelope.proposal else { continue }
+                if let record = try await awsTrust.handled(proposal, origin: origin) {
+                    try await client.submitAWSProposal(record)
+                } else {
+                    // Untrusted broker data never becomes a review or local trust.
+                    _ = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy, audience: origin, now: now)
+                    pending.append(proposal)
+                }
+            }
+            awsProposals = pending
+            awsMessage = "Proposal queue refreshed. Accepted configuration does not enroll AWS keys."
+        } catch {
+            awsProposals = []
+            awsMessage = "Proposal delivery is unavailable or failed local verification. Saved decisions remain unchanged; refresh to retry."
+        }
+    }
+    func decideAWSProposal(_ proposal: AWSProfileProposal, decision: String, origin: String, sequence: UInt64) async {
+        guard let policy, configuredOrigin == origin else { return }
+        let timestamp = now
+        let deliver = awsProposals.contains { $0.proposalId == proposal.proposalId }
+        await updateAWSTrust {
+            try await $0.decideProposal(proposal, decision: decision, policy: policy,
+                                       origin: origin, now: timestamp, expectedSequence: sequence)
+        }
+        guard !awsWritePending, let awsTrust,
+              let record = try? await awsTrust.handled(proposal, origin: origin) else { return }
+        awsProposals.removeAll { $0.proposalId == proposal.proposalId }
+        if deliver, configuredOrigin == origin, let client {
+            do { try await client.submitAWSProposal(record) }
+            catch { awsMessage = "Configuration decision saved. Refresh proposals to retry delivery; the profile will not be applied again." }
+        }
+    }
+
     func updateAWSTrust(_ action: @Sendable (AWSTrustLedger) async throws -> Void) async {
         guard !busy, let awsTrust else { return }
         busy = true; defer { busy = false }
@@ -83,8 +126,12 @@ struct AWSSettingsView: View {
                                     _ = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy,
                                                                        audience: captured.origin, now: model.now)
                                 }
-                                await model.updateAWSTrust {
-                                    try await $0.accept(captured.profile, origin: captured.origin, expectedSequence: captured.sequence)
+                                if let proposal = captured.proposal {
+                                    await model.decideAWSProposal(proposal, decision: "accepted", origin: captured.origin, sequence: captured.sequence)
+                                } else {
+                                    await model.updateAWSTrust {
+                                        try await $0.accept(captured.profile, origin: captured.origin, expectedSequence: captured.sequence)
+                                    }
                                 }
                                 self.review = nil; input = ""
                             } catch {
@@ -93,9 +140,31 @@ struct AWSSettingsView: View {
                             }
                         }
                     }.disabled(disabled)
+                    if let proposal = review.proposal {
+                        Button("Deny proposal", role: .destructive) {
+                            Task {
+                                await model.decideAWSProposal(proposal, decision: "denied", origin: review.origin, sequence: review.sequence)
+                                self.review = nil; input = ""
+                            }
+                        }.disabled(disabled)
+                    }
                     Button("Cancel review", role: .cancel) { self.review = nil }
                 }
             } else {
+                Section("Broker profile proposals") {
+                    Button("Refresh proposals and retry saved decisions") { Task { await model.refreshAWSProposals() } }
+                        .disabled(disabled || model.configuredOrigin == nil)
+                    ForEach(model.awsProposals, id: \.proposalId) { proposal in
+                        Button("Review proposal " + proposal.proposalId) {
+                            do {
+                                guard let origin = model.configuredOrigin, let policy = model.policy else { return }
+                                let verified = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy, audience: origin, now: model.now)
+                                review = .init(profile: verified.profile, origin: origin, sequence: snapshot.sequence,
+                                               proposal: proposal, authorLabel: verified.author.label, authorFingerprint: verified.authorFingerprint)
+                            } catch { inputError = "Proposal expired or is no longer trusted." }
+                        }.disabled(disabled)
+                    }
+                }
                 Section("Import profile configuration") {
                     Text("Paste public profile JSON or a signed CLI proposal. A signed proposal author must already be trusted on this phone.")
                     TextEditor(text: $input).frame(minHeight: 120)
@@ -164,7 +233,7 @@ struct AWSSettingsView: View {
             }
         }
         .navigationTitle("AWS configuration")
-        .onChange(of: model.configuredOrigin) { _, _ in review = nil; grantReview = nil; input = "" }
+        .onChange(of: model.configuredOrigin) { _, _ in model.awsProposals = []; review = nil; grantReview = nil; input = "" }
         .sheet(item: $grantReview) { grant in
             NavigationStack {
                 Form {

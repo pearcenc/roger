@@ -36,7 +36,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 
 | ID | Requirement |
 | --- | --- |
-| AUD-002 | Every audit event has `schemaVersion`, a random `processId` generated at process start, a per-process `sequence` assigned in emission order, a UTC `timestamp`, `brokerId`, `event`, and `outcome`. The tuple of `brokerId`, `processId`, and `sequence` identifies an event; sequences restart for each process and are not durable counters. Where relevant an event adds request ID, requester ID, approver fingerprint, host ID, item ID, CA fingerprint, serial, leaf fingerprint, the digest of a sealed result, and configuration digests. Serials and sequences are decimal strings. |
+| AUD-002 | Every audit event has `schemaVersion`, a random `processId` generated at process start, a per-process `sequence` assigned in emission order, a UTC `timestamp`, `brokerId`, `event`, and `outcome`. The tuple of `brokerId`, `processId`, and `sequence` identifies an event; sequences restart for each process and are not durable counters. Where relevant an event adds proposal ID, request ID, requester ID, approver fingerprint, host ID, item ID, CA fingerprint, serial, leaf fingerprint, the digest of a sealed result, and configuration digests. Serials and sequences are decimal strings. |
 
 ## 3. Required events
 
@@ -87,3 +87,9 @@ A crash, blocked or unavailable logger, or downstream retention policy can lose 
 | ID | Requirement |
 | --- | --- |
 | AUD-017 | Audit records are designed to correlate with two independent sources by request ID, CA fingerprint, serial, and leaf fingerprint: the phone's own decision history (IOS-031) and the target host's `sshd` authentication log. A secret request has no `sshd` log. Its records correlate by request ID, item ID, and the digest of the sealed result, between the broker's events and the phone's history (SEC-019); 1Password's own record of the service account's activity, where the operator's account provides one, is a third source that Roger neither reads nor controls. Documentation states that an SSH certificate audit trail does not record commands, and that command or session recording is outside this feature. |
+
+AWS configuration proposal events are `aws.profile.proposed` and
+`aws.profile.decided`, emitted after commit for new proposals/decisions only.
+They allow proposal ID, author ID or phone fingerprint, and outcome; proposal
+bodies/settings/signatures and provider data are excluded. They prove broker
+queue state only, never AWS enrollment or issuance.

@@ -8,7 +8,7 @@
 Roger releases SSH certificates and 1Password secrets only. The implemented
 [AWS foundation](../docs/spec/07-aws-intent.md) includes intent/request verification,
 profile validation/revisions, local profile/grant Settings with protected storage,
-and signed CLI proposal export/phone paste verification. None of these enrolls
+and signed CLI proposal export/paste plus broker delivery with durable local decisions. None of these enrolls
 AWS keys or releases AWS credentials. AWS infrastructure prepared outside this
 repository does not implement or validate that integration.
 The [proposed specification](../docs/spec/proposed/aws-roles-anywhere.md) records
@@ -29,10 +29,9 @@ must never be used as routine release credentials or transferred to the CLI.
   fields, domain tags, nonce/replay rules, limits, route dispatch, error codes,
   sealed-result context and
   compatibility behavior without changing existing protocol version by accident.
-- Deliver signed proposals through the broker in #0013 as the next independent
-  integration slice; its issue specifies routing, queue/decision persistence, CLI
-  submission and lost-acknowledgment coverage. Keep profile acceptance separate
-  from requester grants and runtime key enrollment. Specify requester grant
+- Broker proposal delivery and durable configuration decisions are implemented in
+  #0013. Keep profile acceptance separate from requester grants and runtime key
+  enrollment. Specify requester grant
   publication, credential-request routing/discovery and revocation,
   including authoritative versus merely descriptive permission scope. Define
   state transitions for interrupted enrollment, replacement and leaf renewal.
@@ -48,7 +47,8 @@ must never be used as routine release credentials or transferred to the CLI.
   mixed request shapes, replay, cancellation, provider uncertainty, crash recovery,
   credential/log exclusion and immutable decisions.
 - Observe the actual profile import/replacement, separate requester-grant review
-  and revocation Settings flow, signed CLI proposal paste/expiry/author review,
+  and revocation Settings flow, signed CLI proposal paste and broker queue
+  refresh/review/accept/deny/retry, expiry/author review,
   relaunch, device-lock protection and backup
   exclusion for the trust archive. Software disk fakes do not cover these checks.
 - Observe real phone custody/enrollment, certificate renewal and invalidation,

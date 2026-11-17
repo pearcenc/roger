@@ -167,8 +167,9 @@ describe custody, projection and release limits.
 
 AWS credential release is not available yet. The app can review/store local
 profile configuration and separate requester grants. `roger aws propose-profile`
-exports a signed public proposal file for explicit phone paste; it makes no broker
-or AWS request. The [AWS contracts and command example](docs/spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
+supports `--out FILE` for signed public file export/phone paste, or `--submit`
+for authenticated broker delivery. In phone AWS Settings, refresh proposals and
+review one explicitly. Export mode makes no network request; neither mode calls AWS. The [AWS contracts and command example](docs/spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
 describe supported flags, local author trust and remaining limits.
 
 ## Development references

@@ -44,15 +44,22 @@ public struct AWSTrustArchive: Codable, Sendable {
     public let v: Int
     public let sequence: UInt64
     public let profiles: [AWSProfileTrust]
-    public init() { v = 1; sequence = 0; profiles = [] }
-    init(sequence: UInt64, profiles: [AWSProfileTrust]) {
-        v = 1; self.sequence = sequence; self.profiles = profiles
+    public let handledProposals: [AWSHandledProposal]
+    public init() { v = 2; sequence = 0; profiles = []; handledProposals = [] }
+    init(sequence: UInt64, profiles: [AWSProfileTrust], handledProposals: [AWSHandledProposal] = []) {
+        v = 2; self.sequence = sequence; self.profiles = profiles; self.handledProposals = handledProposals
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case v, sequence, profiles }
+    enum CodingKeys: String, CodingKey, CaseIterable { case v, sequence, profiles, handledProposals }
     public init(from decoder: Decoder) throws {
         try rejectUnknown(decoder, CodingKeys.allCases.map(\.rawValue))
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        v = try c.decode(Int.self, forKey: .v)
+        let version = try c.decode(Int.self, forKey: .v)
+        guard version == 1 || version == 2 else { throw AWSTrustError.invalidArchive }
+        v = 2
+        if version == 1 {
+            guard !c.contains(.handledProposals) else { throw AWSTrustError.invalidArchive }
+            handledProposals = []
+        } else { handledProposals = try c.decode([AWSHandledProposal].self, forKey: .handledProposals) }
         sequence = try c.decode(UInt64.self, forKey: .sequence)
         profiles = try c.decode([AWSProfileTrust].self, forKey: .profiles)
     }
@@ -69,8 +76,16 @@ public struct AWSTrustArchive: Codable, Sendable {
         return data
     }
     func validate() throws {
-        guard v == 1, profiles.count <= 32, profiles.reduce(0, { $0 + $1.grants.count }) <= 512
+        guard v == 2, handledProposals.count <= 128, profiles.count <= 32, profiles.reduce(0, { $0 + $1.grants.count }) <= 512
         else { throw AWSTrustError.invalidArchive }
+        var handled = Set<String>()
+        for record in handledProposals {
+            guard CertificateIntent.audience(record.origin), record.origin != "offline",
+                  ["accepted", "denied"].contains(record.decision),
+                  handled.insert(record.origin + "\n" + record.proposal.proposalId).inserted
+            else { throw AWSTrustError.invalidArchive }
+            _ = try record.proposal.message(audience: record.origin)
+        }
         var entries = Set<String>()
         for entry in profiles {
             guard entry.origin.utf8.count <= 512, entry.origin != "offline",
@@ -112,9 +127,9 @@ public actor AWSTrustLedger {
         guard pending == nil else { throw AWSTrustError.storageUnavailable }
         guard expected == archive.sequence, expected < UInt64.max else { throw AWSTrustError.staleReview }
     }
-    private func persist(_ profiles: [AWSProfileTrust], expectedSequence: UInt64) async throws {
+    private func persist(_ profiles: [AWSProfileTrust], expectedSequence: UInt64, handled: [AWSHandledProposal]? = nil) async throws {
         try check(expectedSequence)
-        let candidate = AWSTrustArchive(sequence: archive.sequence + 1, profiles: profiles)
+        let candidate = AWSTrustArchive(sequence: archive.sequence + 1, profiles: profiles, handledProposals: handled ?? archive.handledProposals)
         _ = try candidate.encoded()
         busy = true; pending = candidate
         defer { busy = false }
@@ -128,6 +143,40 @@ public actor AWSTrustLedger {
         var profiles = archive.profiles.filter { !($0.origin == origin && $0.profile.profileId == profile.fields.profileId) }
         profiles.append(.init(origin: origin, profile: profile.fields, grants: []))
         try await persist(profiles, expectedSequence: expectedSequence)
+    }
+    /// Returns the immutable saved decision, rejecting an ID reused with changed
+    /// signed content. This lookup never mutates profiles or needs renewed trust.
+    public func handled(_ proposal: AWSProfileProposal, origin: String) throws -> AWSHandledProposal? {
+        guard !busy, pending == nil else { throw AWSTrustError.storageUnavailable }
+        guard let old = archive.handledProposals.first(where: { $0.origin == origin && $0.proposal.proposalId == proposal.proposalId })
+        else { return nil }
+        guard try old.proposal.message(audience: origin) == proposal.message(audience: origin),
+              old.proposal.intentSignature == proposal.intentSignature else { throw AWSTrustError.staleReview }
+        return old
+    }
+    /// The profile replacement and handled ID commit together. No acknowledgment
+    /// or retry can invoke replacement again, including through the paste path.
+    public func decideProposal(_ proposal: AWSProfileProposal, decision: String, policy: PhonePolicy,
+                               origin: String, now: UInt64, expectedSequence: UInt64) async throws {
+        if let old = try handled(proposal, origin: origin) {
+            guard old.decision == decision else { throw AWSTrustError.staleReview }
+            return
+        }
+        try check(expectedSequence)
+        guard ["accepted", "denied"].contains(decision) else { throw WireError.invalid }
+        let verified = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy, audience: origin, now: now)
+        var profiles = archive.profiles
+        if decision == "accepted" {
+            profiles.removeAll { $0.origin == origin && $0.profile.profileId == verified.profile.fields.profileId }
+            profiles.append(.init(origin: origin, profile: verified.profile.fields, grants: []))
+        }
+        // Expired proposals can never create another decision. Retain a further
+        // 90 seconds for skew; capacity/serialization limits refuse new decisions.
+        var handled = archive.handledProposals.filter {
+            now <= $0.proposal.expiresAt || now - $0.proposal.expiresAt <= 90
+        }
+        handled.append(.init(origin: origin, proposal: proposal, decision: decision))
+        try await persist(profiles, expectedSequence: expectedSequence, handled: handled)
     }
     /// Invoke only after a separate local requester/key review; no broker assertion is trust.
     public func grant(_ requester: AWSGrantedRequester, profileId: String, profileRevision: Data, origin: String,
@@ -175,5 +224,23 @@ public actor AWSTrustLedger {
             grant: AWSLocalGrant(profile: AWSProfile(entry.profile), requesterId: grant.requesterId,
                                  requesterKey: SSHPublicKey(text: grant.publicKey)),
             audience: origin, serverTime: serverTime, now: now)
+    }
+}
+
+/// Public signed content and the operator's immutable local configuration decision.
+public struct AWSHandledProposal: Codable, Sendable {
+    public let origin: String
+    public let proposal: AWSProfileProposal
+    public let decision: String
+    enum CodingKeys: String, CodingKey, CaseIterable { case origin, proposal, decision }
+    init(origin: String, proposal: AWSProfileProposal, decision: String) {
+        self.origin = origin; self.proposal = proposal; self.decision = decision
+    }
+    public init(from decoder: Decoder) throws {
+        try rejectUnknown(decoder, CodingKeys.allCases.map(\.rawValue))
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        origin = try c.decode(String.self, forKey: .origin)
+        proposal = try c.decode(AWSProfileProposal.self, forKey: .proposal)
+        decision = try c.decode(String.self, forKey: .decision)
     }
 }

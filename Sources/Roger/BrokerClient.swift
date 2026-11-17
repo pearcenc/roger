@@ -51,6 +51,13 @@ struct BrokerRequestState: Decodable, Sendable {
     let denialCode: String?
     let denialReason: String?
 }
+struct AWSBrokerProposalState: Decodable, Sendable {
+    let v: Int
+    let proposalId: String
+    let state: String
+    let expiresAt: UInt64
+    let proposal: AWSProfileProposal?
+}
 private struct BrokerErrorEnvelope: Decodable { struct Detail: Decodable { let code: String; let message: String; let state: String? }; let error: Detail }
 
 private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
@@ -133,6 +140,33 @@ actor BrokerClient {
         let response = try await call(Acknowledgment.self, method: "PUT", path: "/v1/phones/me/push-token",
             body: JSONEncoder().encode(Token(token: token, environment: environment, topic: topic)), allowed: ["v"])
         guard response.v == 1 else { throw BrokerFailure(code: "invalid_response", state: nil) }
+    }
+    func awsProposals() async throws -> [String] {
+        struct Queue: Decodable, Sendable { let v: Int; let proposals: [String] }
+        let result = try await call(Queue.self, method: "GET", path: "/v1/aws/profile-proposals", allowed: ["v", "proposals"])
+        guard result.v == 1, result.proposals.count <= 50,
+              Set(result.proposals).count == result.proposals.count,
+              result.proposals.allSatisfy({ $0.wholeMatch(of: /[0-9a-f]{32}/) != nil }) else { throw ApprovalError.invalidRequest }
+        return result.proposals
+    }
+    func awsProposal(_ id: String) async throws -> AWSBrokerProposalState {
+        guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw ApprovalError.invalidRequest }
+        let result = try await call(AWSBrokerProposalState.self, method: "GET", path: "/v1/aws/profile-proposals/" + id,
+                                    allowed: ["v", "proposalId", "state", "expiresAt", "proposal"])
+        guard result.v == 1, result.proposalId == id, let proposal = result.proposal,
+              proposal.proposalId == id, proposal.expiresAt == result.expiresAt,
+              ["pending", "accepted", "denied", "expired"].contains(result.state) else { throw ApprovalError.invalidRequest }
+        return result
+    }
+    func submitAWSProposal(_ record: AWSHandledProposal) async throws {
+        struct Decision: Encodable { let v = 1; let decision: String }
+        let id = record.proposal.proposalId
+        let result = try await call(AWSBrokerProposalState.self, method: "POST",
+            path: "/v1/aws/profile-proposals/" + id + "/decision",
+            body: JSONEncoder().encode(Decision(decision: record.decision)),
+            allowed: ["v", "proposalId", "state", "expiresAt"])
+        guard result.v == 1, result.proposalId == id, result.state == record.decision,
+              result.expiresAt == record.proposal.expiresAt else { throw ApprovalError.invalidRequest }
     }
     func enrollments() async throws -> [RequesterEnrollment] {
         let result = try await call(PendingEnrollments.self, method: "GET", path: "/v1/enrollments", allowed: ["v", "enrollments"])

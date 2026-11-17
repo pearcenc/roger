@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"fmt"
 	"net/url"
@@ -12,6 +13,9 @@ import (
 
 	_ "modernc.org/sqlite"
 )
+
+//go:embed migrations/007_aws_proposals.sql
+var awsProposalMigration string
 
 // Store serializes writes and uses a separate read pool. SQLite owns cross-process exclusion.
 type Store struct {
@@ -76,7 +80,7 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return nil, err
 	}
-	if version > 6 {
+	if version > 7 {
 		return nil, errors.New("unsupported database schema")
 	}
 	if version == 0 {
@@ -164,6 +168,11 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
    published INTEGER NOT NULL, digest TEXT NOT NULL, snapshot BLOB NOT NULL);
    PRAGMA user_version=6;`)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if version < 7 {
+		if _, err = tx.ExecContext(ctx, awsProposalMigration); err != nil {
 			return nil, err
 		}
 	}

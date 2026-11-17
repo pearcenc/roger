@@ -6,9 +6,10 @@ canonical AWS credential-release intent codec. This is a foundation for
 AWS request API. Existing broker routes and phone approval dispatch still reject
 AWS shapes. Strict request parsers, validated profiles/revisions, a pure phone
 verification gate, and local profile/grant acceptance with protected storage are
-implemented. Signed CLI proposal export and phone paste intake are also available.
-AWS key enrollment, broker proposal queues/routing, replay tracking,
-provider use and delivery remain unimplemented. The remaining
+implemented. Signed CLI proposals support file export/paste and authenticated
+broker delivery with durable configuration decisions and replay protection.
+AWS key enrollment, credential-request replay tracking, provider use and credential
+delivery remain unimplemented. The remaining
 requirements remain in the [design draft](proposed/aws-roles-anywhere.md).
 
 ## Canonical bytes
@@ -124,9 +125,9 @@ it for the displayed exact broker origin. The review shows all validated setting
 including account/role/anchor/profile, expected permission scope clearly labeled
 as descriptive, duration, SSO settings, OU and computed revision. Values are plain
 sanitized text with bounded lines and an explicit expansion control. Cancel
-creates no record. No clipboard read is automatic and no proposal is fetched.
-Signed CLI export/paste uses the same profile review path as described below;
-authenticated broker delivery remains unimplemented.
+creates no record. No clipboard read is automatic. The explicit **Refresh proposals
+and retry saved decisions** Settings action fetches broker proposals; file paste
+and broker delivery use the same profile review path described below.
 
 Profile acceptance and requester grants are separate actions. After acceptance,
 the operator selects a locally trusted requester from the current phone policy,
@@ -167,9 +168,10 @@ public keys to `aws-trust.json` in the existing protected Application Support
 folder. Atomic writes use complete file protection and set backup exclusion;
 metadata-write failure is treated as an uncertain save too. Startup strictly
 validates the archive, revalidates all profiles/keys and rejects duplicate scope
-records/grants, unknown/missing/null fields and unsupported archive version. It
-caps the archive at 1 MiB, 32 profile records, 64 grants per profile and 512 total
-grants. Corruption/unavailability disables AWS configuration independently of
+records/grants, unknown/missing/null fields and unsupported archive version. Archive v2 adds handled signed proposals and local
+decisions; loading v1 preserves profiles and sequence with an empty decision ledger.
+The next save writes v2. It caps the archive at 1 MiB, 32 profile records, 64 grants per profile and 512 total
+grants, and 128 handled proposals. Corruption/unavailability disables AWS configuration independently of
 SSH/vault features. The archive version is independent of protocol/database and
 software versions.
 
@@ -184,7 +186,7 @@ phone observation under #0012.
 
 ## Signed profile proposal export and intake
 
-`roger aws propose-profile` implements the signed export portion of AWS-005.
+`roger aws propose-profile --out FILE` implements the signed export portion of AWS-005.
 It takes flags only, uses the existing requester identity/configuration, validates
 all public settings, and writes a new owner-only file for explicit phone paste.
 It performs no broker/AWS request and does not create an identity, phone trust,
@@ -202,8 +204,8 @@ roger aws propose-profile --name acme-dns --display-name "ACME DNS" \
   --grant requester-01 --duration 15m --lifetime 15m --out proposal.json
 ```
 
-The profile-setting flags from `--name` through `--expected-scope`, plus `--out`,
-are required. `--grant` is optional
+The profile-setting flags from `--name` through `--expected-scope` are required.
+Choose exactly one of `--out FILE` (offline export) or `--submit` (online delivery). `--grant` is optional
 and repeatable (at most 32 unique PRO-004 requester IDs); the CLI sorts it before
 signing. Session `--duration` defaults to and permits only `15m`. Proposal
 `--lifetime` defaults to `15m`, permitting 300–3600 whole seconds; this is proposal
@@ -260,11 +262,111 @@ audience and time again before invoking the existing sequence-checked acceptance
 path. Expiry gates new confirmations. Retrying an uncertain save persists the
 already confirmed identical update; it does not create a new confirmation.
 
-There is no broker transport, proposal acknowledgment, automatic proposal polling
-or durable proposal-ID consumption yet. Re-pasting within validity still requires
-another explicit review/confirmation and clears prior grants if accepted. Those
-limits do not authorize replay or automatic acceptance in a future broker path;
-queue idempotency, routing and durable proposal decisions remain under #0012.
+## Broker proposal delivery and durable phone decisions
+
+This implements the broker-delivery/configuration-decision portion of AWS-004/005,
+separately from AWS key enrollment, requester grants and credential release.
+It changes broker schema v6 to v7 with the embedded forward-only migration
+`internal/broker/migrations/007_aws_proposals.sql`; wire version 1 and software
+release version are unchanged. Broker startup applies the migration to its own
+state. This source change does not restart or deploy a running broker.
+
+| Route | Authorized caller | Response |
+| --- | --- | --- |
+| `POST /v1/aws/profile-proposals` | Current approved requester matching signed `authorId` | 201 on create, 200 on identical retry; status only |
+| `GET /v1/aws/profile-proposals` | Active phone | `{"v":1,"proposals":["ID",…]}`, at most 50 pending IDs ordered by receipt time/ID |
+| `GET /v1/aws/profile-proposals/{id}` | Author or selected active phone | `v`, `proposalId`, `state`, `expiresAt`; phone also receives the original signed `proposal` |
+| `POST /v1/aws/profile-proposals/{id}/decision` | Selected active phone | Same status fields, without proposal body |
+
+Every call uses the existing signed HTTP authentication and strict 64 KiB JSON
+boundary. GETs have no body or query parameters. Creation accepts only the signed
+envelope above. The broker derives the revision from validated settings and
+verifies its signature using the author's current approved enrollment key.
+The selected phone is the one that approved that enrollment, checked active in
+the write transaction; no default-phone fallback or caller-supplied route is
+accepted. This routing is independent of SSH/vault host grants and supplies no
+local phone trust. Revoked/denied authors or revoked phones cannot create,
+list, fetch or decide the affected proposal. Pending records remain retained,
+without rerouting; a replacement needs a new author enrollment/proposal.
+
+Decision bodies are exactly `{"v":1,"decision":"accepted"}` or `denied`.
+`accepted` acknowledges configuration review only. States are `pending` →
+`accepted`, `denied` or `expired`, with no terminal-state changes. Creation and
+mutation recheck current enrollment/routing under the SQLite writer transaction.
+New proposals reject expiry or creation more than 90 seconds ahead. A pending
+proposal expires when broker time reaches its deadline. Status/list apply that
+deadline immediately; create/decision transactions persist expiry. Expired
+proposals cannot acquire a decision, including a phone decision saved locally
+before expiry whose first broker delivery arrived too late. Local configuration
+acceptance remains saved in that case; broker status describes its own queue.
+
+The stored proposal ID binds the full validated envelope, not just its profile
+revision. Broker serialization removes insignificant whitespace and orders outer
+members using the typed Go struct; nested profile member order is retained.
+A changed resubmission, including a changed signature, conflicts (409). Exact
+terminal retries return the saved state even after expiry. Identical decision
+retries are idempotent; conflicting decisions return 409. New expired submissions
+also return 409. Invalid/mixed bodies return 400; unauthorized or unavailable
+proposal access returns 403 (revoked phone authentication returns 401).
+
+Proposal queues use the configured pending-per-requester, pending-total and
+create-per-minute bounds independently of SSH/vault queues. Rate counts use broker
+receipt time, not signed author time. Admission also caps retained proposals at
+10,000; hitting a bound returns 429 with `Retry-After: 5`. Create/decision
+transactions prune records more than one day past expiry. After pruning, lookup
+returns 403 and old signed envelopes fail freshness checks. No public settings
+body, signature, scope, provider value or token enters logs/audit. Post-commit
+`aws.profile.proposed` and `aws.profile.decided` events contain proposal ID and
+requester ID or phone fingerprint plus outcome, under the existing best-effort
+stdout contract; identical retries emit no reconstructed success event.
+
+The phone fetches proposals only through the explicit Settings refresh action.
+It repeats independent local-author/signature, audience, settings, grant-ID and
+deadline verification before review and again at confirmation. A broker cannot
+supply an author key. Review displays the same complete fields as file paste.
+**Deny proposal** stores an immutable rejection without applying configuration;
+**Cancel review** closes review without a decision and leaves the queue pending.
+
+Archive v2 atomically saves profile replacement (clearing its old grants) and an
+`AWSHandledProposal` with origin, full signed proposal and decision. Neither is
+visible as confirmed until the combined save succeeds. Save uncertainty blocks
+all AWS mutation, lookup/delivery and request verification; **Retry pending save**
+retries the identical candidate, including its handled ID. Restart loads whichever
+complete archive reached disk. A failed pre-write followed by process loss cannot
+claim acceptance; an after-write failure can recover the complete saved decision.
+
+Settings refresh checks handled IDs before creating reviews. Duplicate delivery
+compares canonical signed bytes and signature, resends the immutable decision,
+and never calls profile replacement or clears subsequently approved grants.
+Re-pasted handled proposals likewise cannot mutate the profile again. Changed
+content or a conflicting local decision fails closed. No broker acknowledgment
+is needed to remember that the proposal was handled. A successful acknowledgment
+removes it from the broker pending queue; after a lost response, refresh either
+finds no work (broker committed) or resends the same saved decision (broker did
+not commit). Refresh is operator initiated; this slice adds no APNs wake-up or
+background proposal polling. During a save, concurrent decisions fail closed.
+Handled entries persist until a later new decision prunes entries over 90 seconds
+past expiry; expired envelopes still cannot create new acceptance. The archive's
+128-record/1 MiB limits refuse a new decision before profile mutation when full.
+
+Online CLI examples (same configured enrolled identity and exact HTTPS audience):
+
+```sh
+# Use the profile flags above, replacing --out with --submit:
+roger aws propose-profile --submit [PROFILE FLAGS]
+# Or export first and submit/retry precisely the same signed envelope:
+roger aws submit-profile --file proposal.json
+roger aws profile-status --id 0123456789abcdef0123456789abcdef
+```
+
+`submit-profile` accepts flags only and never resigns or changes the exported ID.
+`profile-status` accepts only `--id`; only the author can query requester status.
+Online output reports the proposal ID and broker status, without claiming phone
+AWS enrollment, AWS issuance or credential delivery. A transport failure reports
+submission as unconfirmed and prints the ID for a status check. Creating another
+proposal is a new explicit proposal, not a retry. Export mode retains its no-network
+behavior; file paste confirmation does not submit to a broker unless the proposal
+was received through the current broker queue.
 
 ## Verification
 

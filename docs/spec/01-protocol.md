@@ -218,7 +218,9 @@ Errors have one shape:
 | `GET /v1/approvals/{id}` | Phone | Registered | Fetch one immutable request |
 | `POST /v1/approvals/{id}/result` | Phone | Registered | Submit a certificate, a sealed result, or a denial |
 
-These are the only network routes in Roger. The phone's connection to 1Password during an approved read is 1Password's own protocol, spoken by 1Password's client code ([05 section 4](05-secret-release.md)); Roger defines no route for it.
+AWS configuration proposal create/list/status/decision routes are defined in
+[the AWS contracts](07-aws-intent.md#broker-proposal-delivery-and-durable-phone-decisions),
+separately from credential requests. The phone's connection to 1Password during an approved read is 1Password's own protocol, spoken by 1Password's client code ([05 section 4](05-secret-release.md)); Roger defines no route for it.
 
 ## 7. Requests
 

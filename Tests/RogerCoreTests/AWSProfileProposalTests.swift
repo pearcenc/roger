@@ -127,3 +127,72 @@ private func proposalPolicy(_ v: ProposalVector, key: String? = nil, author: Str
     changed["profile"] = profile
     #expect(throws: (any Error).self) { try StrictJSON.decode(AWSProfileImport.self, from: JSONSerialization.data(withJSONObject: changed)) }
 }
+
+private actor ProposalDisk: AWSTrustStorage {
+    var bytes: Data?
+    var failAfterWrite = false
+    func failing(_ value: Bool) { failAfterWrite = value }
+    func save(_ archive: AWSTrustArchive) throws {
+        bytes = try archive.encoded()
+        if failAfterWrite { throw AWSTrustError.storageUnavailable }
+    }
+    func load() throws -> AWSTrustArchive { try AWSTrustArchive.load(bytes!) }
+}
+@Test func awsProfileProposalAtomicDecisionSurvivesLostAcknowledgmentAndNewGrants() async throws {
+    let v = try proposalVector(), policy = try proposalPolicy(v)
+    let disk = ProposalDisk()
+    let ledger = try AWSTrustLedger(archive: .init(), storage: disk)
+    try await ledger.decideProposal(v.proposal, decision: "accepted", policy: policy,
+                                   origin: v.audience, now: v.proposal.createdAt, expectedSequence: 0)
+    let profile = try AWSProfile(v.proposal.profile)
+    let grant = try AWSGrantedRequester(requesterId: v.proposal.authorId, publicKey: SSHPublicKey(text: v.publicKey))
+    try await ledger.grant(grant, profileId: profile.fields.profileId, profileRevision: profile.revision,
+                           origin: v.audience, expectedSequence: 1)
+    let restored = try AWSTrustLedger(archive: await disk.load(), storage: disk)
+    // A stale sequence and expired proposal cannot turn retry into another mutation.
+    try await restored.decideProposal(v.proposal, decision: "accepted", policy: policy,
+                                     origin: v.audience, now: v.proposal.expiresAt, expectedSequence: 0)
+    #expect(await restored.snapshot().sequence == 2)
+    #expect(await restored.snapshot().profiles.first?.grants.count == 1)
+    #expect(try await restored.handled(v.proposal, origin: v.audience)?.decision == "accepted")
+    await #expect(throws: AWSTrustError.staleReview) {
+        try await restored.decideProposal(v.proposal, decision: "denied", policy: policy,
+                                         origin: v.audience, now: v.proposal.createdAt, expectedSequence: 2)
+    }
+    var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(v.proposal)) as? [String: Any])
+    object["nonce"] = Data(repeating: 8, count: 32).base64EncodedString()
+    let changed = try AWSProfileProposal.load(JSONSerialization.data(withJSONObject: object), audience: v.audience)
+    await #expect(throws: AWSTrustError.staleReview) { try await restored.handled(changed, origin: v.audience) }
+}
+@Test func awsProfileProposalUncertainSaveRetriesDecisionAndProfileTogether() async throws {
+    let v = try proposalVector(), policy = try proposalPolicy(v)
+    let disk = ProposalDisk(); await disk.failing(true)
+    let ledger = try AWSTrustLedger(archive: .init(), storage: disk)
+    await #expect(throws: AWSTrustError.storageUnavailable) {
+        try await ledger.decideProposal(v.proposal, decision: "accepted", policy: policy,
+                                       origin: v.audience, now: v.proposal.createdAt, expectedSequence: 0)
+    }
+    #expect(await ledger.snapshot().profiles.isEmpty)
+    await #expect(throws: AWSTrustError.storageUnavailable) { try await ledger.handled(v.proposal, origin: v.audience) }
+    let restored = try AWSTrustLedger(archive: await disk.load(), storage: disk)
+    #expect(await restored.snapshot().profiles.count == 1)
+    #expect(try await restored.handled(v.proposal, origin: v.audience)?.decision == "accepted")
+    let original = await disk.bytes
+    await disk.failing(false); try await ledger.flush()
+    #expect(await disk.bytes == original)
+    let empty = try AWSTrustLedger(archive: .init(), storage: ProposalDisk())
+    await #expect(throws: ApprovalError.expired) {
+        try await empty.decideProposal(v.proposal, decision: "accepted", policy: policy,
+                                      origin: v.audience, now: v.proposal.expiresAt, expectedSequence: 0)
+    }
+    try await empty.decideProposal(v.proposal, decision: "denied", policy: policy,
+                                  origin: v.audience, now: v.proposal.createdAt, expectedSequence: 0)
+    #expect(await empty.snapshot().profiles.isEmpty)
+    #expect(try await empty.handled(v.proposal, origin: v.audience)?.decision == "denied")
+}
+@Test func awsProfileProposalMigratesV1ArchiveWithoutInventingDecisions() throws {
+    let archive = try AWSTrustArchive.load(Data(#"{"v":1,"sequence":7,"profiles":[]}"#.utf8))
+    #expect(archive.v == 2 && archive.sequence == 7 && archive.handledProposals.isEmpty)
+    #expect(try AWSTrustArchive.load(archive.encoded()).sequence == 7)
+    #expect(throws: (any Error).self) { try AWSTrustArchive.load(Data(#"{"v":2,"sequence":7,"profiles":[]}"#.utf8)) }
+}

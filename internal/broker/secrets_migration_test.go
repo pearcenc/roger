@@ -35,7 +35,7 @@ CREATE TABLE artifacts (request_id TEXT PRIMARY KEY REFERENCES requests(id),cert
 INSERT INTO artifacts SELECT * FROM saved_artifacts;
 DROP TABLE saved_requests;
 DROP TABLE saved_artifacts;
-DROP TABLE metadata_catalogs;
+DROP TABLE aws_profile_proposals; DROP TABLE metadata_catalogs;
 PRAGMA user_version=4;`)
 	if err != nil {
 		t.Fatal(err)

@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/joshpearce/roger/internal/api"
 	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,5 +146,64 @@ func TestAWSProposalFreshnessAndCancellation(t *testing.T) {
 	}
 	if _, err := os.Stat(o.out); !os.IsNotExist(err) {
 		t.Fatal("cancelled export published a file")
+	}
+}
+
+func TestAWSProposalOnlineModesAndExactSubmission(t *testing.T) {
+	args := awsProfileArgs("export.json")
+	if _, err := parseAWSProposalOptions(append(args, "--submit"), io.Discard); err == nil {
+		t.Fatal("mixed export/submit accepted")
+	}
+	online := append(append([]string{}, args[:len(args)-2]...), "--submit")
+	o, err := parseAWSProposalOptions(online, io.Discard)
+	if err != nil || !o.submit {
+		t.Fatal("online flags", err)
+	}
+	_, c := testConfig(t)
+	if err := identity(c, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	var submitted []byte
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != "POST" || r.URL.Path != "/v1/aws/profile-proposals" || r.Header.Get("Authorization") == "" {
+			t.Error("wrong submission")
+		}
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if submitted != nil && !bytes.Equal(submitted, data) {
+			t.Error("retry changed signed envelope")
+		}
+		submitted = data
+		p, err := intents.ParseAWSProfileProposal(data, c.BrokerURL)
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(api.AWSProposalState{V: 1, ProposalID: p.ProposalID, State: "pending", ExpiresAt: p.ExpiresAt})
+	}))
+	defer server.Close()
+	c.BrokerURL = server.URL
+	client, err := newBrokerClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = server.Client()
+	p, err := buildAWSProfileProposal(o, c.RequesterID, c.BrokerURL, client.signer, 1000, bytes.NewReader(make([]byte, 48)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	for range 2 {
+		if code := submitAWSProposal(t.Context(), client, p, &out, io.Discard); code != 0 {
+			t.Fatal("submit", code)
+		}
+	}
+	if calls != 2 || !strings.Contains(out.String(), "broker status") {
+		t.Fatal("online status")
 	}
 }

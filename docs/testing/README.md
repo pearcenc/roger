@@ -78,4 +78,14 @@ backup exclusion and device-lock observations remain tracked in #0012.
 Signed profile proposals: `go test -race ./internal/intents ./internal/rogercli ./internal/wire`
 and `swift test --filter awsProfileProposal`. The [proposal contract](../spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
 documents independent byte-vector and signed-fixture regeneration. These checks
-exercise neither broker delivery nor physical phone paste/review.
+include broker delivery and durable phone decisions using synthetic data; they
+do not observe physical phone paste/review.
+
+Broker proposal integration: `go test -race ./internal/broker ./internal/rogercli`
+and `go test -race -tags faultinject ./internal/broker`. Coverage includes v6→v7
+migration preserving existing work, caller/signature isolation, queue limits,
+expiry, concurrent immutable decisions, restart and process crash/dropped response.
+`swift test --filter awsProfileProposal` includes archive v1→v2 migration, atomic
+profile/handled-ID saving, uncertain saves and duplicate delivery after a later
+grant. Settings refresh, actual phone review/lock/backup and relaunch still require
+physical observation under #0012; these tests need no AWS account or phone.

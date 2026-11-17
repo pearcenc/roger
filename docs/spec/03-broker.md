@@ -64,6 +64,7 @@ State lives in `<stateDir>/roger.db`, a SQLite database in WAL mode, and in prot
 
 | Table | Contents |
 | --- | --- |
+| `aws_profile_proposals` | Signed public configuration proposals, author/phone route, deadline and immutable configuration decision (schema v7) |
 | `meta` | Broker ID, permanent bootstrap closure, durable default phone ID (schema version uses SQLite `user_version`) |
 | `setup_windows` | Open pairing windows: expiry, consumed flag |
 | `phones` | Transport key, CA key, fingerprints, revoked flag and registration body |
@@ -257,3 +258,7 @@ The CLI waits for approval, returns 2 for denial, and can resume pending enrollm
 by rerunning the same command. Registration names are self-proposed until the
 operator accepts them. Enrollment is intentionally open on the controlled tailnet;
 public-service anti-spam controls and self-service host onboarding are out of scope.
+
+AWS profile proposal routing, queue limits, retention and decisions follow the
+[current AWS contracts](07-aws-intent.md#broker-proposal-delivery-and-durable-phone-decisions).
+They create no requester grant and involve no provider call.

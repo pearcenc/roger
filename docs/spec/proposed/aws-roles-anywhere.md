@@ -3,9 +3,9 @@
 **Status: design draft; end-to-end feature not implemented.**
 The isolated [intent and request verification libraries](../07-aws-intent.md)
 implement canonical bytes, strict intake, profile validation/revisions, a pure
-phone verification gate, signed CLI proposal export/paste, and local Settings
-acceptance/grant storage. They enable
-no AWS route or provider operation. This document records the agreed
+phone verification gate, signed CLI proposal export/paste and broker delivery, and local Settings
+acceptance/grant storage with durable proposal decisions. They enable
+no AWS credential route or provider operation. This document records the agreed
 extension for feature [#0012](../../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
 It does not change Roger 0.1's supported requests, routes or trust contracts.
 `AWS` IDs below reserve proposed requirements; implementation must promote the
@@ -46,7 +46,7 @@ scope and requester grants are shown separately from AWS's actual enforcement.
 | AWS-006 | An accepted profile MUST have a stable revision/digest. Requests MUST bind that revision so a pending approval cannot silently change meaning after a configuration update. The phone MUST reject mismatched accounts, regions, resource types and profile revisions, arbitrary endpoint overrides, unknown fields and conflicting operation fields. A display name is not an authorization identifier. |
 
 Implemented signed export shape (public file for explicit phone paste; broker
-submission remains unavailable):
+submission uses --submit in place of --out):
 
 ```sh
 roger aws propose-profile --name acme-dns --display-name "ACME DNS" \
@@ -63,8 +63,8 @@ roger aws propose-profile --name acme-dns --display-name "ACME DNS" \
 A proposal, AWS phone enrollment, requester grant, and credential release are
 separate approvals. Accepting a profile MUST NOT implicitly release credentials.
 The [current proposal contract](../07-aws-intent.md#signed-profile-proposal-export-and-intake)
-defines signed export/intake. Broker queue routes and durable proposal decisions
-remain under #0012.
+defines signed export/intake. The [broker proposal contracts](../07-aws-intent.md#broker-proposal-delivery-and-durable-phone-decisions)
+define routing and durable configuration decisions; AWS enrollment remains under #0012.
 
 ## 3. Enrollment and certificate custody
 
