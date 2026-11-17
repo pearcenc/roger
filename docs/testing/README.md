@@ -74,3 +74,8 @@ regeneration. These checks do not exercise AWS or a phone.
 AWS local trust tests run with `swift test --filter awsTrust` (also in full Swift
 CI). They exercise synthetic archive/save failures and concurrent updates. UI,
 backup exclusion and device-lock observations remain tracked in #0012.
+
+Signed profile proposals: `go test -race ./internal/intents ./internal/rogercli ./internal/wire`
+and `swift test --filter awsProfileProposal`. The [proposal contract](../spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
+documents independent byte-vector and signed-fixture regeneration. These checks
+exercise neither broker delivery nor physical phone paste/review.

@@ -6,7 +6,8 @@ canonical AWS credential-release intent codec. This is a foundation for
 AWS request API. Existing broker routes and phone approval dispatch still reject
 AWS shapes. Strict request parsers, validated profiles/revisions, a pure phone
 verification gate, and local profile/grant acceptance with protected storage are
-implemented. AWS key enrollment, broker proposals/routing, replay tracking,
+implemented. Signed CLI proposal export and phone paste intake are also available.
+AWS key enrollment, broker proposal queues/routing, replay tracking,
 provider use and delivery remain unimplemented. The remaining
 requirements remain in the [design draft](proposed/aws-roles-anywhere.md).
 
@@ -124,7 +125,8 @@ including account/role/anchor/profile, expected permission scope clearly labeled
 as descriptive, duration, SSO settings, OU and computed revision. Values are plain
 sanitized text with bounded lines and an explicit expansion control. Cancel
 creates no record. No clipboard read is automatic and no proposal is fetched.
-Authenticated broker/CLI proposals remain unimplemented.
+Signed CLI export/paste uses the same profile review path as described below;
+authenticated broker delivery remains unimplemented.
 
 Profile acceptance and requester grants are separate actions. After acceptance,
 the operator selects a locally trusted requester from the current phone policy,
@@ -180,6 +182,90 @@ revocation of an AWS session or hardware protection through software tests.
 Device lock/backup behavior and the actual Settings flow still require physical
 phone observation under #0012.
 
+## Signed profile proposal export and intake
+
+`roger aws propose-profile` implements the signed export portion of AWS-005.
+It takes flags only, uses the existing requester identity/configuration, validates
+all public settings, and writes a new owner-only file for explicit phone paste.
+It performs no broker/AWS request and does not create an identity, phone trust,
+requester grant or AWS enrollment. It refuses an existing destination (including
+symlinks) and reports missing required flags without a wizard.
+
+```sh
+roger aws propose-profile --name acme-dns --display-name "ACME DNS" \
+  --sso-url https://example.awsapps.com/start --sso-region us-east-2 \
+  --sso-account 123456789012 --sso-role RogerBootstrap --region us-east-2 \
+  --trust-anchor-arn arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001 \
+  --profile-arn arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002 \
+  --role-arn arn:aws:iam::123456789012:role/RogerAcmeDns \
+  --certificate-ou RogerAcmeDns --expected-scope "TXT changes for ACME challenges" \
+  --grant requester-01 --duration 15m --lifetime 15m --out proposal.json
+```
+
+The profile-setting flags from `--name` through `--expected-scope`, plus `--out`,
+are required. `--grant` is optional
+and repeatable (at most 32 unique PRO-004 requester IDs); the CLI sorts it before
+signing. Session `--duration` defaults to and permits only `15m`. Proposal
+`--lifetime` defaults to `15m`, permitting 300–3600 whole seconds; this is proposal
+review validity, independent of request deadlines and AWS credential lifetime.
+The intended phone must already trust the author's configured requester ID/key
+and every proposed grant ID. The export contains public metadata and a signature,
+never private keys, AWS credentials, imported certificates or endpoint overrides.
+
+The strict 64 KiB envelope requires `v` (1), `operation` (`aws-profile-proposal`),
+`proposalId` (32 lowercase hex), `nonce` (32 bytes), `authorId` (PRO-004 ID),
+`createdAt`/`expiresAt` (uint64 JSON Unix seconds), `profile` (the complete validated
+profile object), `requestedGrants` (explicit array, including when empty), and
+`intentSignature` (64 bytes). Binary fields use canonical padded standard base64.
+It accepts no caller-supplied public key, profile digest or audience. The audience
+comes from the CLI/phone's exact configured broker origin, never `offline`.
+
+Canonical signed bytes concatenate these fields:
+
+| Type | Value |
+| --- | --- |
+| string | `roger.aws-profile-proposal.v1` |
+| string | `aws-profile-proposal` |
+| string | Proposal ID |
+| string | Nonce |
+| string | Broker audience |
+| string | Author ID |
+| uint64 | Creation Unix seconds |
+| uint64 | Proposal expiry Unix seconds |
+| string | SHA-256 revision derived from all validated profile settings |
+| uint32 | Requested grant count |
+| string, repeated | Requested requester IDs, sorted strictly ascending with no duplicates |
+
+Go's `intents.ParseAWSProfileProposal` and Swift's `AWSProfileProposal.load`
+reject malformed/mixed envelopes and invalid nested settings. The fixed domain
+separates proposals from credential intents and HTTP authentication. The CLI
+uses fresh cryptographic entropy for each 16-byte proposal ID and 32-byte nonce.
+This envelope binds all profile settings via the canonical SHA-256 revision; no
+untrusted JSON text or supplied digest is signed.
+
+`AWSProfileImport` dispatches by the explicit operation member. A malformed
+proposal never falls back to manual profile import. Manual profiles remain
+supported and are visibly labeled as having no author signature. Signed proposals
+must pass `AWSVerifiedProfileProposal` against current phone policy: resolve the
+author's locally trusted Ed25519 key, verify the signature, reject `now >= expiresAt`
+or creation more than 90 seconds in the future, and reject proposed grant IDs
+absent from local trust. No supplied key or label creates identity trust.
+
+Before profile acceptance the Settings review shows the verified author's local
+label, ID and fingerprint, proposal ID/expiry, every requested grant ID, full
+profile settings and origin. Requested grants are labeled as proposals and are
+never applied by profile acceptance; separate local requester/key review remains
+mandatory. Confirmation verifies the signature, current author/grant identities,
+audience and time again before invoking the existing sequence-checked acceptance
+path. Expiry gates new confirmations. Retrying an uncertain save persists the
+already confirmed identical update; it does not create a new confirmation.
+
+There is no broker transport, proposal acknowledgment, automatic proposal polling
+or durable proposal-ID consumption yet. Re-pasting within validity still requires
+another explicit review/confirmation and clears prior grants if accepted. Those
+limits do not authorize replay or automatic acceptance in a future broker path;
+queue idempotency, routing and durable proposal decisions remain under #0012.
+
 ## Verification
 
 `fixtures/generate-aws-intent.py` independently generates public canonical vectors
@@ -212,3 +298,19 @@ all shared profile cases. These checks exercise no AWS account or device.
 origin scoping, restart, replacement/revocation, stale review sequences, archive
 corruption/bounds, suspended-save concurrency, before/after-write errors and exact
 retry. The disk fakes do not establish iOS file protection or observe UI behavior.
+
+Proposal checks: `go test -race ./internal/intents ./internal/rogercli ./internal/wire`
+and `swift test --filter awsProfileProposal`. `fixtures/generate-aws-proposal.py`
+builds independent canonical input bytes from the shared profile vector. Regenerate
+the public Go signature fixture with:
+
+```sh
+python3 fixtures/generate-aws-proposal.py
+ROGER_AWS_PROPOSAL_OUTPUT="$PWD/fixtures/vectors/aws-proposal-go.json" go test ./internal/intents -count=1 -run '^TestWriteAWSProposalVector$'
+```
+
+Go checks the independent bytes before signing; Swift verifies the Go signature.
+Regression checks cover envelope/settings/grant substitution, current author-key
+changes, wrong audience, expiry/skew, strict nested parsing, absence/null/duplicate
+fields, no fallback, required CLI flags, no overwrite, output mode, cancellation,
+entropy failure and integer overflow. Actual phone paste/review remains unobserved.

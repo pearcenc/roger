@@ -90,7 +90,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		args = args[2:]
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR | secrets discover [--vault VAULT] | secrets list [--vault VAULT] | secrets exec ITEM-ID --name NAME (--env VAR=FIELD | --file VAR=FIELD)... -- COMMAND...")
+		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR | aws propose-profile --out FILE [PROFILE FLAGS] | secrets discover [--vault VAULT] | secrets list [--vault VAULT] | secrets exec ITEM-ID --name NAME (--env VAR=FIELD | --file VAR=FIELD)... -- COMMAND...")
 		if err != nil {
 			return 1
 		}
@@ -103,6 +103,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "register" {
 		return registerRequester(ctx, path, args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "aws" {
+		return aws(ctx, path, args[1:], stdout, stderr)
 	}
 	c, err := loadConfig(path)
 	if err != nil {

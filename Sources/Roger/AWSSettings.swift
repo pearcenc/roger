@@ -23,6 +23,9 @@ private struct AWSProfileReview: Sendable {
     let profile: AWSProfile
     let origin: String
     let sequence: UInt64
+    let proposal: AWSProfileProposal?
+    let authorLabel: String?
+    let authorFingerprint: String?
 }
 private struct AWSGrantReview: Identifiable, Sendable {
     let id: String
@@ -55,6 +58,18 @@ struct AWSSettingsView: View {
             }
             if let review {
                 Section("Review profile configuration") {
+                    if let proposal = review.proposal {
+                        AWSConfigurationValue(title: "Signed proposal author", value: review.authorLabel ?? proposal.authorId)
+                        AWSConfigurationValue(title: "Author ID", value: proposal.authorId)
+                        AWSConfigurationValue(title: "Author fingerprint", value: review.authorFingerprint ?? "")
+                        AWSConfigurationValue(title: "Proposal ID", value: proposal.proposalId)
+                        AWSConfigurationValue(title: "Proposal expires", value: Date(timeIntervalSince1970: TimeInterval(proposal.expiresAt)).formatted())
+                        Text("Requested grants below are proposals only. Accepting this profile applies none of them.")
+                        ForEach(proposal.requestedGrants, id: \.self) { id in
+                            AWSConfigurationValue(title: "Requested requester grant", value: id)
+                        }
+                        if proposal.requestedGrants.isEmpty { Text("No requester grants proposed.") }
+                    } else { Text("Manually supplied configuration. No author signature.") }
                     AWSProfileDetails(profile: review.profile)
                     AWSConfigurationValue(title: "Accept for broker", value: review.origin)
                     Text("Accepting replaces this profile ID and removes any previous requester grants. Review and grant each requester separately afterwards.")
@@ -62,27 +77,47 @@ struct AWSSettingsView: View {
                         let captured = review
                         Task {
                             guard model.configuredOrigin == captured.origin else { self.review = nil; return }
-                            await model.updateAWSTrust {
-                                try await $0.accept(captured.profile, origin: captured.origin, expectedSequence: captured.sequence)
+                            do {
+                                if let proposal = captured.proposal {
+                                    guard let policy = model.policy else { throw ApprovalError.unknownRequester }
+                                    _ = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy,
+                                                                       audience: captured.origin, now: model.now)
+                                }
+                                await model.updateAWSTrust {
+                                    try await $0.accept(captured.profile, origin: captured.origin, expectedSequence: captured.sequence)
+                                }
+                                self.review = nil; input = ""
+                            } catch {
+                                self.review = nil
+                                inputError = "The signed proposal expired or is no longer trusted. Obtain and review a fresh proposal."
                             }
-                            self.review = nil; input = ""
                         }
                     }.disabled(disabled)
                     Button("Cancel review", role: .cancel) { self.review = nil }
                 }
             } else {
                 Section("Import profile configuration") {
-                    Text("Paste a profile JSON object. It must contain public configuration only.")
+                    Text("Paste public profile JSON or a signed CLI proposal. A signed proposal author must already be trusted on this phone.")
                     TextEditor(text: $input).frame(minHeight: 120)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     if let inputError { Text(inputError).foregroundStyle(.red) }
                     Button("Review profile") {
                         do {
                             guard let origin = model.configuredOrigin else { return }
-                            let profile = try AWSProfile.load(Data(input.utf8))
-                            review = .init(profile: profile, origin: origin, sequence: snapshot.sequence)
+                            switch try StrictJSON.decode(AWSProfileImport.self, from: Data(input.utf8)) {
+                            case .profile(let profile):
+                                review = .init(profile: profile, origin: origin, sequence: snapshot.sequence,
+                                               proposal: nil, authorLabel: nil, authorFingerprint: nil)
+                            case .proposal(let proposal):
+                                guard let policy = model.policy else { throw ApprovalError.unknownRequester }
+                                let verified = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy,
+                                                                              audience: origin, now: model.now)
+                                review = .init(profile: verified.profile, origin: origin, sequence: snapshot.sequence,
+                                               proposal: proposal, authorLabel: verified.author.label,
+                                               authorFingerprint: verified.authorFingerprint)
+                            }
                             inputError = nil
-                        } catch { inputError = "The profile configuration is invalid or uses unsupported settings." }
+                        } catch { inputError = "The configuration is invalid, or the signed proposal is expired, untrusted or intended for another broker." }
                     }.disabled(disabled || input.isEmpty || model.configuredOrigin == nil)
                 }
             }

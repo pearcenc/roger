@@ -1,0 +1,34 @@
+{
+  "proposal": {
+    "v": 1,
+    "operation": "aws-profile-proposal",
+    "proposalId": "0123456789abcdef0123456789abcdef",
+    "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "authorId": "requester-01",
+    "createdAt": 1700000000,
+    "expiresAt": 1700000900,
+    "profile": {
+      "v": 1,
+      "profileId": "acme-dns",
+      "displayName": "ACME DNS",
+      "ssoStartUrl": "https://example.awsapps.com/start",
+      "ssoRegion": "us-east-2",
+      "accountId": "123456789012",
+      "bootstrapRole": "RogerBootstrap",
+      "region": "us-east-2",
+      "trustAnchorArn": "arn:aws:rolesanywhere:us-east-2:123456789012:trust-anchor/00000000-0000-4000-8000-000000000001",
+      "profileArn": "arn:aws:rolesanywhere:us-east-2:123456789012:profile/00000000-0000-4000-8000-000000000002",
+      "roleArn": "arn:aws:iam::123456789012:role/services/RogerAcmeDns",
+      "certificateOu": "RogerAcmeDns",
+      "permissionScope": "TXT changes for example.com ACME challenges",
+      "duration": 900
+    },
+    "requestedGrants": [
+      "requester-01"
+    ],
+    "intentSignature": "7Wkp8O4JJQIOP+npaH0ankqGr0BofriREk1d2bkqaojQpKA/E2KvYn6QJGmLgp+5V++snntZzXoTBLXzOxrLBw=="
+  },
+  "audience": "https://broker.example",
+  "message": "AAAAHXJvZ2VyLmF3cy1wcm9maWxlLXByb3Bvc2FsLnYxAAAAFGF3cy1wcm9maWxlLXByb3Bvc2FsAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAMcmVxdWVzdGVyLTAxAAAAAGVT8QAAAAAAZVP0hAAAACBqN9fp//2tZSuYNaHckSrtJ9tJboEAElNkvFXryzftmgAAAAEAAAAMcmVxdWVzdGVyLTAx",
+  "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c"
+}

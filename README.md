@@ -163,6 +163,14 @@ This reads the last published snapshot; changes need explicit republication.
 always require their own approval. [Secret-release contracts](docs/spec/05-secret-release.md)
 describe custody, projection and release limits.
 
+## AWS configuration preview
+
+AWS credential release is not available yet. The app can review/store local
+profile configuration and separate requester grants. `roger aws propose-profile`
+exports a signed public proposal file for explicit phone paste; it makes no broker
+or AWS request. The [AWS contracts and command example](docs/spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
+describe supported flags, local author trust and remaining limits.
+
 ## Development references
 
 - [AGENTS.md](AGENTS.md): development process and change discipline.
