@@ -19,10 +19,11 @@ must never be used as routine release credentials or transferred to the CLI.
 
 ## What would close this
 
-- Integrate the [isolated canonical intent codec](../docs/spec/07-aws-intent.md)
-  into strict request boundaries with signature verification and cross-language
-  signed vectors. Finalize remaining canonical wire fields, domain tags, nonce/replay rules, limits, route
-  dispatch, error codes, profile revision encoding, sealed-result context and
+- Integrate the [isolated intent/request verification libraries](../docs/spec/07-aws-intent.md)
+  into authenticated routing and local runtime trust, with persistent replay
+  enforcement and signed fixtures from both languages. Finalize remaining wire
+  fields, domain tags, nonce/replay rules, limits, route dispatch, error codes,
+  profile revision encoding, sealed-result context and
   compatibility behavior without changing existing protocol version by accident.
 - Specify profile trust review, routing/discovery, requester grants and revocation,
   including authoritative versus merely descriptive permission scope. Define

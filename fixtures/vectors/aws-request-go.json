@@ -1,0 +1,20 @@
+{
+  "request": {
+    "v": 1,
+    "operation": "aws-session",
+    "requestId": "0123456789abcdef0123456789abcdef",
+    "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "requesterId": "requester-01",
+    "createdAt": 1700000000,
+    "expiresAt": 1700000120,
+    "profileId": "acme-dns",
+    "profileRevision": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+    "duration": 900,
+    "reason": "Renew café certificate",
+    "recipientKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+    "intentSignature": "kJhCxw3y9rMmWHSHmma2V09AK6oKqPunt23swz3Xq2bI/aHs2ANGluI+BAbxVNwsDKtvFr6S4zyNR2BSq3I+Cw=="
+  },
+  "audience": "https://broker.example",
+  "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDtqJ7zOtqQtYqOo0CpvDXNlMhV3HeJDpjrASKGLWdop",
+  "message": "AAAAG3JvZ2VyLmF3cy1yZXF1ZXN0LWludGVudC52MQAAAAthd3Mtc2Vzc2lvbgAAACAwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZgAAACAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAABZodHRwczovL2Jyb2tlci5leGFtcGxlAAAADHJlcXVlc3Rlci0wMQAAAABlU/EAAAAAAGVT8XgAAAAIYWNtZS1kbnMAAAAgICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8AAAOEAAAAF1JlbmV3IGNhZsOpIGNlcnRpZmljYXRlAAAAIEBBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5f"
+}
