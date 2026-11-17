@@ -8,8 +8,10 @@
 Roger releases SSH certificates and 1Password secrets only. The implemented
 [AWS foundation](../docs/spec/07-aws-intent.md) includes intent/request verification,
 profile validation/revisions, local profile/grant Settings with protected storage,
-and signed CLI proposal export/paste plus broker delivery with durable local decisions. None of these enrolls
-AWS keys or releases AWS credentials. AWS infrastructure prepared outside this
+and signed CLI proposal export/paste plus broker delivery with durable local
+decisions (#0013). The separate [SSO check](../docs/spec/08-aws-sso-check.md) was
+observed on the physical iPhone through token validation and browser cancellation
+(#0014). None of these enrolls AWS keys or releases AWS credentials. AWS infrastructure prepared outside this
 repository does not implement or validate that integration.
 The [proposed specification](../docs/spec/proposed/aws-roles-anywhere.md) records
 the intended behavior, with SSO confined to phone enrollment/recovery and routine
@@ -23,16 +25,20 @@ must never be used as routine release credentials or transferred to the CLI.
 
 ## What would close this
 
+The next AWS implementation slice is #0016: isolated Secure Enclave keys and
+X.509 certificate construction, without AWS anchor mutation or credential
+issuance. HTTPS callback exploration (#0015) is intentionally deferred and does
+not block that slice. The remaining capability requirements are:
+
 - Integrate the [isolated intent/request verification libraries](../docs/spec/07-aws-intent.md)
   into authenticated routing and local runtime trust, with persistent replay
   enforcement and signed fixtures from both languages. Finalize remaining wire
   fields, domain tags, nonce/replay rules, limits, route dispatch, error codes,
   sealed-result context and
   compatibility behavior without changing existing protocol version by accident.
-- Broker proposal delivery and durable configuration decisions are implemented in
-  #0013. Keep profile acceptance separate from requester grants and runtime key
-  enrollment. Specify requester grant
-  publication, credential-request routing/discovery and revocation,
+- Preserve the distinction between profile acceptance, requester grants and
+  runtime key enrollment. Specify requester grant publication,
+  credential-request routing/discovery and revocation,
   including authoritative versus merely descriptive permission scope. Define
   state transitions for interrupted enrollment, replacement and leaf renewal.
 - Integrate the runtime SSO check observed in #0014 into enrollment, preserving
@@ -49,8 +55,9 @@ must never be used as routine release credentials or transferred to the CLI.
   signing fixtures; test recipient/root/role/anchor substitutions, stale revisions,
   mixed request shapes, replay, cancellation, provider uncertainty, crash recovery,
   credential/log exclusion and immutable decisions.
-- Observe the actual profile import/replacement, separate requester-grant review
-  and revocation Settings flow, signed CLI proposal paste and broker queue
+- Beyond the manual profile import/acceptance observed in #0014, observe profile
+  replacement, separate requester-grant review and revocation, signed CLI proposal
+  paste and broker queue
   refresh/review/accept/deny/retry, expiry/author review,
   relaunch, device-lock protection and backup
   exclusion for the trust archive. Software disk fakes do not cover these checks.
