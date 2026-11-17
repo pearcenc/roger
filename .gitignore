@@ -21,3 +21,6 @@ __pycache__/
 .tm/
 .tm-scanner
 .tm-scanner-runtime/
+
+# Local temporary files
+/tmp/

@@ -22,6 +22,13 @@ are in [the testing guide](../testing/README.md).
 | [Testing](../testing/README.md) | Automated suites, public fixtures and reusable harnesses |
 | [Device validation](../testing/device.md) | Reusable phone, broker and requester verification |
 
+## Proposed extensions
+
+The [AWS Roles Anywhere design draft](proposed/aws-roles-anywhere.md) records
+proposed contracts for runtime phone enrollment and temporary credential release.
+It is not part of the implemented 0.1 specification; implementation and validation
+are tracked in [#0012](../../issues/0012-feature-med-new-aws-roles-anywhere.md).
+
 ## Conventions
 
 The words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY carry their RFC 2119 meanings. Each normative requirement has an ID: three letters, a hyphen, three digits. The prefix names the owning document:

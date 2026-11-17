@@ -1,0 +1,46 @@
+# 0012 — Phone-enrolled AWS Roles Anywhere credential release
+
+**Found:** Operator design discussion and AWS Roles Anywhere infrastructure handoff
+**Affects:** RogerCore contracts, iOS, requester CLI, broker, documentation and fixtures
+
+## What happens
+
+Roger supports SSH and 1Password release only. AWS infrastructure has been prepared
+outside this repository; that does not implement or validate Roger integration.
+The [proposed specification](../docs/spec/proposed/aws-roles-anywhere.md) records
+the intended behavior, with SSO confined to phone enrollment/recovery and routine
+credential acquisition through Secure Enclave-backed Roles Anywhere signing.
+
+## Why it matters
+
+The phone must retain authority over enrollment and every release while the
+broker relays ciphertext. Human SSO tokens can access other assigned roles and
+must never be used as routine release credentials or transferred to the CLI.
+
+## What would close this
+
+- Finalize canonical wire fields, domain tags, nonce/replay rules, limits, route
+  dispatch, error codes, profile revision encoding, sealed-result context and
+  compatibility behavior without changing existing protocol version by accident.
+- Specify profile trust review, routing/discovery, requester grants and revocation,
+  including authoritative versus merely descriptive permission scope. Define
+  state transitions for interrupted enrollment, replacement and leaf renewal.
+- Verify actual iPhone OIDC registration/callback/authorize/token behavior before
+  choosing callback plumbing. Observe Google NFC YubiKey MFA with the operator;
+  do not infer it from ephemeral mode or software tests.
+- Implement the proposed contracts with isolated enclave keys, X.509 construction,
+  request signing, phone approval, ciphertext-only retry, broker routing and
+  flags-only CLI proposal/command consumption. Promote implemented contracts into
+  the current specs together with code/tests, preserving requirement IDs.
+- Add synthetic cross-language intent/sealing vectors and certificate DER/AWS
+  signing fixtures; test recipient/root/role/anchor substitutions, stale revisions,
+  mixed request shapes, replay, cancellation, provider uncertainty, crash recovery,
+  credential/log exclusion and immutable decisions.
+- Observe real phone custody/enrollment, certificate renewal and invalidation,
+  correct OU/root/anchor authentication, wrong role/identity/anchor denials, a
+  900-second session including attempted longer duration, and revocation/recovery.
+- Pin Caddy/libdns, define temporary credential acquisition/refresh integration,
+  and demonstrate ACME staging issuance and cleanup before production use.
+
+Implementation and physical checks remain open. This issue authorizes no AWS
+changes, app installation, release/version update or production DNS operation.
