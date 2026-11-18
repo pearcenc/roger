@@ -135,6 +135,9 @@ func buildAWSProfileProposal(o awsProposalOptions, author, audience string, sign
 
 func aws(ctx context.Context, configPath string, args []string, out, stderr io.Writer) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return 1 }
+	if len(args) > 0 && args[0] == "exec" {
+		return awsExec(ctx, configPath, args[1:], out, stderr)
+	}
 	if len(args) > 0 && (args[0] == "profile-status" || args[0] == "submit-profile") {
 		return awsProposalOnline(ctx, configPath, args, out, stderr)
 	}

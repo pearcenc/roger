@@ -2,8 +2,36 @@ import CryptoKit
 import Foundation
 import RogerCore
 
-public enum AWSGenerationError: Error { case unavailable, staleReview, invalidArchive, interrupted, limit }
+public enum AWSGenerationError: Error {
+    case unavailable, staleReview, invalidArchive, interrupted, limit
+    case remoteMismatch
+}
 public enum AWSKeyPurpose: String, Sendable { case ca, authentication }
+
+public struct AWSAnchorObservation: Sendable, Equatable {
+    /// Fingerprint of the anchor's single current certificate bundle. An
+    /// UpdateTrustAnchor replacement does not retain an older Roger CA.
+    public let fingerprint: String?
+    public let enabled: Bool
+    public init(fingerprint: String?, enabled: Bool) {
+        self.fingerprint = fingerprint; self.enabled = enabled
+    }
+}
+
+/// An authenticated, phone-local provider adapter. Implementations own all
+/// ephemeral OIDC/bootstrap material and must discard it when asked. No
+/// credential type crosses this boundary or enters the durable state machine.
+public protocol AWSEnrollmentProvider: Sendable {
+    func authorize(profile: AWSProfileFields) async throws
+    func discardAuthorization() async
+    func readAnchor(profile: AWSProfileFields) async throws -> AWSAnchorObservation
+    func disableAnchor(profile: AWSProfileFields) async throws
+    /// Replaces the anchor's one current certificate bundle in full. This is
+    /// never an additive key operation.
+    func updateAnchor(profile: AWSProfileFields, certificateBundlePEM: Data) async throws
+    func enableAnchor(profile: AWSProfileFields) async throws
+    func verifyAuthentication(generation: AWSLocalGeneration) async throws -> Bool
+}
 
 /// Adapters may expose only public points, never private key material. A new
 /// biometric context must be bound to every individual sign operation.
@@ -42,6 +70,12 @@ public actor AWSGenerationLedger {
     private func current(_ trust: AWSTrustLedger, profile: AWSProfile, origin: String, sequence: UInt64) async throws {
         let accepted = try await trust.profileForLocalStaging(profile.fields.profileId, origin: origin, expectedSequence: sequence)
         guard accepted.revision == profile.revision else { throw AWSGenerationError.staleReview }
+    }
+    private func keysMatch(_ generation: AWSLocalGeneration) async throws -> Bool {
+        guard let plan = generation.plan else { return false }
+        let ca = try await keys.publicPoint(generation: generation.id, purpose: .ca)
+        let authentication = try await keys.publicPoint(generation: generation.id, purpose: .authentication)
+        return ca == plan.caPoint && authentication == plan.authenticationPoint
     }
     public func stage(profile: AWSProfile, origin: String, sequence: UInt64, trust: AWSTrustLedger,
                       now: UInt64) async throws {
@@ -87,19 +121,156 @@ public actor AWSGenerationLedger {
     }
     public func checkKeys(_ id: String) async throws {
         guard !busy, pending == nil, let g = archive.generations.first(where: { $0.id == id }),
-              g.state == .staged, let plan = g.plan else { throw AWSGenerationError.interrupted }
+              ![.creating, .deleting].contains(g.state), g.plan != nil else { throw AWSGenerationError.interrupted }
         busy = true; defer { busy = false }
-        guard try await keys.publicPoint(generation: id, purpose: .ca) == plan.caPoint,
-              try await keys.publicPoint(generation: id, purpose: .authentication) == plan.authenticationPoint
-        else { throw AWSGenerationError.unavailable }
+        guard try await keysMatch(g) else { throw AWSGenerationError.unavailable }
     }
     public func discard(_ id: String) async throws {
-        guard !busy, pending == nil, let index = archive.generations.firstIndex(where: { $0.id == id }) else { throw AWSGenerationError.unavailable }
+        guard !busy, pending == nil, let index = archive.generations.firstIndex(where: { $0.id == id }),
+              [.creating, .staged, .deleting].contains(archive.generations[index].state)
+        else { throw AWSGenerationError.unavailable }
         busy = true; defer { busy = false }
         var deleting = archive; deleting.generations[index].state = .deleting
         try await save(deleting) // A deletion intent survives a partial key delete.
         for purpose in [AWSKeyPurpose.ca, .authentication] { try await keys.delete(generation: id, purpose: purpose) }
         var removed = archive; removed.generations.remove(at: index)
         try await save(removed)
+    }
+
+    private func setEnrollment(_ index: Int, state: AWSLocalGeneration.State,
+                               phase: AWSRemoteEnrollment.Phase,
+                               observation: AWSAnchorObservation? = nil) async throws {
+        var candidate = archive
+        candidate.generations[index].state = state
+        candidate.generations[index].enrollment?.phase = phase
+        if let observation {
+            let fingerprint = observation.fingerprint.flatMap { value -> String? in
+                guard let bytes = Data(base64Encoded: value), bytes.count == 32,
+                      bytes.base64EncodedString() == value else { return nil }
+                return value
+            }
+            candidate.generations[index].enrollment?.lastRemoteFingerprint = fingerprint
+            candidate.generations[index].enrollment?.anchorEnabled = observation.enabled
+        }
+        try await save(candidate)
+    }
+
+    private func pem(_ certificate: Data) -> Data {
+        let base64 = certificate.base64EncodedString()
+        var lines = ["-----BEGIN CERTIFICATE-----"]
+        var start = base64.startIndex
+        while start < base64.endIndex {
+            let end = base64.index(start, offsetBy: 64, limitedBy: base64.endIndex) ?? base64.endIndex
+            lines.append(String(base64[start..<end])); start = end
+        }
+        lines.append("-----END CERTIFICATE-----")
+        return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
+    /// Runs only after an explicit operator review. The provider keeps bootstrap
+    /// credentials in memory; durable progress contains public identity only.
+    public func enroll(_ id: String, trust: AWSTrustLedger, provider: any AWSEnrollmentProvider,
+                       now: UInt64) async throws {
+        guard !busy, pending == nil,
+              let index = archive.generations.firstIndex(where: { $0.id == id }),
+              archive.generations[index].state == .staged,
+              let certificate = archive.generations[index].caCertificate,
+              let fingerprint = archive.generations[index].fingerprint,
+              now >= 1_577_837_100, now < 250_000_000_000
+        else { throw AWSGenerationError.interrupted }
+        busy = true; defer { busy = false }
+        let generation = archive.generations[index]
+        let profile = try AWSProfile(generation.profile)
+        try await current(trust, profile: profile, origin: generation.origin, sequence: generation.trustSequence)
+        guard try await keysMatch(generation) else { throw AWSGenerationError.unavailable }
+        var candidate = archive
+        candidate.generations[index].state = .enrolling
+        candidate.generations[index].enrollment = AWSRemoteEnrollment(
+            attemptId: UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
+            startedAt: now, localFingerprint: fingerprint, phase: .authorizing)
+        try await save(candidate)
+        do {
+            try await provider.authorize(profile: generation.profile)
+        } catch {
+            await provider.discardAuthorization()
+            if pending == nil {
+                var restored = archive; restored.generations[index].state = .staged
+                restored.generations[index].enrollment = nil
+                try await save(restored)
+            }
+            throw error
+        }
+        do {
+            try await enrollmentStep(index, phase: .disablingAnchor, trust: trust, provider: provider) {
+                try await provider.disableAnchor(profile: generation.profile)
+            }
+            try await enrollmentStep(index, phase: .updatingAnchor, trust: trust, provider: provider) {
+                try await provider.updateAnchor(profile: generation.profile, certificateBundlePEM: pem(certificate))
+            }
+            try await enrollmentStep(index, phase: .enablingAnchor, trust: trust, provider: provider) {
+                try await provider.enableAnchor(profile: generation.profile)
+            }
+            try await setEnrollment(index, state: .enrolling, phase: .readingBack)
+            let observation = try await provider.readAnchor(profile: generation.profile)
+            guard observation.enabled, observation.fingerprint == fingerprint else { throw AWSGenerationError.remoteMismatch }
+            try await setEnrollment(index, state: .enrolling, phase: .verifyingAuthentication, observation: observation)
+            try await current(trust, profile: profile, origin: generation.origin, sequence: generation.trustSequence)
+            guard try await keysMatch(generation), try await provider.verifyAuthentication(generation: generation)
+            else { throw AWSGenerationError.remoteMismatch }
+            try await setEnrollment(index, state: .enrolled, phase: .usable, observation: observation)
+            await provider.discardAuthorization()
+        } catch {
+            if pending == nil { try? await markRemoteUncertain(index, generation: generation, provider: provider) }
+            await provider.discardAuthorization()
+            throw error
+        }
+    }
+
+    private func enrollmentStep(_ index: Int, phase: AWSRemoteEnrollment.Phase,
+                                trust: AWSTrustLedger, provider: any AWSEnrollmentProvider,
+                                operation: () async throws -> Void) async throws {
+        let generation = archive.generations[index]
+        try await current(trust, profile: AWSProfile(generation.profile), origin: generation.origin,
+                          sequence: generation.trustSequence)
+        guard try await keysMatch(generation) else { throw AWSGenerationError.unavailable }
+        try await setEnrollment(index, state: .enrolling, phase: phase)
+        try await operation()
+    }
+
+    private func markRemoteUncertain(_ index: Int, generation: AWSLocalGeneration,
+                                     provider: any AWSEnrollmentProvider) async throws {
+        try? await provider.disableAnchor(profile: generation.profile)
+        let observation = try? await provider.readAnchor(profile: generation.profile)
+        try await setEnrollment(index, state: .uncertain, phase: .uncertain, observation: observation)
+    }
+
+    /// Reconciliation is explicit and authorized. It never repeats an update or
+    /// credential acquisition automatically; it only proves the already stored
+    /// local identity or fails closed and attempts to disable the exact anchor.
+    public func reconcile(_ id: String, trust: AWSTrustLedger,
+                          provider: any AWSEnrollmentProvider) async throws {
+        guard !busy, pending == nil,
+              let index = archive.generations.firstIndex(where: { $0.id == id }),
+              [.enrolling, .uncertain, .enrolled].contains(archive.generations[index].state),
+              archive.generations[index].enrollment != nil
+        else { throw AWSGenerationError.interrupted }
+        busy = true; defer { busy = false }
+        let generation = archive.generations[index]
+        let profile = try AWSProfile(generation.profile)
+        do {
+            try await current(trust, profile: profile, origin: generation.origin, sequence: generation.trustSequence)
+            guard try await keysMatch(generation) else { throw AWSGenerationError.unavailable }
+            try await provider.authorize(profile: generation.profile)
+            let observation = try await provider.readAnchor(profile: generation.profile)
+            guard observation.enabled, observation.fingerprint == generation.fingerprint,
+                  try await provider.verifyAuthentication(generation: generation)
+            else { throw AWSGenerationError.remoteMismatch }
+            try await setEnrollment(index, state: .enrolled, phase: .usable, observation: observation)
+            await provider.discardAuthorization()
+        } catch {
+            if pending == nil { try? await markRemoteUncertain(index, generation: generation, provider: provider) }
+            await provider.discardAuthorization()
+            throw error
+        }
     }
 }

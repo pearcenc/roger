@@ -10,18 +10,62 @@ public struct AWSLocalGeneration: Codable, Sendable {
     public var plan: AWSCertificatePlan?
     public var caCertificate: Data?
     public var leafCertificate: Data?
-    public enum State: String, Codable, Sendable { case creating, staged, deleting }
+    public var enrollment: AWSRemoteEnrollment?
+    public enum State: String, Codable, Sendable {
+        case creating, staged, enrolling, uncertain, enrolled, deleting
+    }
     public init(id: String, origin: String, profile: AWSProfileFields, trustSequence: UInt64, state: State) {
         self.id = id; self.origin = origin; self.profile = profile; self.trustSequence = trustSequence; self.state = state
     }
     public var fingerprint: String? { caCertificate.map { Data(SHA256.hash(data: $0)).base64EncodedString() } }
-    // There is deliberately no usable/active state in this local-only slice.
 }
+
+/// Public, durable progress for one explicit remote enrollment attempt. It never
+/// contains OIDC material, bootstrap credentials, authorization codes or AWS
+/// session credentials.
+public struct AWSRemoteEnrollment: Codable, Sendable {
+    public let attemptId: String
+    public let startedAt: UInt64
+    public let localFingerprint: String
+    public var phase: Phase
+    public var lastRemoteFingerprint: String?
+    public var anchorEnabled: Bool?
+    public enum Phase: String, Codable, Sendable {
+        case authorizing, disablingAnchor, updatingAnchor, enablingAnchor
+        case readingBack, verifyingAuthentication, usable, uncertain
+    }
+    public init(attemptId: String, startedAt: UInt64, localFingerprint: String, phase: Phase) {
+        self.attemptId = attemptId; self.startedAt = startedAt
+        self.localFingerprint = localFingerprint; self.phase = phase
+    }
+}
+
 public struct AWSGenerationArchive: Codable, Sendable {
     public let v: Int
     public var generations: [AWSLocalGeneration]
-    public init() { v = 1; generations = [] }
+    public init() { v = 2; generations = [] }
+    public var hasRemoteAuthorityRisk: Bool {
+        generations.contains { [.enrolling, .uncertain, .enrolled].contains($0.state) }
+    }
     public static func load(_ data: Data) throws -> Self {
+        guard data.count <= 1_048_576,
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = root["v"] as? Int else { throw WireError.invalid }
+        if version == 1 {
+            let legacy = try StrictJSON.decodeBounded(LegacyArchive.self, from: data, maximumBytes: 1_048_576, root: 123)
+            let output = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy))
+            guard Self.sameKeys(root, output) else { throw WireError.invalid }
+            var migrated = Self()
+            migrated.generations = legacy.generations.map {
+                var generation = AWSLocalGeneration(id: $0.id, origin: $0.origin, profile: $0.profile,
+                    trustSequence: $0.trustSequence, state: $0.state)
+                generation.plan = $0.plan; generation.caCertificate = $0.caCertificate
+                generation.leafCertificate = $0.leafCertificate
+                return generation
+            }
+            try migrated.validate()
+            return migrated
+        }
         let archive = try StrictJSON.decodeBounded(Self.self, from: data, maximumBytes: 1_048_576, root: 123)
         // StrictJSON catches duplicate keys; re-encoding equality of JSON keys is
         // checked recursively so synthesized decoders cannot ignore additions.
@@ -47,15 +91,21 @@ public struct AWSGenerationArchive: Codable, Sendable {
         return data
     }
     public func validate() throws {
-        guard v == 1, generations.count <= 64, Set(generations.map(\.id)).count == generations.count else { throw WireError.invalid }
+        func fingerprint(_ value: String) -> Bool {
+            guard let bytes = Data(base64Encoded: value), bytes.count == 32 else { return false }
+            return bytes.base64EncodedString() == value
+        }
+        guard v == 2, generations.count <= 64, Set(generations.map(\.id)).count == generations.count else { throw WireError.invalid }
         for g in generations {
             guard g.id.wholeMatch(of: /[0-9a-f]{32}/) != nil,
                   g.origin.utf8.count <= 512, g.origin != "offline", CertificateIntent.audience(g.origin) else { throw WireError.invalid }
             _ = try AWSProfile(g.profile)
             switch g.state {
             case .creating:
-                guard g.plan == nil, g.caCertificate == nil, g.leafCertificate == nil else { throw WireError.invalid }
+                guard g.plan == nil, g.caCertificate == nil, g.leafCertificate == nil,
+                      g.enrollment == nil else { throw WireError.invalid }
             case .staged, .deleting:
+                guard g.enrollment == nil else { throw WireError.invalid }
                 if let plan = g.plan {
                     guard plan.generation == g.id, plan.ou == g.profile.certificateOu,
                           let ca = g.caCertificate, let leaf = g.leafCertificate else { throw WireError.invalid }
@@ -63,7 +113,41 @@ public struct AWSGenerationArchive: Codable, Sendable {
                 } else {
                     guard g.state == .deleting, g.caCertificate == nil, g.leafCertificate == nil else { throw WireError.invalid }
                 }
+            case .enrolling, .uncertain, .enrolled:
+                guard let plan = g.plan, plan.generation == g.id, plan.ou == g.profile.certificateOu,
+                      let ca = g.caCertificate, let leaf = g.leafCertificate,
+                      let enrollment = g.enrollment,
+                      enrollment.attemptId.wholeMatch(of: /[0-9a-f]{32}/) != nil,
+                      enrollment.startedAt >= 1_577_837_100, enrollment.startedAt < 250_000_000_000,
+                      enrollment.localFingerprint == g.fingerprint,
+                      fingerprint(enrollment.localFingerprint),
+                      enrollment.lastRemoteFingerprint == nil ||
+                        fingerprint(enrollment.lastRemoteFingerprint!)
+                else { throw WireError.invalid }
+                try plan.validateCertificate(ca, ca: true); try plan.validateCertificate(leaf, ca: false)
+                switch (g.state, enrollment.phase) {
+                case (.enrolling, .authorizing), (.enrolling, .disablingAnchor),
+                     (.enrolling, .updatingAnchor), (.enrolling, .enablingAnchor),
+                     (.enrolling, .readingBack), (.enrolling, .verifyingAuthentication),
+                     (.uncertain, .uncertain), (.enrolled, .usable): break
+                default: throw WireError.invalid
+                }
             }
         }
+    }
+
+    private struct LegacyGeneration: Codable {
+        let id: String
+        let origin: String
+        let profile: AWSProfileFields
+        let trustSequence: UInt64
+        var state: AWSLocalGeneration.State
+        var plan: AWSCertificatePlan?
+        var caCertificate: Data?
+        var leafCertificate: Data?
+    }
+    private struct LegacyArchive: Codable {
+        let v: Int
+        var generations: [LegacyGeneration]
     }
 }

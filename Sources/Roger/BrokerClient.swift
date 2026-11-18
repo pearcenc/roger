@@ -29,6 +29,12 @@ struct PendingApproval: Decodable, Sendable {
     let state: String
     let request: ApprovalRequest
 }
+struct PendingAWSApproval: Decodable, Sendable {
+    let v: Int
+    let serverTime: UInt64
+    let state: String
+    let request: AWSRequest
+}
 struct BrokerDecision: Encodable, Sendable {
     let v = 1
     let decision: String
@@ -187,6 +193,20 @@ actor BrokerClient {
         for summary in result.approvals { guard summary.requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw BrokerFailure(code: "invalid_response", state: nil) } }
         return result
     }
+    func pendingAWS() async throws -> PendingApprovals {
+        let result = try await call(PendingApprovals.self, method: "GET", path: "/v1/aws/approvals", allowed: ["v", "serverTime", "approvals"])
+        guard result.v == 1, result.approvals.count <= 50,
+              result.approvals.allSatisfy({ $0.requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil })
+        else { throw BrokerFailure(code: "invalid_response", state: nil) }
+        return result
+    }
+    func awsRequest(_ id: String) async throws -> PendingAWSApproval {
+        guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw ApprovalError.invalidRequest }
+        let result = try await call(PendingAWSApproval.self, method: "GET", path: "/v1/aws/approvals/" + id,
+                                    allowed: ["v", "serverTime", "state", "request"])
+        guard result.v == 1, result.request.requestId == id, result.state == "pending" else { throw BrokerFailure(code: "invalid_response", state: nil) }
+        return result
+    }
     func request(_ id: String) async throws -> PendingApproval {
         guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw ApprovalError.invalidRequest }
         let result = try await call(PendingApproval.self, method: "GET", path: "/v1/approvals/" + id, allowed: ["v", "serverTime", "state", "request"])
@@ -204,6 +224,13 @@ actor BrokerClient {
         let body = BrokerDecision(decision: decision, certificate: nil, sealedResult: record.sealedResult?.base64EncodedString(),
                                   denialCode: record.denialCode, denialReason: record.denialReason)
         return try await call(BrokerRequestState.self, method: "POST", path: "/v1/approvals/" + record.id + "/result",
+            body: JSONEncoder().encode(body), allowed: ["v", "requestId", "state", "createdAt", "expiresAt", "decidedAt", "sealedResult", "denialCode", "denialReason"])
+    }
+    func submit(_ record: AWSReleaseRecord) async throws -> BrokerRequestState {
+        guard let decision = record.decision else { throw ApprovalError.invalidRequest }
+        let body = BrokerDecision(decision: decision, certificate: nil, sealedResult: record.sealedResult?.base64EncodedString(),
+                                  denialCode: record.denialCode, denialReason: record.denialReason)
+        return try await call(BrokerRequestState.self, method: "POST", path: "/v1/aws/approvals/" + record.id + "/result",
             body: JSONEncoder().encode(body), allowed: ["v", "requestId", "state", "createdAt", "expiresAt", "decidedAt", "sealedResult", "denialCode", "denialReason"])
     }
 }

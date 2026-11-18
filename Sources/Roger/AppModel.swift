@@ -32,9 +32,14 @@ enum VaultConnectionStatus {
     var secretRejectionNotice: String?
     var secretHistory: [SecretHistoryRecord] = []
     var secretStore: SecretLedger?
+    var pendingAWS: [AWSRequest] = []
+    var awsReleaseMessages: [String: String] = [:]
+    var awsReleaseHistory: [AWSReleaseRecord] = []
+    var awsReleaseStore: AWSReleaseLedger?
     var selected: String?
     var enrollments: [RequesterEnrollment] = []
     var awsGenerations: AWSGenerationLedger?
+    var awsKeys: AWSKeyStore?
     var awsGenerationArchive = AWSGenerationArchive()
     var awsGenerationWritePending = false
     var awsGenerationProtectionVerified = false
@@ -44,6 +49,7 @@ enum VaultConnectionStatus {
     var awsWritePending = false
     var awsMessage: String?
     var awsProposals: [AWSProfileProposal] = []
+    var localDataResetMessage: String?
     var requesterTrust: [RequesterTrust] = []
     private var trustURL: URL?
     private var bundledPolicy: PhonePolicy?
@@ -78,6 +84,8 @@ enum VaultConnectionStatus {
     var catalogChecking = Set<String>()
     private var tokens: TokenStore?
     private var keys: KeyStore?
+    private var localDataResetter: RogerLocalDataResetter?
+    private var applicationDirectory: URL?
     private var store: ApprovalLedger?
     var client: BrokerClient?
     private var exportDirectory: URL?
@@ -87,6 +95,7 @@ enum VaultConnectionStatus {
     func load() async {
         guard !loaded, !loading else { return }
         loading = true; defer { loading = false }
+        var loadStage = "preparing protected app storage"
         do {
             let fm = FileManager.default
             let directory = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -95,6 +104,8 @@ enum VaultConnectionStatus {
                 attributes: [.protectionKey: FileProtectionType.complete])
             var protected = directory; var values = URLResourceValues(); values.isExcludedFromBackup = true
             try protected.setResourceValues(values)
+            applicationDirectory = directory
+            localDataResetter = try RogerLocalDataResetter(directory: directory)
             do {
                 let awsDisk = AWSTrustStore(directory: directory)
                 let awsTrust = try AWSTrustLedger(archive: await awsDisk.load(), storage: awsDisk)
@@ -102,19 +113,32 @@ enum VaultConnectionStatus {
             } catch { awsMessage = "AWS configuration storage is unavailable. Existing SSH and vault approvals are unaffected." }
             do {
                 let disk = AWSGenerationStore(directory: directory)
-                let ledger = try AWSGenerationLedger(archive: await disk.load(), storage: disk, keys: AWSKeyStore())
+                let awsKeys = try AWSKeyStore()
+                let ledger = try AWSGenerationLedger(archive: await disk.load(), storage: disk, keys: awsKeys)
                 let protectionVerified = try await disk.verifyProtection()
-                awsGenerations = ledger; awsGenerationArchive = await ledger.snapshot()
+                self.awsKeys = awsKeys; awsGenerations = ledger; awsGenerationArchive = await ledger.snapshot()
                 awsGenerationProtectionVerified = protectionVerified
             } catch { awsGenerationMessage = "Local AWS key storage is unavailable. No enrollment is usable." }
+            loadStage = "loading SSH approval history"
             let disk = HistoryStore(directory: directory)
             let archive = try await disk.load()
             let store = try ApprovalLedger(records: archive.records, retiredRequestIDs: archive.retiredRequestIDs, storage: disk)
+            loadStage = "loading 1Password approval history"
             let secretDisk = SecretHistoryStore(directory: directory)
             let secretStore = try SecretLedger(archive: await secretDisk.load(), storage: secretDisk)
             try await secretStore.expire(now)
             self.secretStore = secretStore; secretHistory = await secretStore.all()
+            do {
+                let awsReleaseDisk = AWSReleaseHistoryStore(directory: directory)
+                let awsReleaseStore = try AWSReleaseLedger(archive: try await awsReleaseDisk.load(), storage: awsReleaseDisk)
+                try await awsReleaseStore.expire(now)
+                self.awsReleaseStore = awsReleaseStore; awsReleaseHistory = await awsReleaseStore.all()
+            } catch {
+                awsReleaseMessages["storage"] = "AWS release history is unavailable. SSH and 1Password approvals remain enabled."
+            }
+            loadStage = "loading phone signing keys"
             let keys = try KeyStore(directory: directory)
+            loadStage = "loading bundled phone policy"
             guard let url = Bundle.main.url(forResource: "policy", withExtension: "json") else { throw KeyFailure(message: "Bundled policy is missing.") }
             let data = try Data(contentsOf: url)
             policy = try PhonePolicy.load(data); bundledPolicy = policy; digest = PhonePolicy.digest(data)
@@ -127,14 +151,17 @@ enum VaultConnectionStatus {
                 } catch { tokenMessage = "1Password token storage is unavailable. SSH approvals are still available." }
             }
             trustURL = directory.appendingPathComponent("requester-trust.json")
+            loadStage = "loading requester trust"
             if fm.fileExists(atPath: trustURL!.path) {
                 requesterTrust = try JSONDecoder().decode([RequesterTrust].self, from: Data(contentsOf: trustURL!))
             }
             self.store = store; self.keys = keys
+            loadStage = "loading the phone CA and local history"
             ca = try await keys.publicKey(); keyInvalidated = await keys.isInvalidated(); history = await store.all()
             exportDirectory = directory.appendingPathComponent("PublicCA", isDirectory: true)
             try fm.createDirectory(at: exportDirectory!, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
             if let origin = UserDefaults.standard.string(forKey: "brokerOrigin") {
+                loadStage = "rebuilding broker requester policy"
                 brokerURLInput = origin; configuredOrigin = origin
                 hasBrokerRegistration = ca.map { $0.fingerprint == UserDefaults.standard.string(forKey: "registeredBrokerCA") } ?? false
                 client = try BrokerClient(origin: origin, keys: keys)
@@ -142,7 +169,7 @@ enum VaultConnectionStatus {
                 connection = "Configured; checking registration"
                 await checkConnection()
             }
-        } catch { fatal = "Approvals disabled: \(error.localizedDescription)" }
+        } catch { fatal = "Approvals disabled while \(loadStage): \(error.localizedDescription)" }
         let environment = Bundle.main.object(forInfoDictionaryKey: "RogerAPNSEnvironment") as? String
         pushSetup.environment = environment == "development" ? "sandbox" : (environment == "production" ? "production" : nil)
         await refreshNotificationPermission()
@@ -302,6 +329,9 @@ enum VaultConnectionStatus {
     }
     func removeBroker() {
         guard !busy else { return }
+        clearBrokerState()
+    }
+    private func clearBrokerState() {
         pushUploadTask?.cancel(); pushUploadTask = nil
         vaultCatalogStatus = [:]; vaultCatalogMessage = [:]
         awsProposals = []; client = nil; configuredOrigin = nil; brokerURLInput = ""
@@ -313,6 +343,53 @@ enum VaultConnectionStatus {
         UserDefaults.standard.removeObject(forKey: "brokerOrigin")
         UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
         do { try rebuildPolicy(origin: "") } catch { fatal = explain(error) }
+    }
+
+    func eraseAllLocalData() async -> Bool {
+        guard !busy, let localDataResetter else { return false }
+        busy = true; localDataResetMessage = nil
+        defer { busy = false }
+        do {
+            try await localDataResetter.authorize()
+            try await tokens?.prepareForLocalDataReset()
+            try await localDataResetter.erase()
+            UIApplication.shared.unregisterForRemoteNotifications()
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+            resetRuntimeForReload()
+            await load()
+            guard fatal == nil else { throw LocalDataResetFailure.unavailable }
+            return true
+        } catch let failure as LocalDataResetFailure {
+            localDataResetMessage = failure == .biometric
+                ? "Biometric authorization was cancelled or failed. No persistent data was changed."
+                : "Local reset did not complete. Retry before removing Roger; remote cleanup is still separate."
+        } catch {
+            localDataResetMessage = "Local reset did not complete. Retry before removing Roger; remote cleanup is still separate."
+        }
+        return false
+    }
+
+    private func resetRuntimeForReload() {
+        pushUploadTask?.cancel(); pushUploadTask = nil
+        loaded = false; loading = false
+        policy = nil; bundledPolicy = nil; digest = ""; ca = nil; keyInvalidated = false
+        pending = []; pendingSecrets = []; secretMessages = [:]; secretRejectionNotice = nil
+        secretHistory = []; secretStore = nil; pendingAWS = []; awsReleaseMessages = [:]
+        awsReleaseHistory = []; awsReleaseStore = nil; selected = nil; enrollments = []
+        awsGenerations = nil; awsKeys = nil; awsGenerationArchive = .init(); awsGenerationWritePending = false
+        awsGenerationProtectionVerified = false; awsGenerationMessage = nil
+        awsTrust = nil; awsArchive = .init(); awsWritePending = false; awsMessage = nil; awsProposals = []
+        requesterTrust = []; trustURL = nil; history = []; store = nil
+        message = nil; fatal = nil; approvalTime = nil; share = nil
+        brokerURLInput = ""; configuredOrigin = nil; connection = "Not configured"
+        queueStatus = .checking; registered = false; hasBrokerRegistration = false; lastContact = nil
+        pushSetup = PushSetup(); notificationOpenCount = 0; deviceToken = nil; uploadingPushToken = false
+        notificationPermission = "Not requested"; notificationsAllowed = false; notificationsDenied = false
+        serverTime = nil; tokenStates = [:]; tokenMessage = nil; tokenStorageReady = false
+        vaultConnectionStatus = [:]; vaultCatalogStatus = [:]; vaultCatalogMessage = [:]; catalogChecking = []
+        tokens = nil; keys = nil; localDataResetter = nil; applicationDirectory = nil
+        client = nil; exportDirectory = nil; refreshing = false
     }
     func checkConnection() async {
         guard !busy, let client, let origin = configuredOrigin else { return }
@@ -394,6 +471,7 @@ enum VaultConnectionStatus {
             // A committed broker decision disappears from its pending queue even when
             // the upload response never reached us. Recover from durable local history.
             try await recoverSecretDeliveries(origin: origin)
+            try await recoverAWSDeliveries(origin: origin)
             let recoveries = try await store.pendingDeliveries(audience: origin)
             for record in recoveries {
                 guard !busy, configuredOrigin == origin else { return }
@@ -451,8 +529,29 @@ enum VaultConnectionStatus {
                     message = "Request rejected by local policy or intent validation."
                 }
             }
+            let awsResponse = try await client.pendingAWS()
+            guard !busy, configuredOrigin == origin else { return }
+            serverTime = awsResponse.serverTime
+            let awsUnresolved = awsReleaseHistory.filter { $0.audience == origin && $0.needsDelivery && $0.request.expiresAt > now }
+            let awsIncoming = Set(awsResponse.approvals.map(\.requestId)).union(awsUnresolved.map(\.id))
+            pendingAWS.removeAll { !awsIncoming.contains($0.requestId) }
+            for summary in awsResponse.approvals {
+                guard !busy, configuredOrigin == origin else { return }
+                if await awsReleaseStore?.isRetired(summary.requestId) == true { continue }
+                if let record = await awsReleaseStore?.record(summary.requestId) {
+                    if record.decision == nil, !pendingAWS.contains(where: { $0.requestId == record.id }) { pendingAWS.append(record.request) }
+                    continue
+                }
+                if pendingAWS.contains(where: { $0.requestId == summary.requestId }) { continue }
+                let envelope = try await client.awsRequest(summary.requestId)
+                guard !busy, configuredOrigin == origin else { return }
+                serverTime = envelope.serverTime
+                await receiveAWS(envelope.request, origin: origin)
+            }
             history = await store.all()
-            if let selected, !pending.contains(where: { $0.requestId == selected }) && !pendingSecrets.contains(where: { $0.id == selected }) { self.selected = nil }
+            if let selected, !pending.contains(where: { $0.requestId == selected }) &&
+                !pendingSecrets.contains(where: { $0.id == selected }) &&
+                !pendingAWS.contains(where: { $0.requestId == selected }) { self.selected = nil }
             queueStatus = .current
         } catch {
             guard !Task.isCancelled, !busy, configuredOrigin == origin else { return }
@@ -538,6 +637,8 @@ enum VaultConnectionStatus {
     }
     func expire() {
         guard !busy else { return }
+        pendingAWS.removeAll { $0.expiresAt <= now }
+        Task { try? await awsReleaseStore?.expire(now); awsReleaseHistory = await awsReleaseStore?.all() ?? [] }
         pendingSecrets.removeAll { $0.expiresAt <= now }
         let activeSecretIDs = Set(pendingSecrets.map(\.id))
         secretMessages = secretMessages.filter { activeSecretIDs.contains($0.key) }
@@ -549,7 +650,9 @@ enum VaultConnectionStatus {
                 ? "Request deadline passed. A signed certificate stays valid until its own expiry; delivery status is in History."
                 : "Request expired."
         }
-        if let selected, !pending.contains(where: { $0.requestId == selected }) && !pendingSecrets.contains(where: { $0.id == selected }) { self.selected = nil }
+        if let selected, !pending.contains(where: { $0.requestId == selected }) &&
+            !pendingSecrets.contains(where: { $0.id == selected }) &&
+            !pendingAWS.contains(where: { $0.requestId == selected }) { self.selected = nil }
     }
     func createCA(replace: Bool = false) async {
         guard !busy, let keys else { return }

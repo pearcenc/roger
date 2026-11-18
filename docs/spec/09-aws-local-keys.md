@@ -1,10 +1,14 @@
 # Local AWS keys and certificates
 
-This implements AWS-003/009/010 and the local fail-closed portion of AWS-020.
-It stages local keys and public certificates only. There is no AWS enrollment,
-bootstrap credential, anchor mutation, CreateSession call or credential release.
-The [remaining enrollment design](proposed/aws-roles-anywhere.md#3-enrollment-and-certificate-custody)
-requires remote reconciliation before any generation can become usable.
+This implements AWS-003/009/010, the durable enrollment portions of AWS-011/012,
+and the local fail-closed portion of AWS-020. The app connects an ephemeral
+SSO/bootstrap provider and exact-anchor management adapter to the state machine,
+and verifies an enrolled generation with Roles Anywhere CreateSession before it
+becomes usable. Routine release uses a fresh later CreateSession under the
+[credential-release contract](07-aws-intent.md#request-routing-release-and-cli-consumption).
+Live anchor mutation and remote acceptance have not yet been observed; the
+[remaining design](proposed/aws-roles-anywhere.md#3-enrollment-and-certificate-custody)
+retains recovery, renewal and physical validation requirements.
 
 ## Authority and key custody
 
@@ -73,14 +77,18 @@ changes to issuer, subject, keys, generation, serials, validity or extensions.
 The template follows [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) and the
 [AWS trust-model constraints](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/trust-model.html).
 No test here establishes service acceptance or actual IAM authorization.
-AWS request-signature encoding and leaf renewal remain future work under #0012.
+Roles Anywhere X.509 request signing is implemented in AWSAuth; leaf renewal
+remains future work under #0012.
 
 ## Durable local staging and cleanup
 
-`aws-local-generations.json` is an independent archive v1, capped at 1 MiB and
+`aws-local-generations.json` is an independent archive v2, capped at 1 MiB and
 64 generations. It stores only public settings, trust sequence, generation/key
-references, certificate plan and public certificates. Loads reject unknown,
-missing/null, duplicate or unsupported fields/states and verify stored templates
+references, certificate plan, public certificates and public enrollment progress.
+It stores no OIDC material, authorization code, bootstrap credential or AWS session
+credential. Strict v1 archives migrate in memory and the next write emits v2.
+Loads reject unknown, missing/null, duplicate or unsupported fields/states and
+verify stored templates
 and signatures. Atomic writes use complete file protection and backup exclusion
 inside the existing protected Application Support directory. Storage failure
 disables this feature independently of SSH/vault operation. At startup, an
@@ -88,12 +96,36 @@ existing archive also undergoes a read-only check of its actual complete file
 protection and backup-exclusion attributes. Settings reports successful
 verification; unavailable or mismatched attributes disable local key staging.
 
-States are `creating` → `staged`, or either state → `deleting` → removed.
-There is deliberately no `active`, `enrolled` or `usable` state. A durable
-`creating` reservation precedes every key creation. An interrupted creation,
+Local staging states are `creating` → `staged`, or either state → `deleting` →
+removed. A durable `creating` reservation precedes every key creation. An
+interrupted creation,
 including a partially created key pair, never resumes signing. The operator may
 stage a new generation explicitly while preserving every older generation.
 A completed staged generation is still not remotely enrolled or usable.
+
+After a separate explicit enrollment review, the provider-independent engine can
+move `staged` → `enrolling` through durable phases for authorization, disable,
+update, enable, readback and authentication verification. Only exact fingerprint
+readback plus remote authentication can produce `enrolled`; any mutation failure,
+wrong fingerprint, failed authentication or unconfirmed cleanup produces
+`uncertain`. Each attempt is bound by the containing immutable origin/profile,
+revision, generation and certificates plus its own random ID, start time and CA
+fingerprint. Provider boundaries recheck accepted trust and local public key
+references. A known authorization failure before mutation restores `staged`.
+
+The provider protocol lives in AWSAuth, outside RogerCore. It exposes only exact
+profile operations and public observations; implementations retain and discard
+their own ephemeral authorization material. Failure handling attempts to disable
+the exact anchor and records only its public fingerprint/enabled observation.
+The anchor has one current certificate bundle: update replaces the previous CA
+in full and does not append a key or retain an old/new overlap set.
+Reconciliation is explicit: it never repeats an anchor update or credential
+acquisition automatically. The generation-scoped discard action refuses
+`enrolling`, `uncertain` and `enrolled` records because it promises to remove only
+that one generation. The independent IOS-053 factory reset makes no such remote
+claim and may destroy every local generation and key without an AWS operation. The app has
+no provider implementation or enrollment control yet, so these remote states are
+currently reachable only by synthetic tests.
 
 An uncertain save retains the exact candidate and blocks mutations/reference
 checks until **Retry pending local save** saves the identical bytes. Retry
@@ -120,9 +152,11 @@ certificates, verify signatures/template equality, cover UTC/generalized time an
 reject bounds, key and generation substitutions and individual byte mutations.
 Go `internal/awscert` independently parses the same DER, verifies the chain and
 checks keys, serials, validity, names, extension criticality and constraints.
-`awsGeneration` tests use synthetic keys/storage for stage/replacement, stale
-trust, interrupted signing, missing keys, strict archives, uncertain saves with
-identical retry, restart and partial deletion. No automated check calls AWS.
+`awsGeneration` tests use synthetic keys/storage/providers for stage/replacement,
+stale trust, interrupted signing, missing keys, strict v1→v2 migration, uncertain
+saves with identical retry, every remote mutation failure, wrong readback,
+authentication failure, restart reconciliation and protected remote generations.
+No automated check calls AWS.
 The main device flow was observed under #0017; remaining fault/invalidation and
 accessibility checks are in #0018, following the
 [device procedure](../testing/device.md#aws-local-key-staging).

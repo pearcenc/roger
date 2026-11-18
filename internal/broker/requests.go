@@ -321,7 +321,7 @@ func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "internal", "")
 		return
 	}
-	rows, err := s.store.read.QueryContext(r.Context(), "SELECT id,host_id,created,expires FROM requests WHERE phone_id=? AND state='pending' ORDER BY created,id LIMIT 50", c.PhoneID)
+	rows, err := s.store.read.QueryContext(r.Context(), "SELECT id,host_id,created,expires FROM requests WHERE phone_id=? AND state='pending' AND host_id NOT LIKE 'aws:%' ORDER BY created,id LIMIT 50", c.PhoneID)
 	if err != nil {
 		problem(w, 500, "internal", "")
 		return

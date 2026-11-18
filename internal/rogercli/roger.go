@@ -90,7 +90,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		args = args[2:]
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR | aws propose-profile (--out FILE | --submit) [PROFILE FLAGS] | aws submit-profile --file FILE | aws profile-status --id ID | secrets discover [--vault VAULT] | secrets list [--vault VAULT] | secrets exec ITEM-ID --name NAME (--env VAR=FIELD | --file VAR=FIELD)... -- COMMAND...")
+		_, err := fmt.Fprintln(stdout, "roger [--config FILE] register [--broker URL --name NAME] | identity init | hosts | ssh HOST --account ACCOUNT --source CIDR --reason TEXT [-- COMMAND...] | cert HOST --out DIR | aws propose-profile (--out FILE | --submit) [PROFILE FLAGS] | aws submit-profile --file FILE | aws profile-status --id ID | aws exec --profile-file FILE --reason TEXT -- COMMAND... | secrets discover [--vault VAULT] | secrets list [--vault VAULT] | secrets exec ITEM-ID --name NAME (--env VAR=FIELD | --file VAR=FIELD)... -- COMMAND...")
 		if err != nil {
 			return 1
 		}

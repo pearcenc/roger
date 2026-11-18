@@ -28,4 +28,17 @@ actor SecretHistoryStore: SecretDecisionStorage {
         try file.setResourceValues(values)
     }
 }
+
+actor AWSReleaseHistoryStore: AWSReleaseStorage {
+    private let url: URL
+    init(directory: URL) { url = directory.appendingPathComponent("aws-release-history.json") }
+    func load() throws -> AWSReleaseArchive {
+        FileManager.default.fileExists(atPath: url.path) ? try AWSReleaseArchive.load(Data(contentsOf: url)) : AWSReleaseArchive()
+    }
+    func save(_ archive: AWSReleaseArchive) throws {
+        try archive.encoded().write(to: url, options: [.atomic, .completeFileProtection])
+        var values = URLResourceValues(); values.isExcludedFromBackup = true
+        var target = url; try target.setResourceValues(values)
+    }
+}
 #endif

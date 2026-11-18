@@ -172,6 +172,17 @@ actor TokenStore {
         catch { throw TokenFailure.cleanup }
     }
 
+    /// Ends every live SDK client before the global device-key eraser mutates
+    /// Keychain state. No Keychain item is changed if client cleanup fails.
+    func prepareForLocalDataReset() async throws {
+        guard !busy else { throw TokenFailure.busy }
+        busy = true; defer { busy = false }
+        for entryID in records.keys.sorted() {
+            try await OnePasswordCore.invalidateSession(entryID: entryID)
+        }
+        replacement.clear()
+    }
+
     func read(entryID: String, vaultID: String, itemID: String?, reason: String) async throws -> Data {
         guard !busy else { throw TokenFailure.busy }
         guard policy[entryID] == vaultID else { throw TokenFailure.policy }

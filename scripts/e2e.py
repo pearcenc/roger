@@ -10,7 +10,7 @@ import sqlite3
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-STATE = ROOT / 'e2e'
+STATE = ROOT / 'e2e' / 'current'
 
 
 def run(args, capture=False):
@@ -29,9 +29,9 @@ def write_new(path, value):
 
 
 def up(origin):
-    STATE.mkdir(mode=0o700, exist_ok=True)
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if STATE.stat().st_mode & 0o077:
-        raise ValueError('e2e/ must be private (0700)')
+        raise ValueError('e2e/current/ must be private (0700)')
     run(['go', 'build', '-o', 'build/roger', './cmd/roger'])
     write_new(STATE / 'roger.json', {
         'requesterId': 'e2e-agent', 'identityFile': str(STATE / 'identity'),
@@ -59,7 +59,7 @@ def up(origin):
     containers = run(['docker', 'ps', '-a', '--format', '{{.Names}}'], True).splitlines()
     if 'roger-sshd' in containers:
         raise ValueError('roger-sshd already exists; use down before up (scenario files are retained)')
-    run(['docker', 'run', '-d', '--name', 'roger-sshd', '--network', 'roger-e2e',
+    run(['docker', 'run', '-d', '--rm', '--name', 'roger-sshd', '--network', 'roger-e2e',
          '-p', '127.0.0.1:2222:22', '-v', f'{sshd}:/etc/ssh/roger:ro',
          '-v', f'{STATE}/recovery_key.pub:/home/recovery/.ssh/authorized_keys:ro', 'roger-test-sshd'])
     for _ in range(50):
@@ -82,13 +82,13 @@ def up(origin):
                   for h in ['e2e-sshd', 'e2e-other']]})
     print(f'Recovery login passed. Observed source: {source}/32')
     prepare_broker(origin)
-    print('Build with POLICY_FILE=e2e/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve and register Roger in Settings; a fresh database accepts its first phone automatically. Additional phones require a pairing window. Compare the CA fingerprint and explicitly enroll it as documented in docs/testing/device.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
+    print('Build with POLICY_FILE=e2e/current/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve and register Roger in Settings; a fresh database accepts its first phone automatically. Additional phones require a pairing window. Compare the CA fingerprint and explicitly enroll it as documented in docs/testing/device.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
 
 
 def prepare_broker(origin):
     hosts = [
         {'id': h, 'name': h, 'kind': 'ssh', 'address': '127.0.0.1', 'port': 2222,
-         'caFingerprint': 'SHA256:' + 'A' * 43, 'accounts': ['agent-ops', 'other-user']}
+         'accounts': ['agent-ops', 'other-user']}
         for h in ['e2e-sshd', 'e2e-other']]
     write_new(STATE / 'broker.json', {'brokerId': 'roger-test', 'advertisedOrigin': origin,
         'listen': '127.0.0.1:8767', 'stateDir': str(STATE / 'broker-state'), 'hosts': hosts,
@@ -139,9 +139,11 @@ def main():
         (directory / 'sshd.log').write_text(subprocess.run(['docker', 'logs', 'roger-sshd'], check=True, capture_output=True, text=True).stderr)
         print(f'Collected {directory}; add phone observations and SSH command output. Collection alone is not a pass.')
     else:
-        run(['docker', 'rm', '-f', 'roger-sshd'])
-        run(['docker', 'network', 'rm', 'roger-e2e'])
-        print('Containers removed. Stop the broker and only its own Serve port separately. Private scenario files and evidence remain under e2e/.')
+        subprocess.run(['docker', 'rm', '-f', 'roger-sshd'], cwd=ROOT,
+                       check=False, capture_output=True)
+        subprocess.run(['docker', 'network', 'rm', 'roger-e2e'], cwd=ROOT,
+                       check=False, capture_output=True)
+        print('Containers removed. Stop the broker and only its own Serve port separately. Private scenario files and evidence remain under e2e/current/.')
 
 
 if __name__ == '__main__':

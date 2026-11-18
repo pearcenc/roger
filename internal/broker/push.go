@@ -86,7 +86,7 @@ func (s *Server) sendPush(ctx context.Context, id string) {
 	ctx, stop := context.WithTimeout(ctx, 35*time.Second)
 	defer stop()
 	request, err := s.store.getRequest(ctx, id)
-	if err != nil || request.State != "pending" || request.Expires <= s.now() || !s.hostRoutedTo(ctx, request.HostID, request.PhoneID) {
+	if err != nil || request.State != "pending" || request.Expires <= s.now() || !s.requestRoutedTo(ctx, request) {
 		return
 	}
 	n := apns.Notification{RequestID: id, Expires: request.Expires}
@@ -128,6 +128,9 @@ func (s *Server) sendPush(ctx context.Context, id string) {
    AND t.valid=1 AND t.generation=?`, id, generation).Scan(&active); err != nil || active != 1 {
 			return
 		}
+		if !s.requestRoutedTo(sendCtx, request) {
+			return
+		}
 		outcome := s.pushSender.Send(sendCtx, n)
 		s.logger.Info("push result", "requestId", id, "outcome", outcome.Code, "attempt", attempt+1)
 		if outcome.Invalid {
@@ -146,6 +149,16 @@ func (s *Server) sendPush(ctx context.Context, id string) {
 		case <-timer.C:
 		}
 	}
+}
+
+func (s *Server) requestRoutedTo(ctx context.Context, request storedRequest) bool {
+	if !strings.HasPrefix(request.HostID, awsTargetPrefix) {
+		return s.hostRoutedTo(ctx, request.HostID, request.PhoneID)
+	}
+	var active int
+	err := s.store.read.QueryRowContext(ctx, `SELECT count(*) FROM requester_enrollments e JOIN phones p ON p.id=e.phone_id
+ WHERE e.id=? AND e.state='approved' AND e.phone_id=? AND p.revoked=0`, request.RequesterID, request.PhoneID).Scan(&active)
+	return err == nil && active == 1
 }
 
 // loadPushProvider reads the private key once without making a network call.

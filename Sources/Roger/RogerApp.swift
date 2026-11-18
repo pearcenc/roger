@@ -37,7 +37,7 @@ struct MainView: View {
             Group {
                 if let fatal = model.fatal {
                     ContentUnavailableView("Approvals disabled", systemImage: "exclamationmark.shield", description: Text(fatal))
-                } else if (model.pending.isEmpty && model.pendingSecrets.isEmpty) && model.enrollments.isEmpty {
+                } else if model.pending.isEmpty && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty && model.enrollments.isEmpty {
                     if !model.loaded {
                         ProgressView("Checking requests…")
                     } else if model.configuredOrigin == nil {
@@ -59,16 +59,23 @@ struct MainView: View {
                         Button("All requests") { selectedEnrollment = nil }.padding().frame(maxWidth: .infinity, alignment: .leading).disabled(model.busy)
                         EnrollmentView(model: model, enrollment: enrollment).id(enrollment.id)
                     }
-                } else if model.enrollments.count == 1 && (model.pending.isEmpty && model.pendingSecrets.isEmpty), let enrollment = model.enrollments.first {
+                } else if model.enrollments.count == 1 && model.pending.isEmpty && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty, let enrollment = model.enrollments.first {
                     EnrollmentView(model: model, enrollment: enrollment).id(enrollment.id)
-                } else if model.pendingSecrets.count == 1 && model.pending.isEmpty && model.enrollments.isEmpty, let request = model.pendingSecrets.first {
+                } else if model.pendingSecrets.count == 1 && model.pending.isEmpty && model.pendingAWS.isEmpty && model.enrollments.isEmpty, let request = model.pendingSecrets.first {
                     SecretReviewView(model: model, request: request)
                 } else if let selected = model.selected, let request = model.pendingSecrets.first(where: { $0.id == selected }) {
                     VStack(spacing: 0) {
                         Button("All requests") { model.selected = nil }.padding().disabled(model.busy)
                         SecretReviewView(model: model, request: request)
                     }
-                } else if model.pending.count == 1 && model.pendingSecrets.isEmpty && model.enrollments.isEmpty, let request = model.pending.first {
+                } else if model.pendingAWS.count == 1 && model.pending.isEmpty && model.pendingSecrets.isEmpty && model.enrollments.isEmpty, let request = model.pendingAWS.first {
+                    AWSReleaseReviewView(model: model, request: request)
+                } else if let selected = model.selected, let request = model.pendingAWS.first(where: { $0.requestId == selected }) {
+                    VStack(spacing: 0) {
+                        Button("All requests") { model.selected = nil }.padding().disabled(model.busy)
+                        AWSReleaseReviewView(model: model, request: request)
+                    }
+                } else if model.pending.count == 1 && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty && model.enrollments.isEmpty, let request = model.pending.first {
                     ReviewView(model: model, request: request)
                 } else if let selected = model.selected, let request = model.pending.first(where: { $0.requestId == selected }) {
                     VStack(spacing: 0) {
@@ -94,6 +101,14 @@ struct MainView: View {
                                 VStack(alignment: .leading) {
                                     Text(DisplayText.sanitize((request.itemName ?? "List item names") + " · " + request.hostId))
                                     Text(request.id).font(.caption)
+                                }
+                            }
+                        }
+                        ForEach(model.pendingAWS, id: \.requestId) { request in
+                            Button { model.selected = request.requestId } label: {
+                                VStack(alignment: .leading) {
+                                    Text("AWS session · " + DisplayText.sanitize(request.profileId))
+                                    Text(request.requestId).font(.caption)
                                 }
                             }
                         }
@@ -140,7 +155,7 @@ struct MainView: View {
                     .padding(.horizontal, 16).padding(.vertical, 2)
                     .background(Color(uiColor: .secondarySystemBackground))
                     Divider()
-                    if model.queueStatus == .unreachable && (!(model.pending.isEmpty && model.pendingSecrets.isEmpty) || !model.enrollments.isEmpty) {
+                    if model.queueStatus == .unreachable && (!(model.pending.isEmpty && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty) || !model.enrollments.isEmpty) {
                         Text("Broker unreachable. Showing previously fetched requests.")
                             .font(.subheadline).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8)
@@ -441,6 +456,7 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var phase
     @State private var removeBroker = false
     @State private var replace = false
+    @State private var resetLocalData = false
     @ScaledMetric(relativeTo: .body) private var detailIndent = 10
     var body: some View {
         Form {
@@ -543,6 +559,14 @@ struct SettingsView: View {
                 }
                 Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.caption)
             }
+            Section("Device retirement") {
+                Button("Erase all local Roger data…", role: .destructive) {
+                    model.localDataResetMessage = nil
+                    resetLocalData = true
+                }.disabled(model.busy)
+                Text("Returns this app to first-launch state. Remote host, broker, 1Password and AWS cleanup remains separate.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
         }
         .task(id: phase) {
             guard phase == .active else { return }
@@ -559,6 +583,7 @@ struct SettingsView: View {
             Button("Replace CA and transport keys", role: .destructive) { Task { await model.createCA(replace: true) } }
         } message: { Text("The old CA remains trusted on hosts until you remove it. Enroll the new public key on every host and pair again. Existing certificates remain valid until expiry or revocation.") }
         .sheet(item: $model.share) { ShareSheet(url: $0.url) }
+        .sheet(isPresented: $resetLocalData) { LocalDataResetView(model: model) }
         .confirmationDialog("Remove broker?", isPresented: $removeBroker, titleVisibility: .visible) {
             Button("Remove broker", role: .destructive) { model.removeBroker() }
         } message: {

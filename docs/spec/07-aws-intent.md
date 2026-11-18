@@ -1,19 +1,18 @@
 # AWS intent, profiles and request verification
 
-The Go `internal/wire` and Swift `RogerCore` libraries implement an isolated
-canonical AWS credential-release intent codec. This is a foundation for
-[#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md), not an enabled
-AWS request API. Existing broker routes and phone approval dispatch still reject
-AWS shapes. Strict request parsers, validated profiles/revisions, a pure phone
-verification gate, and local profile/grant acceptance with protected storage are
-implemented. Signed CLI proposals support file export/paste and authenticated
+Roger implements the AWS credential-release path across the requester CLI,
+broker, phone approval queue and AWSAuth provider boundary under
+[#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md). Strict
+request parsers, profile revisions, local profile/grant trust, protected key
+enrollment, fresh Roles Anywhere signing, request-bound HPKE delivery and durable
+ciphertext-only retry are implemented. The broker stores and relays no plaintext
+AWS credential. Signed CLI proposals support file export/paste and authenticated
 broker delivery with durable configuration decisions and replay protection.
-[Local key/certificate staging](09-aws-local-keys.md) is implemented separately; remote
-AWS key enrollment, credential-request replay tracking, role-credential acquisition
-and credential delivery remain unimplemented. An explicit
-[phone SSO compatibility check](08-aws-sso-check.md) exercises OIDC separately
-without role credentials or anchor operations. The remaining
-requirements remain in the [design draft](proposed/aws-roles-anywhere.md).
+[Local key/certificate staging and enrollment](09-aws-local-keys.md) is implemented
+separately. Physical-phone enrollment, live anchor mutation and end-to-end
+credential consumption remain observations to perform; software tests do not
+claim them. The [design requirements](proposed/aws-roles-anywhere.md) retain the
+remaining renewal, recovery and production-integration work.
 
 ## Canonical bytes
 
@@ -40,13 +39,14 @@ these fields in order:
 
 The request lifetime must be 30–300 seconds inclusive. Constructors validate
 length and syntax, not entropy, identity, profile acceptance or current time.
-Nonce generation and replay enforcement belong to the future request boundary.
+The CLI generates the nonce and request ID from system entropy. The broker's
+durable request-ID uniqueness and exact-body idempotence enforce replay handling.
 Profile digest construction is defined below; the intent codec treats the
 accepted digest as opaque bytes. The operation and domain
 are fixed by the constructor, never caller-selectable.
 
-This format adds no HTTP routes and changes neither wire version 1 nor database
-schema. Its input structs are library inputs, not JSON boundary decoders.
+This format changes neither wire version 1 nor database schema. Its input structs
+are library inputs, not JSON boundary decoders.
 
 ## Isolated request boundary and phone verification
 
@@ -63,8 +63,9 @@ The boundary rejects bodies over 64 KiB, non-object roots, invalid UTF-8,
 duplicate keys (including escaped aliases), unknown/case-alias members, missing
 or null fields, trailing data, wrong version/operation and mixed SSH/vault
 fields. Audience comes from local broker configuration; it cannot be supplied
-in the body. The existing approval dispatch rejects this shape rather than
-inferring a vault request from `recipientKey` (AWS-013).
+in the body. AWS uses separate `/v1/aws/requests` and `/v1/aws/approvals` routes;
+the legacy approval dispatch still rejects this shape rather than inferring a
+vault request from `recipientKey` (AWS-013).
 
 `AWSVerifiedRequest` rebuilds canonical bytes and checks the Ed25519 signature
 against a caller-supplied `AWSLocalGrant` from local trust. It requires an exact
@@ -72,10 +73,46 @@ requester ID, local profile ID and revision match (AWS-006/013). It rejects
 `now >= expiresAt`, creation over 90 seconds in the future, and a broker clock
 offset over 90 seconds. `AWSLocalGrant` itself does not accept proposals or establish
 trust. The local ledger below resolves its records independently of broker
-assertions. Verification is not biometric approval or a provider permit.
-The future provider pipeline must repeat verification with the current local
-grant before provider use, and recheck the deadline after the provider returns.
-Replay storage, grant revocation persistence and that pipeline remain under #0012.
+assertions. Verification is not biometric approval or a provider permit. The
+phone repeats this verification against current local trust immediately before
+provider use and rechecks the deadline after CreateSession returns.
+
+## Request routing, release and CLI consumption
+
+`roger aws exec --profile-file FILE --reason TEXT [--timeout 30s..300s] -- COMMAND`
+accepts either exact public profile JSON or a signed proposal envelope authored
+by the configured requester. It computes the profile revision, creates a
+request-scoped X25519 key and signed AWS intent, and submits it to the isolated
+AWS broker route. The profile file is public configuration, not credential
+storage. The broker verifies requester authentication/signature, routes only to
+that requester's registered phone, enforces existing queue/rate/expiry limits,
+and stores the request in the existing durable request table with an `aws:`
+internal target prefix. Normal SSH/vault queues exclude those records.
+
+The phone resolves the exact accepted profile revision, requester grant and
+exactly one `enrolled`/`usable` generation. Review shows account, role, descriptive
+scope, requester, reason, fixed 900-second duration and deadline. Approval repeats
+current trust/generation resolution, obtains a fresh biometric-backed X.509
+signature for Roles Anywhere CreateSession, verifies returned role and expiry,
+then rechecks the request deadline. A deadline reached after AWS issuance discards
+the result without sealing; that cannot revoke the already issued AWS session.
+
+The credential plaintext contains exact request ID, profile ID/revision, role,
+access key ID, secret access key, session token and expiration. HPKE uses
+`roger.aws-credential-release.v1` plus request ID, audience, profile ID/revision
+and duration as canonical info. The protected `aws-release-history.json` archive
+contains request metadata, immutable decision and ciphertext only. It never
+contains plaintext credentials. A failed save blocks delivery; a failed upload
+retries the identical saved ciphertext without another CreateSession. On broker
+acknowledgment or expiry the phone deletes the ciphertext.
+
+The requester opens and strictly validates the plaintext against its request and
+profile, then runs the command with `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`. Values are never printed or
+written as credential files; child stdout/stderr is filtered for exact values.
+The request-scoped private key and values remain memory-only and are discarded
+after the command. The broker validates only sealed-result shape and immutable
+decision semantics; it cannot open or inspect credentials.
 
 ## Profile validation and revision
 
@@ -141,8 +178,8 @@ explicitly grants access. The selected identity/key must still match current
 local policy at confirmation. A saved grant permits asking; it performs no key
 enrollment, biometric authorization, AWS session creation or credential release.
 Configuration acceptance must never be interpreted as an enrolled/usable AWS key.
-The UI states that key enrollment and release are not available yet. Local key
-staging is a separate explicit review and never creates usable AWS enrollment.
+Local key staging and remote enrollment are separate explicit reviews; release
+requires the resulting exact generation to be enrolled and usable.
 
 `AWSTrustLedger` owns an archive scoped by exact origin and local profile ID.
 Removing broker configuration hides its AWS records but retains them for an
@@ -154,8 +191,8 @@ when deliberately accepting identical settings again. Grant removal and profile
 removal change local permission only; they do not disable an AWS trust anchor or
 revoke AWS sessions (AWS-019). `verify` resolves the current stored profile and
 requester key into `AWSVerifiedRequest`. Previously verified snapshots are not
-provider permits: the future acquisition pipeline must recheck current local
-trust before every provider call.
+provider permits: the acquisition pipeline rechecks current local trust before
+every provider call.
 
 Every mutation compares the archive's persisted uint64 sequence with the sequence
 captured by the review, increments it without wrapping, and atomically saves the
@@ -422,3 +459,12 @@ Regression checks cover envelope/settings/grant substitution, current author-key
 changes, wrong audience, expiry/skew, strict nested parsing, absence/null/duplicate
 fields, no fallback, required CLI flags, no overwrite, output mode, cancellation,
 entropy failure and integer overflow. Actual phone paste/review remains unobserved.
+
+AWS release checks cover separate broker routing, forged signatures, requester
+isolation, revocation, duration/decision rejection and idempotent sealed delivery.
+Go tests cover AWS HPKE context substitution, strict credential plaintext and
+CLI option boundaries. Swift tests decrypt a synthetic phone release, prove
+plaintext credentials never enter the durable archive, prove retry does not
+acquire a second session, and delete ciphertext on acknowledgment. The iPhone
+release build compiles these adapters. These checks do not establish live AWS
+acceptance, actual biometric interaction or requester receipt on a device.

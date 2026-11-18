@@ -154,10 +154,22 @@ encoding in RogerCore, generation orchestration in AWSAuth, and enclave/Keychain
 protected storage and Settings adapters in the iOS app. Staged generations have
 no remote enrollment or credential-release authority.
 
-AWS integration currently provides local Settings profile acceptance, separate
-requester grants, protected local storage, signed CLI proposal export/phone paste, authenticated broker proposal delivery
-with atomic local decisions, and pure request verification. It has
-no AWS key enrollment, credential-request routing or credential issuance yet.
+AWSAuth also owns a provider-independent durable enrollment state machine. It
+binds attempts to the accepted origin/profile revision and exact generation,
+persists progress before remote mutation, requires anchor fingerprint readback
+and authentication verification, and fails into an explicit uncertain state.
+The configured anchor represents one current CA bundle; updating it replaces the
+prior CA rather than adding another key.
+RogerCore stores only public progress. The iOS app connects an ephemeral
+SSO/bootstrap adapter and exact-anchor management adapter to this engine; live
+AWS mutation still requires explicit operator action and has not been observed.
+
+AWS integration provides local Settings profile acceptance, separate requester
+grants, protected local storage, signed CLI proposal export/phone paste,
+authenticated broker proposal delivery, explicit key enrollment, isolated AWS
+credential-request routing, phone review, fresh Roles Anywhere issuance and
+request-bound encrypted CLI consumption. Release decisions persist ciphertext
+only and retry without another provider call.
 The separate `AWSAuth` module and an iOS AuthenticationServices adapter provide
 an explicit [SSO compatibility check](spec/08-aws-sso-check.md) for accepted
 profiles. AWSAuth owns transient OIDC state and provider networking; RogerCore
@@ -978,6 +990,7 @@ The main screen shows the pending queue, with separate History and Settings acti
 | Audit stdout write fails or blocks | Bounded stderr diagnostic; committed state remains valid; bounded waits and buffering prevent indefinite blocking |
 | Phone lost or biometrics re-enrolled | The phone CA is unusable; the independent recovery path provides access while a new CA is enrolled. For a lost phone the operator also deletes the 1Password service account, because the wrapped token is still on it |
 | CA key deleted on phone | Hosts still trust the old public key until the operator removes it |
+| Operator erases all local Roger data | After typed confirmation and fresh biometrics, the app invalidates vault clients; empties its private Keychain group, protected support directory and preferences; clears notifications; and reloads empty local stores with the bundled policy. External AWS, 1Password, broker and SSH-host state never blocks this local action. System notification permission and those external records remain until separately changed, deleted, revoked or expired |
 
 ## 10. What the broker stores
 

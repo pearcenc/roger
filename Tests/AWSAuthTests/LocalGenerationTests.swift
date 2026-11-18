@@ -58,6 +58,59 @@ private actor GenerationKeys: AWSGenerationKeys {
     }
     func counts() -> (Int, Int, Int) { (creates, signs, keys.count) }
 }
+private actor EnrollmentProvider: AWSEnrollmentProvider {
+    var operations: [String] = []
+    var observation = AWSAnchorObservation(fingerprint: nil, enabled: false)
+    var expectedFingerprint: String?
+    var fail: String?
+    var verification = true
+    var afterDisable: (@Sendable () async throws -> Void)?
+    func configure(fingerprint: String? = nil, remoteFingerprint: String? = nil,
+                   enabled: Bool = false, fail: String? = nil,
+                   verification: Bool = true,
+                   afterDisable: (@Sendable () async throws -> Void)? = nil) {
+        expectedFingerprint = fingerprint
+        observation = AWSAnchorObservation(fingerprint: remoteFingerprint ?? fingerprint, enabled: enabled)
+        self.fail = fail; self.verification = verification; self.afterDisable = afterDisable
+    }
+    private func failing(_ step: String) throws {
+        if fail == step { fail = nil; throw AWSGenerationError.unavailable }
+    }
+    func authorize(profile: AWSProfileFields) throws {
+        operations.append("authorize"); try failing("authorize")
+    }
+    func discardAuthorization() { operations.append("discardAuthorization") }
+    func readAnchor(profile: AWSProfileFields) throws -> AWSAnchorObservation {
+        operations.append("readAnchor"); try failing("readAnchor"); return observation
+    }
+    func disableAnchor(profile: AWSProfileFields) async throws {
+        operations.append("disableAnchor"); try failing("disableAnchor")
+        observation = .init(fingerprint: observation.fingerprint, enabled: false)
+        let action = afterDisable; afterDisable = nil
+        try await action?()
+    }
+    func updateAnchor(profile: AWSProfileFields, certificateBundlePEM: Data) throws {
+        operations.append("updateAnchor")
+        let pem = String(decoding: certificateBundlePEM, as: UTF8.self)
+        #expect(pem.hasPrefix("-----BEGIN CERTIFICATE-----\n"))
+        #expect(pem.components(separatedBy: "-----BEGIN CERTIFICATE-----").count == 2)
+        #expect(pem.components(separatedBy: "-----END CERTIFICATE-----").count == 2)
+        try failing("updateAnchor")
+        observation = .init(fingerprint: expectedFingerprint, enabled: false)
+        try failing("updateAnchorAfter")
+    }
+    func enableAnchor(profile: AWSProfileFields) throws {
+        operations.append("enableAnchor"); try failing("enableAnchor")
+        observation = .init(fingerprint: observation.fingerprint, enabled: true)
+        try failing("enableAnchorAfter")
+    }
+    func verifyAuthentication(generation: AWSLocalGeneration) throws -> Bool {
+        operations.append("verifyAuthentication"); try failing("verifyAuthentication")
+        return verification
+    }
+    func log() -> [String] { operations }
+    func anchor() -> AWSAnchorObservation { observation }
+}
 private func localProfile() throws -> AWSProfile {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let vectors = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/vectors/aws-profile.json"))) as? [[String: Any]])
@@ -178,4 +231,149 @@ private let localNow: UInt64 = 1_800_000_000
     await #expect(throws: CancellationError.self) { try await attempt.value }
     #expect(await ledger.snapshot().generations.first?.state == .creating)
     #expect(await keys.counts().1 == 1)
+}
+
+@Test func awsGenerationArchiveV1MigrationIsStrictAndWritesV2() async throws {
+    let p = try localProfile(); let trust = try await localTrust(p)
+    let disk = GenerationDisk(); let keys = GenerationKeys()
+    let ledger = try AWSGenerationLedger(archive: .init(), storage: disk, keys: keys)
+    try await ledger.stage(profile: p, origin: "https://broker.example", sequence: 1, trust: trust, now: localNow)
+    let v2 = String(decoding: try await ledger.snapshot().encoded(), as: UTF8.self)
+    let v1 = v2.replacingOccurrences(of: "\"v\":2", with: "\"v\":1")
+    let migrated = try AWSGenerationArchive.load(Data(v1.utf8))
+    #expect(migrated.v == 2)
+    #expect(migrated.generations.first?.state == .staged)
+    #expect(String(decoding: try migrated.encoded(), as: UTF8.self).contains("\"v\":2"))
+    #expect(throws: (any Error).self) {
+        try AWSGenerationArchive.load(Data(v1.replacingOccurrences(of: "{\"generations\"", with: "{\"unknown\":1,\"generations\"").utf8))
+    }
+}
+
+@Test func awsEnrollmentHappyPathBindsIdentityAndProtectsActiveGeneration() async throws {
+    let p = try localProfile(); let trust = try await localTrust(p)
+    let disk = GenerationDisk(); let keys = GenerationKeys()
+    let ledger = try AWSGenerationLedger(archive: .init(), storage: disk, keys: keys)
+    try await ledger.stage(profile: p, origin: "https://broker.example", sequence: 1, trust: trust, now: localNow)
+    let staged = try #require(await ledger.snapshot().generations.first)
+    let stagedRisk = await ledger.snapshot().hasRemoteAuthorityRisk
+    #expect(!stagedRisk)
+    let provider = EnrollmentProvider()
+    let previous = Data(repeating: 9, count: 32).base64EncodedString()
+    await provider.configure(fingerprint: staged.fingerprint, remoteFingerprint: previous, enabled: true)
+    try await ledger.enroll(staged.id, trust: trust, provider: provider, now: localNow + 1)
+    let enrolled = try #require(await ledger.snapshot().generations.first)
+    #expect(enrolled.state == .enrolled)
+    #expect(await ledger.snapshot().hasRemoteAuthorityRisk)
+    #expect(enrolled.enrollment?.phase == .usable)
+    #expect(enrolled.enrollment?.localFingerprint == staged.fingerprint)
+    #expect(enrolled.enrollment?.anchorEnabled == true)
+    #expect(await provider.anchor().fingerprint == staged.fingerprint)
+    #expect(await provider.log() == ["authorize", "disableAnchor", "updateAnchor", "enableAnchor",
+                                     "readAnchor", "verifyAuthentication", "discardAuthorization"])
+    await #expect(throws: (any Error).self) { try await ledger.discard(enrolled.id) }
+    let loaded = try AWSGenerationArchive.load(await ledger.snapshot().encoded())
+    #expect(loaded.generations.first?.state == .enrolled)
+}
+
+@Test func awsEnrollmentAuthorizationFailureRestoresStagedWithoutMutation() async throws {
+    let p = try localProfile(); let trust = try await localTrust(p)
+    let disk = GenerationDisk(); let keys = GenerationKeys()
+    let ledger = try AWSGenerationLedger(archive: .init(), storage: disk, keys: keys)
+    try await ledger.stage(profile: p, origin: "https://broker.example", sequence: 1, trust: trust, now: localNow)
+    let staged = try #require(await ledger.snapshot().generations.first)
+    let provider = EnrollmentProvider(); await provider.configure(fingerprint: staged.fingerprint, fail: "authorize")
+    await #expect(throws: (any Error).self) {
+        try await ledger.enroll(staged.id, trust: trust, provider: provider, now: localNow + 1)
+    }
+    let result = try #require(await ledger.snapshot().generations.first)
+    #expect(result.state == .staged)
+    #expect(result.enrollment == nil)
+    #expect(await provider.log() == ["authorize", "discardAuthorization"])
+}
+
+@Test func awsEnrollmentMutationFailuresDisableAndRemainUncertain() async throws {
+    let p = try localProfile(); let trust = try await localTrust(p)
+    for failure in ["disableAnchor", "updateAnchor", "updateAnchorAfter", "enableAnchor",
+                    "enableAnchorAfter", "readAnchor", "verifyAuthentication"] {
+        let disk = GenerationDisk(); let keys = GenerationKeys()
+        let ledger = try AWSGenerationLedger(archive: .init(), storage: disk, keys: keys)
+        try await ledger.stage(profile: p, origin: "https://broker.example", sequence: 1, trust: trust, now: localNow)
+        let staged = try #require(await ledger.snapshot().generations.first)
+        let provider = EnrollmentProvider()
+        await provider.configure(fingerprint: staged.fingerprint, fail: failure)
+        await #expect(throws: (any Error).self) {
+            try await ledger.enroll(staged.id, trust: trust, provider: provider, now: localNow + 1)
+        }
+        let result = try #require(await ledger.snapshot().generations.first)
+        #expect(result.state == .uncertain, "failure: \(failure)")
+        #expect(await ledger.snapshot().hasRemoteAuthorityRisk)
+        #expect(result.enrollment?.phase == .uncertain)
+        #expect(await provider.anchor().enabled == false)
+        #expect(await provider.log().last == "discardAuthorization")
+        await #expect(throws: (any Error).self) { try await ledger.discard(result.id) }
+    }
+}
+
+@Test func awsEnrollmentWrongReadbackFailsClosedAndExplicitReconciliationRecovers() async throws {
+    let p = try localProfile(); let trust = try await localTrust(p)
+    let disk = GenerationDisk(); let keys = GenerationKeys()
+    let ledger = try AWSGenerationLedger(archive: .init(), storage: disk, keys: keys)
+    try await ledger.stage(profile: p, origin: "https://broker.example", sequence: 1, trust: trust, now: localNow)
+    let staged = try #require(await ledger.snapshot().generations.first)
+    let provider = EnrollmentProvider()
+    let wrong = Data(repeating: 7, count: 32).base64EncodedString()
+    await provider.configure(fingerprint: wrong)
+    await #expect(throws: (any Error).self) {
+        try await ledger.enroll(staged.id, trust: trust, provider: provider, now: localNow + 1)
+    }
+    #expect(await ledger.snapshot().generations.first?.state == .uncertain)
+
+    let restarted = try AWSGenerationLedger(archive: await disk.archive, storage: disk, keys: keys)
+    await provider.configure(fingerprint: staged.fingerprint, enabled: true)
+    try await restarted.reconcile(staged.id, trust: trust, provider: provider)
+    let reconciled = try #require(await restarted.snapshot().generations.first)
+    #expect(reconciled.state == .enrolled)
+    #expect(reconciled.enrollment?.lastRemoteFingerprint == staged.fingerprint)
+    #expect(reconciled.enrollment?.anchorEnabled == true)
+}
+
+@Test func awsEnrollmentUncertainLocalSaveRetriesIdenticalWithoutRemoteMutation() async throws {
+    let p = try localProfile(); let trust = try await localTrust(p)
+    let disk = GenerationDisk(); let keys = GenerationKeys()
+    let ledger = try AWSGenerationLedger(archive: .init(), storage: disk, keys: keys)
+    try await ledger.stage(profile: p, origin: "https://broker.example", sequence: 1, trust: trust, now: localNow)
+    let staged = try #require(await ledger.snapshot().generations.first)
+    await disk.fail(3) // The durable authorizing transition may have replaced the file.
+    let provider = EnrollmentProvider(); await provider.configure(fingerprint: staged.fingerprint)
+    await #expect(throws: (any Error).self) {
+        try await ledger.enroll(staged.id, trust: trust, provider: provider, now: localNow + 1)
+    }
+    #expect(await ledger.hasPendingWrite)
+    #expect(await provider.log().isEmpty)
+    try await ledger.retrySave()
+    #expect(await disk.identicalRetry())
+    let pendingAuthorization = try #require(await ledger.snapshot().generations.first)
+    #expect(pendingAuthorization.state == .enrolling)
+    #expect(pendingAuthorization.enrollment?.phase == .authorizing)
+    #expect(await provider.log().isEmpty)
+}
+
+@Test func awsEnrollmentRechecksAcceptedRevisionAtEveryMutationBoundary() async throws {
+    let p = try localProfile(); let trust = try await localTrust(p)
+    let disk = GenerationDisk(); let keys = GenerationKeys()
+    let ledger = try AWSGenerationLedger(archive: .init(), storage: disk, keys: keys)
+    try await ledger.stage(profile: p, origin: "https://broker.example", sequence: 1, trust: trust, now: localNow)
+    let staged = try #require(await ledger.snapshot().generations.first)
+    let provider = EnrollmentProvider()
+    await provider.configure(fingerprint: staged.fingerprint, afterDisable: {
+        try await trust.accept(p, origin: "https://broker.example", expectedSequence: 1)
+    })
+    await #expect(throws: (any Error).self) {
+        try await ledger.enroll(staged.id, trust: trust, provider: provider, now: localNow + 1)
+    }
+    let result = try #require(await ledger.snapshot().generations.first)
+    let log = await provider.log()
+    #expect(result.state == .uncertain)
+    #expect(!log.contains("updateAnchor"))
+    #expect(await provider.anchor().enabled == false)
 }

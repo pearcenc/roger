@@ -25,6 +25,15 @@ type AWSRequest struct {
 	IntentSignature []byte `json:"intentSignature"`
 }
 
+// AWSApproval is returned only to the selected active phone. The broker does
+// not interpret local profile grants or obtain provider credentials.
+type AWSApproval struct {
+	V          int        `json:"v"`
+	ServerTime uint64     `json:"serverTime"`
+	State      string     `json:"state"`
+	Request    AWSRequest `json:"request"`
+}
+
 // UnmarshalJSON rejects absent/null fields and noncanonical binary encodings.
 // Use DecodeV1 for duplicate, unknown, case-alias and body-size checks.
 func (r *AWSRequest) UnmarshalJSON(data []byte) error {

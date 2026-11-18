@@ -2,21 +2,41 @@
 
 **Found:** Next implementation slice after local key staging (#0016) and main physical-device validation (#0017)
 **Affects:** AWSAuth enrollment/provider adapters, protected generation metadata, iOS AWS Settings, synthetic fixtures and device procedures
-**Depends on:** #0012, #0014, #0016, #0017
+**Depends on:** #0012, #0014, #0016, #0017, #0021, #0022
 
 ## What happens
 
 The phone accepts profiles and requester grants, can perform the separately
 verified SSO compatibility check, and stages isolated enclave CA/authentication
-keys and public certificates. Local generations have only creating/staged/deleting
-states; none is remotely enrolled or usable. The SSO check discards its tokens.
-There is no bootstrap-role acquisition, anchor mutation/readback, remote
-certificate authentication check or enrollment crash reconciliation.
+keys and public certificates. The first implementation slice now provides strict
+generation-archive v1→v2 migration and a provider-independent durable enrollment
+state machine with synthetic mutation-failure, readback and restart-reconciliation
+coverage. It persists public attempt identity only, requires exact fingerprint
+readback and remote authentication before `enrolled`, fails closed as `uncertain`,
+and blocks local deletion where remote authority may exist.
 
-This is the next implementation step under #0012. Start with the enrollment
-state machine and synthetic provider/failure tests, then integrate the existing
-SSO and enclave adapters. #0018 retains separate device fault/accessibility
-checks and is not a prerequisite to starting this implementation. HTTPS callback
+The branch now connects the SSO/bootstrap and exact-anchor management provider
+to that engine. Settings offers explicit enrollment, trims surrounding issuer
+whitespace, replaces the anchor's single certificate bundle, reads it back and
+performs a Roles Anywhere authentication check before `usable`. Bootstrap and
+OIDC material remain ephemeral. The iPhone release build and synthetic state
+machine/provider-independent checks pass.
+
+Physical-phone attempts returned to durable `staged` state without a retained
+enrollment attempt, so there is no evidence that anchor mutation began and no
+live enrollment or remote authentication result. External assignment metadata
+was reverified, but the phone's bootstrap-role credential result remains
+unresolved. Safe fixed provider-failure categories have since been added, but
+their final presentation was not observed before the phone and ignored local
+development state were reset. Live anchor mutation, physical-phone enrollment
+and routine credential release therefore remain unobserved.
+
+The next physical attempt follows the guided setup/status work in #0022 and
+starts from the fresh baseline established by #0021. The enrollment state
+machine and provider adapters are present, but dedicated synthetic coverage of
+the live provider adapter and the physical observations below remain open.
+#0018 retains separate device fault/accessibility checks and is not a prerequisite
+to the implementation. HTTPS callback
 exploration (#0015) remains deferred; preserve the observed loopback behavior and
 its documented browser-warning/MFA limitations.
 
@@ -61,8 +81,10 @@ the phone.
   limited to GetTrustAnchor, DisableTrustAnchor, UpdateTrustAnchor and
   EnableTrustAnchor on the exact existing configured anchor. Reverify current
   local authority at provider boundaries. Disable the anchor before replacement,
-  upload only this generation's locally generated CA public PEM as
-  CERTIFICATE_BUNDLE, enable it and read back/compare the certificate fingerprint.
+  replace the anchor's single current CERTIFICATE_BUNDLE with only this
+  generation's locally generated CA public PEM, enable it and read back/compare
+  the certificate fingerprint. Update is not additive: the old Roger CA is no
+  longer present in the anchor after a successful replacement.
   Reject resource/account/region/key/certificate/profile substitutions.
 - Verify remote authentication of the exact local generation and configured
   Roles Anywhere profile/target role before marking it usable. Anchor readback
@@ -89,7 +111,7 @@ the phone.
   keeping tokens, provider responses and detailed local transcripts ignored.
 
 Routine credential-request routing, phone release approval, sealing/delivery and
-CLI consumption remain subsequent work under #0012. This issue does not authorize
+CLI consumption are now implemented under #0012. This issue does not authorize
 live AWS mutation, app installation, changing signing/deployment identity,
 biometric enrollment changes or production DNS operations. Obtain separate
 operator authorization for those actions when the concrete implementation and

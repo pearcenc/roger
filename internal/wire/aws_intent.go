@@ -20,7 +20,7 @@ type AWSIntentFields struct {
 
 // AWSIntent contains validated signing bytes, never authorization. Callers must
 // separately enforce trusted profile revision, grants, freshness and replay rules.
-type AWSIntent struct{ message []byte }
+type AWSIntent struct{ message, info []byte }
 
 // NewAWSIntent encodes the AWS-013 intent with a fixed operation/domain. No
 // signed value is normalized. Offline audiences are forbidden for AWS.
@@ -52,8 +52,19 @@ func NewAWSIntent(f AWSIntentFields) (*AWSIntent, error) {
 			return nil, err
 		}
 	}
-	return &AWSIntent{message: e.Bytes()}, nil
+	var info Encoder
+	for _, v := range [][]byte{[]byte("roger.aws-credential-release.v1"), []byte(f.RequestID), []byte(f.Audience), []byte(f.ProfileID), f.ProfileRevision} {
+		if err := info.String(v); err != nil {
+			return nil, err
+		}
+	}
+	info.Uint32(f.Duration)
+	return &AWSIntent{message: e.Bytes(), info: info.Bytes()}, nil
 }
 
 // Message returns an independent copy of the exact canonical signing bytes.
 func (i *AWSIntent) Message() []byte { return append([]byte(nil), i.message...) }
+
+// SealingInfo binds an AWS credential result to the exact request and accepted
+// profile revision. It contains public context only.
+func (i *AWSIntent) SealingInfo() []byte { return append([]byte(nil), i.info...) }

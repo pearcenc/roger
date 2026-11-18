@@ -5,7 +5,10 @@ The isolated [intent and request verification libraries](../07-aws-intent.md)
 implement canonical bytes, strict intake, profile validation/revisions, a pure
 phone verification gate, signed CLI proposal export/paste and broker delivery, and local Settings
 acceptance/grant storage with durable proposal decisions. They enable
-no AWS role-credential route or anchor operation. The separate SSO check below
+no AWS role-credential route or live anchor operation. A provider-independent
+durable enrollment/reconciliation engine now implements the public state and
+synthetic failure boundary for #0019, but has no SSO/bootstrap or AWS provider
+adapter. The separate SSO check below
 can contact Identity Center only during an explicit phone compatibility attempt. This document records the agreed
 extension for feature [#0012](../../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
 It does not change Roger 0.1's supported requests, routes or trust contracts.
@@ -65,7 +68,8 @@ A proposal, AWS phone enrollment, requester grant, and credential release are
 separate approvals. Accepting a profile MUST NOT implicitly release credentials.
 The [current proposal contract](../07-aws-intent.md#signed-profile-proposal-export-and-intake)
 defines signed export/intake. The [broker proposal contracts](../07-aws-intent.md#broker-proposal-delivery-and-durable-phone-decisions)
-define routing and durable configuration decisions; AWS enrollment remains under #0012.
+define routing and durable configuration decisions. Enrollment and routine
+release are implemented under #0012/#0019; live validation remains open.
 
 ## 3. Enrollment and certificate custody
 
@@ -74,8 +78,8 @@ parts of AWS-007/012 without key enrollment or role credentials. Physical phone
 loopback return, token validation and browser cancellation were observed in #0014.
 The browser HTTP warning persists, and positive NFC YubiKey MFA remains unverified
 under #0012. [Local key and certificate staging](../09-aws-local-keys.md) implements AWS-003/009/010
-and the local portion of AWS-020. Physical key observations and the full remote
-enrollment requirements below remain open.
+and the local portion of AWS-020. The remote enrollment adapter is implemented;
+its physical-phone and live AWS observations below remain open.
 
 | ID | Proposed requirement |
 | --- | --- |
@@ -83,12 +87,13 @@ enrollment requirements below remain open.
 | AWS-008 | Enrollment MUST obtain the configured bootstrap role's credentials on the phone only. That role is limited to GetTrustAnchor, UpdateTrustAnchor, EnableTrustAnchor and DisableTrustAnchor on the exact existing anchor. It MUST NOT have IAM, profile mutation, CreateTrustAnchor or AssumeRole permissions. AWS setup remains an operator prerequisite. |
 | AWS-009 | The phone MUST generate distinct P-256 CA and authentication private keys inside the Secure Enclave, with fresh biometric authorization for sensitive signing and no private-key import/export. CA and authentication key references MUST be isolated by profile/enrollment generation. Public certificates and local metadata require protected storage. AWS does not attest enclave origin; this guarantee depends on the trusted phone implementation. |
 | AWS-010 | The phone MUST locally construct an ECDSA-SHA256 X.509v3 CA certificate with BasicConstraints CA=true, pathLen=0, keyCertSign usage and SubjectKeyIdentifier. A leaf MUST contain the authentication public key, CA=false, digitalSignature usage, the configured Subject OU, stable nonempty CN, and AuthorityKeyIdentifier matching the CA. Certificate validity must nest within the CA validity. ECDSA signature encodings MUST follow each certificate and AWS signing format. |
-| AWS-011 | Enrollment MUST disable the exact anchor before replacement, upload only the phone-generated CA public PEM as CERTIFICATE_BUNDLE, enable it, and read back/verify the local certificate fingerprint. Authentication must be verified before local enrollment becomes usable. Failures MUST refuse release and attempt to leave the anchor disabled; an inability to confirm disablement must be reported as uncertain remote state, never successful rollback. |
+| AWS-011 | Enrollment MUST disable the exact anchor before replacement, upload only the phone-generated CA public PEM as the complete CERTIFICATE_BUNDLE, enable it, and read back/verify the local certificate fingerprint. The anchor has one current certificate bundle: UpdateTrustAnchor replaces the prior Roger CA rather than adding another key or retaining an overlap set. Authentication must be verified before local enrollment becomes usable. Failures MUST refuse release and attempt to leave the anchor disabled; an inability to confirm disablement must be reported as uncertain remote state, never successful rollback. |
 | AWS-012 | On completion, cancellation or failure, Roger MUST discard enrollment access/refresh tokens and bootstrap credentials, and avoid persistent credential caches. Cleanup is best effort for hidden runtime copies; it does not revoke already issued AWS credentials or prove erasure. Enrollment verification MUST NOT release test credentials to a requester. |
 
 A 90-day leaf and multi-year CA are initial lifetime proposals, not AWS mandates.
 Local leaf renewal uses the enclave CA with fresh authorization and no SSO.
-Replacing the trusted CA requires enrollment again. Enrollment cannot be made
+Replacing the trusted CA requires enrollment again and overwrites the anchor's
+single current certificate bundle; it does not append a second key. Enrollment cannot be made
 transactional across local storage and AWS; crash reconciliation must compare
 local generation and remote anchor before allowing release.
 
@@ -140,7 +145,7 @@ configuration. Caddy integration requires a pinned provider and staging validati
 
 | ID | Proposed requirement |
 | --- | --- |
-| AWS-019 | Each phone MUST have its own anchor and enclave keys. Replacing a slot's CA replaces its authority. A trusted recovery session disables the anchor to stop new sessions; existing sessions may remain valid until expiration. Deleting local keys or broker grants MUST NOT be described as AWS revocation. |
+| AWS-019 | Each phone MUST have its own anchor and enclave keys. An anchor holds one current Roger CA; replacing a slot's CA overwrites that bundle and replaces its authority, with no old/new key overlap inside the anchor. A trusted recovery session disables the anchor to stop new sessions; existing sessions may remain valid until expiration. Deleting local keys or broker grants MUST NOT be described as AWS revocation. |
 | AWS-020 | Infrastructure management MUST preserve phone-owned anchor source/enabled state across later applies. It continues to own resource identity, role trust and profile constraints. Recovery, biometric-key invalidation, lost certificates and partial enrollment MUST fail closed until local/remote identity is reconciled. |
 
 ## 7. References

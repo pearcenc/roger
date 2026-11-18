@@ -9,7 +9,7 @@ optional checks are recorded in `issues/`.
 
 Build the requester and broker, prepare a private scenario with `scripts/e2e.sh`,
 and use a dedicated HTTPS origin/Serve port. Keep policy, state, requester keys,
-recovery keys and logs under ignored `e2e/` with owner-only permissions. Never
+recovery keys and logs under ignored `e2e/current/` with owner-only permissions. Never
 replace the configuration, database, keys or routes of an active deployment.
 
 1. Establish independent recovery access before enrolling Roger's CA.
@@ -153,6 +153,34 @@ cannot authorize reads/signatures and require the documented new enrollment.
 Record device/build, scenario, observation and limitations in the relevant issue
 closure. Clean up only the temporary containers/routes you created; keep or
 remove private local evidence deliberately, independently of source cleanup.
+
+### Roger local-data reset
+
+Run this only after completing other device checks and establishing independent
+SSH, broker, 1Password and AWS recovery/revocation paths. Use synthetic vault and
+AWS generations; never use the action merely to clean up an ordinary source test.
+
+1. Record only public fingerprints/status for the current SSH CA, transport key,
+   enrolled synthetic vault token and staged AWS generations. Include enrolled or
+   uncertain local AWS state and confirm it does not block local reset.
+2. Open Settings → Device retirement → **Erase all local Roger data**. Verify an
+   incorrect confirmation phrase cannot continue. Cancel biometrics and confirm
+   the CA, transport, token and AWS key references remain unchanged.
+3. Repeat with the exact phrase and successful fresh biometrics. Confirm the app
+   reports completion, disconnects locally, offers CA creation again, reports no
+   enrolled vault token, has empty histories/requester trust/AWS configuration,
+   and retains only the bundled phone policy after relaunch.
+4. Using a permitted metadata-only diagnostic, confirm Roger's exact private
+   Keychain access group contains no Secure Enclave key and its wrapped-token
+   service has no record. Do not export or read private material.
+5. Confirm pending/delivered Roger notifications are cleared, while the iOS
+   notification authorization is unchanged. Confirm deployed SSH trust, broker
+   phone registration/push state, the synthetic 1Password service account and any
+   AWS anchor are unchanged until removed through their separate administrative
+   paths. Repeating the local action is idempotent.
+
+A successful software test or `SecItemDelete` return is not a physical-device
+observation. Record the actual device/build and any incomplete deletion result.
 
 ## AWS local key staging
 

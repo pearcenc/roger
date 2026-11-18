@@ -80,7 +80,7 @@ def main():
             fingerprint = run(['ssh-keygen', '-lf', directory / 'ca.pub'], capture_output=True).stdout.split()[1]
             public = directory / 'public'; public.mkdir(mode=0o700)
             shutil.copyfile(directory / 'ca.pub', public / 'ca.pub')
-            run(['docker', 'run', '-d', '--name', name, '--network', name, '-p', '127.0.0.1::22',
+            run(['docker', 'run', '-d', '--rm', '--name', name, '--network', name, '-p', '127.0.0.1::22',
                 '-v', f'{public}:/test:ro', 'roger-interop-sshd'], stdout=subprocess.DEVNULL)
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:

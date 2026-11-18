@@ -14,6 +14,16 @@ public struct AWSOIDCCheck: Sendable {
     public func run(region: String, issuerURL: String, redirectURI: String,
                     browser: @Sendable (URL, Duration) async throws -> URL,
                     progress: @Sendable (AWSAuthorizationStage) async -> Void) async throws {
+        var access = try await authorize(region: region, issuerURL: issuerURL, redirectURI: redirectURI,
+                                         browser: browser, progress: progress)
+        access.clear()
+    }
+
+    /// Enrollment consumes this value immediately to obtain the narrowly scoped
+    /// bootstrap role. It is never persisted, logged or exposed by the public check.
+    func authorize(region: String, issuerURL: String, redirectURI: String,
+                   browser: @Sendable (URL, Duration) async throws -> URL,
+                   progress: @Sendable (AWSAuthorizationStage) async -> Void) async throws -> OIDCAccess {
         let endpoints = try OIDCEndpoints(region: region, issuerURL: issuerURL)
         let deadline = ContinuousClock.now.advanced(by: .seconds(300))
         func remaining() throws -> Duration {
@@ -25,6 +35,7 @@ public struct AWSOIDCCheck: Sendable {
         let entropy = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             + SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
         var attempt = try AuthorizationAttempt(redirectURI: redirectURI, entropy: entropy)
+        let access: OIDCAccess
         do {
             await progress(.registering)
             let registrationBody = RegistrationRequest(issuerUrl: issuerURL, redirectUris: [attempt.redirectURI])
@@ -64,13 +75,24 @@ public struct AWSOIDCCheck: Sendable {
                 throw AWSAuthorizationFailure.invalidTokenExpiration
             }
             _ = try remaining()
-            // No token escapes; refresh and ID tokens are unused and discarded too.
+            access = OIDCAccess(token: accessToken,
+                expiration: UInt64(Date().timeIntervalSince1970) + UInt64(expires))
+            // Refresh and ID tokens are unused and discarded with the response.
         } catch is CancellationError { throw AWSAuthorizationFailure.cancelled }
         catch let error as AWSAuthorizationFailure { throw error }
         catch { throw AWSAuthorizationFailure.network }
         // The token/registration scope has ended before completion is reported.
         await progress(.complete)
+        return access
     }
+}
+
+struct OIDCAccess: CustomStringConvertible, CustomDebugStringConvertible {
+    var token: String
+    let expiration: UInt64
+    var description: String { "[OIDC material redacted]" }
+    var debugDescription: String { description }
+    mutating func clear() { token = "" }
 }
 
 struct OIDCEndpoints: Sendable {

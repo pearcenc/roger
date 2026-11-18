@@ -28,6 +28,7 @@ public struct AWSIntentFields: Codable, Sendable {
 /// No network, credentials, provider signing or existing request dispatch is involved.
 public struct AWSIntent: Sendable {
     public let message: Data
+    public let sealingInfo: Data
     public init(_ f: AWSIntentFields) throws {
         guard f.requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil,
               CertificateIntent.identifier(f.requesterId), CertificateIntent.identifier(f.profileId),
@@ -51,5 +52,13 @@ public struct AWSIntent: Sendable {
         try wire.string(f.reason)
         try wire.string(f.recipientKey)
         message = wire.data
+        var info = SSHWireEncoder()
+        try info.string("roger.aws-credential-release.v1")
+        try info.string(f.requestId)
+        try info.string(f.audience)
+        try info.string(f.profileId)
+        try info.string(f.profileRevision)
+        info.uint32(f.duration)
+        sealingInfo = info.data
     }
 }

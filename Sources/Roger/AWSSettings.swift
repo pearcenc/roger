@@ -219,7 +219,7 @@ struct AWSSettingsView: View {
                         Button("Check AWS sign-in compatibility") { authorizationReview = .init(profile: profile) }
                             .disabled(disabled)
                     }
-                    Text("Configuration accepted; AWS enrollment is not implemented.").foregroundStyle(.secondary)
+                    Text("Configuration acceptance alone grants no AWS authority. Stage and explicitly enroll one local generation before credential release.").foregroundStyle(.secondary)
                     ForEach(entry.grants, id: \.requesterId) { grant in
                         AWSConfigurationValue(title: "Allowed requester", value: grant.requesterId)
                         if let key = try? SSHPublicKey(text: grant.publicKey) {
@@ -291,7 +291,7 @@ struct AWSSettingsView: View {
     }
 }
 
-private struct AWSConfigurationValue: View {
+struct AWSConfigurationValue: View {
     let title: String
     let value: String
     var body: some View { PlainValue(title: title, value: value) }

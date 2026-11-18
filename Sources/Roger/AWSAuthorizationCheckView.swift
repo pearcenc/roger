@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Owns only one ephemeral browser session; cancellation/timeout always resumes
 /// its waiter exactly once. Browser callbacks and presentation stay on MainActor.
-@MainActor private final class AWSAuthorizationBrowser: NSObject, ASWebAuthenticationPresentationContextProviding {
+@MainActor final class AWSAuthorizationBrowser: NSObject, ASWebAuthenticationPresentationContextProviding {
     private var session: ASWebAuthenticationSession?
     private var continuation: CheckedContinuation<URL, any Error>?
     private var timeout: Task<Void, Never>?

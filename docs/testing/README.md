@@ -45,6 +45,9 @@ The host tests and fake readers do not validate live 1Password credentials,
 Secure Enclave behavior, device biometrics or APNs delivery. Those require
 [physical-device validation](device.md).
 
+For the one-button phone reset, optional external cleanup notes and fixed ignored
+workspace conventions, see [development cleanup](development-cleanup.md).
+
 ## Reusable manual harnesses
 
 - `scripts/interop.sh`: fresh Swift software-CA certificates, independent Go
@@ -57,7 +60,8 @@ Secure Enclave behavior, device biometrics or APNs delivery. Those require
   physical phone. Requires macOS, Docker and Tailscale; it removes only its own
   route/container and keeps logs under ignored `build/`.
 - `scripts/e2e.sh --origin HTTPS-ORIGIN up`: prepares an owner-only local device
-  scenario, recovery identity, policy and disposable SSH server under `e2e/`.
+  scenario, recovery identity, policy and disposable SSH server under
+  `e2e/current/`.
   Its `serve`, `pair`, `request`, `collect` and `down` commands support manual
   verification. Decisions remain explicit phone actions. Use fresh isolated
   state and a dedicated Serve port; never repurpose a running deployment.
@@ -104,7 +108,10 @@ and `go test -race ./internal/awscert`. Full Swift CI compiles the real unsigned
 Secure Enclave/Settings adapters. Deterministic public fixtures are regenerated
 with `python3 fixtures/generate-aws-certificates.py` (Python `cryptography >= 45`,
 used only for fixture regeneration); `--check` compares without writing. Swift
-and Go consume the committed fixture without that Python dependency. These
-checks establish no enclave custody, biometric behavior or AWS acceptance; follow
+and Go consume the committed fixture without that Python dependency. The suite
+also covers strict generation-archive v1→v2 migration and the synthetic enrollment
+engine's mutation failures, wrong readback, restart reconciliation, authorization
+cleanup and remote-generation deletion guard. These checks establish no enclave
+custody, biometric behavior, live SSO/bootstrap exchange or AWS acceptance; follow
 [physical local-staging checks](device.md#aws-local-key-staging). The main device
 flow was observed in #0017; remaining fault/accessibility checks are in #0018.

@@ -88,6 +88,11 @@ func newServer(config Config, registry Registry, store *Store, output, diagnosti
 	s.routes.HandleFunc("GET /v1/aws/profile-proposals", s.listAWSProposals)
 	s.routes.HandleFunc("GET /v1/aws/profile-proposals/{id}", s.awsProposalStatus)
 	s.routes.HandleFunc("POST /v1/aws/profile-proposals/{id}/decision", s.decideAWSProposal)
+	s.routes.HandleFunc("POST /v1/aws/requests", s.createAWSRequest)
+	s.routes.HandleFunc("GET /v1/aws/requests/{id}", s.awsRequestStatus)
+	s.routes.HandleFunc("GET /v1/aws/approvals", s.awsApprovals)
+	s.routes.HandleFunc("GET /v1/aws/approvals/{id}", s.awsApproval)
+	s.routes.HandleFunc("POST /v1/aws/approvals/{id}/result", s.decideAWSRequest)
 	s.routes.HandleFunc("POST /v1/requests", s.create)
 	s.routes.HandleFunc("GET /v1/requests/{id}", s.get)
 	s.routes.HandleFunc("GET /v1/approvals", s.approvals)
@@ -130,7 +135,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	observed := &auditResponse{ResponseWriter: w}
 	w = observed
 	defer func() { s.auditRejection(r, observed) }()
-	if r.URL.User != nil || r.URL.ForceQuery || (r.URL.RawQuery != "" && !(r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/requests/"))) {
+	if r.URL.User != nil || r.URL.ForceQuery || (r.URL.RawQuery != "" && !(r.Method == http.MethodGet &&
+		(strings.HasPrefix(r.URL.Path, "/v1/requests/") || strings.HasPrefix(r.URL.Path, "/v1/aws/requests/")))) {
 		problem(w, 400, "bad_request", "")
 		return
 	}

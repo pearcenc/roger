@@ -2,7 +2,7 @@ import Foundation
 
 /// Isolated AWS request boundary. Load through `load`, not JSONDecoder directly.
 /// Existing ApprovalRequest dispatch deliberately has no AWS case yet.
-public struct AWSRequest: Codable, Sendable {
+public struct AWSRequest: Codable, Sendable, Equatable {
     public let v: Int
     public let operation: String
     public let requestId: String
