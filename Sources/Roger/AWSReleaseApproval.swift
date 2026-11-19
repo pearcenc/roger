@@ -21,16 +21,21 @@ extension AppModel {
               try AWSProfile(entry.profile).revision == request.profileRevision,
               let requester = policy.requesters.first(where: { $0.id == request.requesterId })
         else { throw ApprovalError.policyRejected }
-        guard let generations = awsGenerations else { throw ApprovalError.policyRejected }
+        guard let generations = awsGenerations, !(await generations.hasPendingWrite) else {
+            throw ApprovalError.policyRejected
+        }
+        let timestamp = now
         let candidates = await generations.snapshot().generations.filter { generation in
             guard generation.origin == origin, generation.state == .enrolled,
                   generation.enrollment?.phase == .usable,
                   let profile = try? AWSProfile(generation.profile) else { return false }
             return profile.fields.profileId == request.profileId && profile.revision == request.profileRevision
         }
-        guard candidates.count == 1 else { throw ApprovalError.policyRejected }
+        guard candidates.count == 1, let generation = candidates.first,
+              let plan = generation.plan, plan.leafNotBefore <= timestamp, timestamp < plan.leafNotAfter
+        else { throw ApprovalError.policyRejected }
         return AWSReleaseReview(verified: verified, profile: entry.profile,
-                                requesterLabel: requester.label, generation: candidates[0])
+                                requesterLabel: requester.label, generation: generation)
     }
 
     func receiveAWS(_ request: AWSRequest, origin: String) async {

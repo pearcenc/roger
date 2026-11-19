@@ -6,15 +6,17 @@ SSO/bootstrap provider and exact-anchor management adapter to the state machine,
 and verifies an enrolled generation with Roles Anywhere CreateSession before it
 becomes usable. Routine release uses a fresh later CreateSession under the
 [credential-release contract](07-aws-intent.md#request-routing-release-and-cli-consumption).
-Live anchor mutation and remote acceptance have not yet been observed; the
+Live anchor replacement and later remote authentication were observed on
+the iPhone. The
 [remaining design](proposed/aws-roles-anywhere.md#3-enrollment-and-certificate-custody)
-retains recovery, renewal and physical validation requirements.
+retains recovery, CA replacement and physical validation requirements.
 
 ## Authority and key custody
 
-Settings offers **Review local AWS keys and certificates** for each accepted
-profile. Review displays the exact broker origin, profile ID, revision, OU,
-lifetimes and separate local-staging boundary. Confirmation captures the local
+**Settings → AWS setup and status** offers **Review local key staging**
+when the selected profile has a current requester grant and needs local keys.
+Review displays the profile ID, revision, OU, lifetimes and separate
+local-staging boundary. Confirmation captures the local
 trust sequence. `AWSGenerationLedger` in `AWSAuth` resolves that exact accepted
 profile/revision and sequence before reservation, after reservation and before
 saving completed certificates. Pending trust writes refuse staging. Profile
@@ -62,8 +64,8 @@ changes to issuer, subject, keys, generation, serials, validity or extensions.
   identifier, not a signature algorithm or hardware attestation.
 - Subject: CN `roger-ca-<generation>` for the CA, `roger-<generation>` for the leaf,
   then the accepted profile OU, encoded as UTF8String. CN is nonempty and stable
-  for that generation; replacement creates a new identity. Future leaf renewal
-  must preserve the authentication identity within the generation.
+  for that generation; replacement creates a new identity. Leaf renewal
+  preserves the authentication identity within the generation.
 - Serials: distinct random 16-byte positive magnitudes, with the first low bit
   set to prevent a zero leading byte. The codec permits minimal nonzero positive
   magnitudes up to 20 encoded octets, including any DER sign padding.
@@ -77,16 +79,48 @@ changes to issuer, subject, keys, generation, serials, validity or extensions.
 The template follows [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) and the
 [AWS trust-model constraints](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/trust-model.html).
 No test here establishes service acceptance or actual IAM authorization.
-Roles Anywhere X.509 request signing is implemented in AWSAuth; leaf renewal
-remains future work under #0012.
+Roles Anywhere X.509 request signing is implemented in AWSAuth.
+
+## Leaf renewal
+
+AWS Setup shows the enrolled leaf expiry and **Review certificate renewal** when
+the existing CA can issue a leaf with a later expiry. Renewal becomes the next
+step during the final 14 days and remains available after leaf expiry while
+the CA is valid. An expired CA requires a separate CA replacement path.
+
+The explicit review binds the current origin, accepted profile revision and
+prior leaf certificate. Roger rechecks trust and key references, uses fresh
+biometrics for the CA signature, then uses fresh biometrics to verify the
+candidate through a phone-only Roles Anywhere session. This flow uses no SSO,
+bootstrap credentials, or anchor-management requests. It preserves the CA
+certificate and both enclave keys, and gives the new leaf a fresh serial and
+up to 90 days of validity bounded by the CA expiry.
+
+Roger saves the candidate only after successful AWS authentication and
+a final trust check. The review then confirms success and displays the
+new expiry. Cancellation or verification failure leaves the previous
+leaf intact. An uncertain save retries the identical verified update without
+signing or calling AWS again. Release requires a currently valid leaf and
+blocks while a generation save is pending. The protected v2 archive accepts a
+separate optional leaf start time, preserving existing archive decoding and
+the original CA DER. Older builds with strict v2 decoding cannot open an
+archive after its first renewed leaf is saved.
+
+Synthetic tests cover identity preservation, verification failure, stale
+reviews and identical save retry. Physical iPhone renewal verified both
+biometric prompts, a changed leaf with preserved CA and authentication key,
+and a separately approved read-only requester release. The remaining
+physical review checks are tracked in #0023.
 
 ## Durable local staging and cleanup
 
 `aws-local-generations.json` is an independent archive v2, capped at 1 MiB and
 64 generations. It stores only public settings, trust sequence, generation/key
 references, certificate plan, public certificates and public enrollment progress.
-It stores no OIDC material, authorization code, bootstrap credential or AWS session
-credential. Strict v1 archives migrate in memory and the next write emits v2.
+It also stores an optional, fixed enrollment failure category on the generation.
+It stores no OIDC material, authorization code, bootstrap credential, AWS session
+credential or raw provider error. Strict v1 archives migrate in memory and the
+next write emits v2. Existing v2 archives without a failure category still load.
 Loads reject unknown, missing/null, duplicate or unsupported fields/states and
 verify stored templates
 and signatures. Atomic writes use complete file protection and backup exclusion
@@ -119,13 +153,35 @@ their own ephemeral authorization material. Failure handling attempts to disable
 the exact anchor and records only its public fingerprint/enabled observation.
 The anchor has one current certificate bundle: update replaces the previous CA
 in full and does not append a key or retain an old/new overlap set.
-Reconciliation is explicit: it never repeats an anchor update or credential
-acquisition automatically. The generation-scoped discard action refuses
+Reconciliation is explicit and never rewrites the certificate bundle. It reads
+the exact anchor, refuses to enable a mismatching CA, and can enable a disabled
+anchor when readback matches the local CA. It reads back again after enabling
+and saves the authentication verification phase before requesting a fresh
+phone-only verification session. Verification failure after a match can trigger
+an attempt to disable the anchor. The generation-scoped discard action refuses
 `enrolling`, `uncertain` and `enrolled` records because it promises to remove only
-that one generation. The independent IOS-053 factory reset makes no such remote
-claim and may destroy every local generation and key without an AWS operation. The app has
-no provider implementation or enrollment control yet, so these remote states are
-currently reachable only by synthetic tests.
+that one generation. The independent IOS-053 factory reset may destroy every local generation and key
+without an AWS operation. The reset is under **Settings → Device retirement**
+and describes separate remote cleanup.
+
+The setup screen shows the accepted profile for the selected broker, its
+current requester grant count and the state of one active generation. It
+offers one ordinary next step. Retained conflicts, stale revisions, interrupted
+work and expired leaf certificates direct the operator to **Advanced AWS
+recovery**. A uniquely identified interrupted or uncertain generation may
+offer an explicit reconciliation review when its accepted trust still matches.
+Records for a conflicting anchor on another broker are visible for diagnosis.
+Actions on those records require the original broker connection.
+
+A saved authorization-only phase records that the attempt had reached no anchor
+operation. Advanced recovery can return that interrupted attempt to staged
+without contacting AWS. A known authorization failure restores the staged generation and
+saves a fixed failure category, such as a rejected bootstrap role request.
+An uncertain generation saves a fixed category and warns that an anchor change
+may have started. The status survives dismissal and relaunch after a successful
+metadata save. Browser progress is transient. Only durable `enrolled` with an
+unexpired certificate is presented as verified enrollment. Every release still
+requires its own review and runtime checks.
 
 An uncertain save retains the exact candidate and blocks mutations/reference
 checks until **Retry pending local save** saves the identical bytes. Retry
@@ -206,3 +262,19 @@ These observations establish the app flow and public output, not hardware
 attestation, a memory-erasure measurement or remote AWS acceptance. Missing-key
 and biometric-invalidation fault observations remain in #0018. No AWS operation,
 anchor change or biometric enrollment change was performed.
+
+
+The guided setup test (#0022) reached bootstrap-role rejection on a physical
+iPhone using a synthetic profile. The operator relaunched Roger and still saw
+the accepted profile, staged state, saved rejection and the option to review
+enrollment again. The public generation archive showed no retained enrollment
+attempt. The synthetic failure occurred before anchor mutation.
+
+A later live attempt read back the phone CA and saved an observation that the
+anchor was disabled after failure cleanup. The authentication adapter had
+received the original staged record instead of the durable verification phase
+and rejected it locally. Both enrollment and reconciliation now pass the
+saved verification state. In a later explicit reconciliation on the corrected
+build the operator saw **Enrollment verified**. Public metadata readback
+confirmed the enrolled/usable state and that the enabled anchor held the
+exact phone CA. The successful verification session stayed on the phone.

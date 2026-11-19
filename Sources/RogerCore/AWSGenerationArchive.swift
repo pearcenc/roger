@@ -11,6 +11,12 @@ public struct AWSLocalGeneration: Codable, Sendable {
     public var caCertificate: Data?
     public var leafCertificate: Data?
     public var enrollment: AWSRemoteEnrollment?
+    public var lastEnrollmentFailure: EnrollmentFailure?
+    public enum EnrollmentFailure: String, Codable, Sendable {
+        case configuration, cancelled, timedOut, browserCallback, signInRejected
+        case signInResponse, network, bootstrapRejected, bootstrapResponse
+        case providerRejected, providerResponse, identityMismatch, localState
+    }
     public enum State: String, Codable, Sendable {
         case creating, staged, enrolling, uncertain, enrolled, deleting
     }
@@ -98,6 +104,7 @@ public struct AWSGenerationArchive: Codable, Sendable {
         guard v == 2, generations.count <= 64, Set(generations.map(\.id)).count == generations.count else { throw WireError.invalid }
         for g in generations {
             guard g.id.wholeMatch(of: /[0-9a-f]{32}/) != nil,
+                  (g.lastEnrollmentFailure == nil || [.staged, .uncertain, .deleting].contains(g.state)),
                   g.origin.utf8.count <= 512, g.origin != "offline", CertificateIntent.audience(g.origin) else { throw WireError.invalid }
             _ = try AWSProfile(g.profile)
             switch g.state {

@@ -6,19 +6,15 @@
 
 ## What happens
 
-The AWS workflow currently exposes profile acceptance, requester grants, local
-key staging, remote enrollment and credential release across several dense
-Settings screens. The security decisions are intentionally separate, but the UI
-requires the operator to infer their order and the meaning of internal states
-such as staged, enrolling and enrolled. A completed browser interaction can look
-like completed enrollment even when the durable generation remains staged.
-
-During physical-phone enrollment attempts, the operator could not reliably tell
-which screen or action came next and chose to erase the local state rather than
-continue. Fixed safe provider-failure categories now exist in the implementation,
-but the final diagnostic path was not observed before that reset. The next test
-therefore starts from a fresh local phone and development workspace, with no live
-enrollment result retained.
+The **AWS setup and status** screen now derives one next action from local
+trust and generation state. It retains a fixed failure category on the
+generation and routes exceptional records to advanced recovery. The
+[guided device procedure](../docs/testing/device.md#guided-aws-setup) reached
+a bootstrap-role rejection on the physical iPhone with the synthetic profile.
+The operator reported the rejection in the enrollment sheet. A read of public
+phone metadata confirmed that the matching generation was staged, retained the
+fixed bootstrap-rejection category, and held no enrollment attempt. This
+failure occurs before an anchor operation.
 
 ## Why it matters
 
@@ -40,8 +36,8 @@ It also causes avoidable repeated setup and cleanup during development.
 - Retain a safe failure category and actionable recovery status after dismissing
   a sheet or relaunching the app. State whether remote mutation may have started,
   without displaying raw provider responses, credentials or other secrets.
-- Provide one cleanup entry point that distinguishes the phone's complete local
-  reset from optional external cleanup. Ordinary use must not require navigating
+- Keep cleanup in the main Settings reset entry point, which distinguishes
+  the phone's complete local reset from optional external cleanup. Ordinary use must not require navigating
   retained-generation internals.
 - Present one active generation in the ordinary flow. Put stale, duplicate and
   reconciliation details behind an advanced recovery view without weakening the
@@ -50,3 +46,13 @@ It also causes avoidable repeated setup and cleanup during development.
   device procedure, and observe the guided path on a physical phone from fresh
   setup through either verified enrollment or a durable, understandable failure.
   Accessibility and remaining device-edge observations stay tracked in #0018.
+
+## Outcome
+
+The operator confirmed after force-quit and relaunch that the status showed the
+accepted ACME DNS test profile, **Staged locally**, the saved bootstrap-role
+rejection, and **Review AWS enrollment** as the next step. The broker recorded
+separate requester and synthetic profile approvals. The matching generation
+held no enrollment attempt. This completes the guided failure-path observation.
+Successful live enrollment and anchor reconciliation remain under #0019, and
+accessibility and device-edge observations remain under #0018.

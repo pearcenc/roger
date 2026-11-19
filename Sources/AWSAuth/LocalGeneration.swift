@@ -119,6 +119,50 @@ public actor AWSGenerationLedger {
         staged.generations[index].state = .staged
         try await save(staged)
     }
+    /// Verify the candidate before publishing it. Failed verification leaves the
+    /// existing leaf intact and performs no management operation on the anchor.
+    public func renewLeaf(_ id: String, trust: AWSTrustLedger, sequence: UInt64,
+                          expectedLeaf: Data, now: UInt64,
+                          verify: @Sendable (AWSLocalGeneration) async throws -> Bool) async throws {
+        guard !busy, pending == nil,
+              let index = archive.generations.firstIndex(where: { $0.id == id }),
+              archive.generations[index].state == .enrolled,
+              archive.generations[index].enrollment?.phase == .usable,
+              archive.generations[index].leafCertificate == expectedLeaf,
+              let oldPlan = archive.generations[index].plan else { throw AWSGenerationError.staleReview }
+        busy = true; defer { busy = false }
+        var renewed = archive.generations[index]
+        let profile = try AWSProfile(renewed.profile)
+        let origin = renewed.origin
+        let status = AWSSetupStatus(profile: profile, origin: origin, sequence: sequence,
+                                    hasGrant: true, archive: archive, now: now)
+        guard status.active?.id == id, oldPlan.nextLeafExpiry(at: now) != nil else {
+            throw AWSGenerationError.unavailable
+        }
+        try await current(trust, profile: profile, origin: origin, sequence: sequence)
+        guard try await keysMatch(renewed) else { throw AWSGenerationError.unavailable }
+        var serial = try SSHCertificatePrefix.systemRandomBytes(16)
+        serial[0] |= 1
+        let plan = try oldPlan.renewingLeaf(serial: serial, at: now)
+        try Task.checkCancellation()
+        let signature = try await keys.sign(generation: id, purpose: .ca, message: plan.tbs(ca: false))
+        try Task.checkCancellation()
+        try await current(trust, profile: profile, origin: origin, sequence: sequence)
+        renewed.plan = plan
+        renewed.leafCertificate = try plan.certificate(ca: false, signature: signature)
+        var verification = renewed
+        verification.state = .enrolling
+        verification.enrollment?.phase = .verifyingAuthentication
+        guard try await keysMatch(verification), try await verify(verification) else {
+            throw AWSGenerationError.remoteMismatch
+        }
+        try Task.checkCancellation()
+        try await current(trust, profile: profile, origin: origin, sequence: sequence)
+        var candidate = archive
+        candidate.generations[index] = renewed
+        try await save(candidate)
+    }
+
     public func checkKeys(_ id: String) async throws {
         guard !busy, pending == nil, let g = archive.generations.first(where: { $0.id == id }),
               ![.creating, .deleting].contains(g.state), g.plan != nil else { throw AWSGenerationError.interrupted }
@@ -139,9 +183,11 @@ public actor AWSGenerationLedger {
 
     private func setEnrollment(_ index: Int, state: AWSLocalGeneration.State,
                                phase: AWSRemoteEnrollment.Phase,
-                               observation: AWSAnchorObservation? = nil) async throws {
+                               observation: AWSAnchorObservation? = nil,
+                               failure: AWSLocalGeneration.EnrollmentFailure? = nil) async throws {
         var candidate = archive
         candidate.generations[index].state = state
+        candidate.generations[index].lastEnrollmentFailure = failure
         candidate.generations[index].enrollment?.phase = phase
         if let observation {
             let fingerprint = observation.fingerprint.flatMap { value -> String? in
@@ -181,10 +227,18 @@ public actor AWSGenerationLedger {
         busy = true; defer { busy = false }
         let generation = archive.generations[index]
         let profile = try AWSProfile(generation.profile)
-        try await current(trust, profile: profile, origin: generation.origin, sequence: generation.trustSequence)
-        guard try await keysMatch(generation) else { throw AWSGenerationError.unavailable }
+        do {
+            try await current(trust, profile: profile, origin: generation.origin, sequence: generation.trustSequence)
+            guard try await keysMatch(generation) else { throw AWSGenerationError.unavailable }
+        } catch {
+            var failed = archive
+            failed.generations[index].lastEnrollmentFailure = .localState
+            try await save(failed)
+            throw error
+        }
         var candidate = archive
         candidate.generations[index].state = .enrolling
+        candidate.generations[index].lastEnrollmentFailure = nil
         candidate.generations[index].enrollment = AWSRemoteEnrollment(
             attemptId: UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
             startedAt: now, localFingerprint: fingerprint, phase: .authorizing)
@@ -196,6 +250,7 @@ public actor AWSGenerationLedger {
             if pending == nil {
                 var restored = archive; restored.generations[index].state = .staged
                 restored.generations[index].enrollment = nil
+                restored.generations[index].lastEnrollmentFailure = enrollmentFailure(error, authorizing: true)
                 try await save(restored)
             }
             throw error
@@ -213,17 +268,24 @@ public actor AWSGenerationLedger {
             try await setEnrollment(index, state: .enrolling, phase: .readingBack)
             let observation = try await provider.readAnchor(profile: generation.profile)
             guard observation.enabled, observation.fingerprint == fingerprint else { throw AWSGenerationError.remoteMismatch }
-            try await setEnrollment(index, state: .enrolling, phase: .verifyingAuthentication, observation: observation)
-            try await current(trust, profile: profile, origin: generation.origin, sequence: generation.trustSequence)
-            guard try await keysMatch(generation), try await provider.verifyAuthentication(generation: generation)
-            else { throw AWSGenerationError.remoteMismatch }
-            try await setEnrollment(index, state: .enrolled, phase: .usable, observation: observation)
+            try await verifyEnrollment(index, observation: observation, trust: trust, provider: provider)
             await provider.discardAuthorization()
         } catch {
-            if pending == nil { try? await markRemoteUncertain(index, generation: generation, provider: provider) }
+            if pending == nil { try? await markRemoteUncertain(index, generation: generation, provider: provider, error: error) }
             await provider.discardAuthorization()
             throw error
         }
+    }
+
+    private func verifyEnrollment(_ index: Int, observation: AWSAnchorObservation,
+                                  trust: AWSTrustLedger, provider: any AWSEnrollmentProvider) async throws {
+        try await setEnrollment(index, state: .enrolling, phase: .verifyingAuthentication, observation: observation)
+        let generation = archive.generations[index]
+        try await current(trust, profile: AWSProfile(generation.profile), origin: generation.origin,
+                          sequence: generation.trustSequence)
+        guard try await keysMatch(generation), try await provider.verifyAuthentication(generation: generation)
+        else { throw AWSGenerationError.remoteMismatch }
+        try await setEnrollment(index, state: .enrolled, phase: .usable, observation: observation)
     }
 
     private func enrollmentStep(_ index: Int, phase: AWSRemoteEnrollment.Phase,
@@ -238,10 +300,28 @@ public actor AWSGenerationLedger {
     }
 
     private func markRemoteUncertain(_ index: Int, generation: AWSLocalGeneration,
-                                     provider: any AWSEnrollmentProvider) async throws {
+                                     provider: any AWSEnrollmentProvider, error: any Error) async throws {
         try? await provider.disableAnchor(profile: generation.profile)
         let observation = try? await provider.readAnchor(profile: generation.profile)
-        try await setEnrollment(index, state: .uncertain, phase: .uncertain, observation: observation)
+        try await setEnrollment(index, state: .uncertain, phase: .uncertain, observation: observation,
+                                failure: enrollmentFailure(error, authorizing: false))
+    }
+
+    /// The authorizing phase is saved before OIDC sign-in, and every anchor
+    /// mutation has its own later durable phase. Only this interrupted phase
+    /// can return to staged without contacting AWS.
+    public func recoverInterruptedAuthorization(_ id: String) async throws {
+        guard !busy, pending == nil,
+              let index = archive.generations.firstIndex(where: { $0.id == id }),
+              archive.generations[index].state == .enrolling,
+              archive.generations[index].enrollment?.phase == .authorizing
+        else { throw AWSGenerationError.interrupted }
+        busy = true; defer { busy = false }
+        var recovered = archive
+        recovered.generations[index].state = .staged
+        recovered.generations[index].enrollment = nil
+        recovered.generations[index].lastEnrollmentFailure = .cancelled
+        try await save(recovered)
     }
 
     /// Reconciliation is explicit and authorized. It never repeats an update or
@@ -257,20 +337,62 @@ public actor AWSGenerationLedger {
         busy = true; defer { busy = false }
         let generation = archive.generations[index]
         let profile = try AWSProfile(generation.profile)
+        var matchingAnchorObserved = false
         do {
             try await current(trust, profile: profile, origin: generation.origin, sequence: generation.trustSequence)
             guard try await keysMatch(generation) else { throw AWSGenerationError.unavailable }
             try await provider.authorize(profile: generation.profile)
-            let observation = try await provider.readAnchor(profile: generation.profile)
-            guard observation.enabled, observation.fingerprint == generation.fingerprint,
-                  try await provider.verifyAuthentication(generation: generation)
-            else { throw AWSGenerationError.remoteMismatch }
-            try await setEnrollment(index, state: .enrolled, phase: .usable, observation: observation)
+            var observation = try await provider.readAnchor(profile: generation.profile)
+            guard observation.fingerprint == generation.fingerprint else { throw AWSGenerationError.remoteMismatch }
+            matchingAnchorObserved = true
+            if !observation.enabled {
+                try await enrollmentStep(index, phase: .enablingAnchor, trust: trust, provider: provider) {
+                    try await provider.enableAnchor(profile: generation.profile)
+                }
+                observation = try await provider.readAnchor(profile: generation.profile)
+                matchingAnchorObserved = observation.fingerprint == generation.fingerprint
+            }
+            guard matchingAnchorObserved, observation.enabled else { throw AWSGenerationError.remoteMismatch }
+            try await verifyEnrollment(index, observation: observation, trust: trust, provider: provider)
             await provider.discardAuthorization()
         } catch {
-            if pending == nil { try? await markRemoteUncertain(index, generation: generation, provider: provider) }
+            if pending == nil {
+                if matchingAnchorObserved {
+                    try? await markRemoteUncertain(index, generation: generation, provider: provider, error: error)
+                } else {
+                    try? await setEnrollment(index, state: .uncertain, phase: .uncertain,
+                                             failure: enrollmentFailure(error, authorizing: false))
+                }
+            }
             await provider.discardAuthorization()
             throw error
         }
     }
+}
+
+private func enrollmentFailure(_ error: any Error, authorizing: Bool) -> AWSLocalGeneration.EnrollmentFailure {
+    if error is CancellationError { return .cancelled }
+    if let failure = error as? AWSAuthorizationFailure {
+        switch failure {
+        case .invalidIssuer, .invalidRegion, .endpointRejected: return .configuration
+        case .invalidRedirect, .invalidCallback: return .browserCallback
+        case .cancelled: return .cancelled
+        case .timedOut: return .timedOut
+        case .registrationRejected, .tokenRejected, .denied: return .signInRejected
+        case .invalidResponse, .malformedTokenResponse, .invalidAccessToken,
+             .unsupportedTokenType, .invalidTokenExpiration: return .signInResponse
+        case .network: return .network
+        }
+    }
+    if let failure = error as? AWSProviderFailure {
+        switch failure {
+        case .invalidConfiguration: return .configuration
+        case .expired: return .timedOut
+        case .unavailable: return .network
+        case .rejected: return authorizing ? .bootstrapRejected : .providerRejected
+        case .invalidResponse: return authorizing ? .bootstrapResponse : .providerResponse
+        }
+    }
+    if let failure = error as? AWSGenerationError, case .remoteMismatch = failure { return .identityMismatch }
+    return .localState
 }

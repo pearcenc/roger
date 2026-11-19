@@ -22,17 +22,23 @@ performs a Roles Anywhere authentication check before `usable`. Bootstrap and
 OIDC material remain ephemeral. The iPhone release build and synthetic state
 machine/provider-independent checks pass.
 
-Physical-phone attempts returned to durable `staged` state without a retained
-enrollment attempt, so there is no evidence that anchor mutation began and no
-live enrollment or remote authentication result. External assignment metadata
-was reverified, but the phone's bootstrap-role credential result remains
-unresolved. Safe fixed provider-failure categories have since been added, but
-their final presentation was not observed before the phone and ignored local
-development state were reset. Live anchor mutation, physical-phone enrollment
-and routine credential release therefore remain unobserved.
+Earlier physical attempts stopped before anchor mutation. Guided setup (#0022)
+subsequently confirmed the durable synthetic bootstrap rejection. With the
+live profile, the phone obtained bootstrap credentials and recorded readback
+of its exact CA with the anchor disabled after failure cleanup. The runtime
+authentication adapter had received the original staged record and refused it
+locally. Enrollment and explicit reconciliation now pass the durable
+authentication-verification record, with synthetic regression coverage.
+A fresh phone review can explicitly reconcile an anchor that still matches
+the local CA, including enabling it if disabled. On the corrected physical
+build the operator completed that review and saw **Enrollment verified**.
+Public metadata readback showed `enrolled`/`usable`, the anchor enabled, and
+the exact local CA fingerprint matched. The phone-only verification session
+passed. A separately approved routine release succeeded through a read-only
+requester STS check under #0012. Live wrong-identity denials remain
+unobserved.
 
-The next physical attempt follows the guided setup/status work in #0022 and
-starts from the fresh baseline established by #0021. The enrollment state
+The enrollment state
 machine and provider adapters are present, but dedicated synthetic coverage of
 the live provider adapter and the physical observations below remain open.
 #0018 retains separate device fault/accessibility checks and is not a prerequisite
@@ -106,9 +112,18 @@ the phone.
   checks; promote only implemented contracts while preserving requirement IDs.
 - Coordinate live AWS prerequisites and an explicit operator-approved enrollment
   validation after the implementation is reviewable. Observe exact anchor
-  replacement/readback, correct and incorrect authentication, restart recovery
-  and failure disablement. Record public observations and actual limitations,
+  replacement/readback, correct and incorrect authentication, and failure
+  disablement. Record public observations and actual limitations,
   keeping tokens, provider responses and detailed local transcripts ignored.
+
+## Optional device validation
+
+Interrupt a live enrollment by quitting Roger or restarting the iPhone, then
+verify the saved phase and the recovery action on relaunch. The operator
+designated these physical drills as nice to have. Automated restart and
+reconciliation coverage remains in the acceptance criteria above.
+
+## Scope
 
 Routine credential-request routing, phone release approval, sealing/delivery and
 CLI consumption are now implemented under #0012. This issue does not authorize

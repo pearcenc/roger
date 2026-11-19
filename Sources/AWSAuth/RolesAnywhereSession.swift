@@ -104,11 +104,26 @@ public struct AWSRolesAnywhereSessions: Sendable {
         self.keys = keys; self.http = http; self.now = now
     }
 
+    public func verifyAuthentication(generation: AWSLocalGeneration) async throws -> Bool {
+        var credentials = try await createSession(generation: generation,
+            reason: "Verify this AWS enrollment", deadline: ContinuousClock.now.advanced(by: .seconds(60)))
+        defer {
+            credentials = AWSSessionCredentials(accessKeyId: "", secretAccessKey: "", sessionToken: "",
+                expiration: credentials.expiration, roleArn: credentials.roleArn)
+        }
+        return credentials.roleArn == generation.profile.roleArn
+    }
+
     public func createSession(generation: AWSLocalGeneration, reason: String,
                               deadline: ContinuousClock.Instant) async throws -> AWSSessionCredentials {
+        let timestamp = now()
+        let seconds = timestamp.timeIntervalSince1970
+        guard seconds >= 0, seconds < 253_402_300_800 else { throw AWSProviderFailure.invalidConfiguration }
+        let nowSeconds = UInt64(seconds)
         let usable = generation.state == .enrolled && generation.enrollment?.phase == .usable
         let enrollmentVerification = generation.state == .enrolling && generation.enrollment?.phase == .verifyingAuthentication
         guard usable || enrollmentVerification, let plan = generation.plan,
+              plan.leafNotBefore <= nowSeconds, nowSeconds < plan.leafNotAfter,
               let certificate = generation.leafCertificate,
               reason.utf8.count <= 256,
               !reason.unicodeScalars.contains(where: {
@@ -130,7 +145,7 @@ public struct AWSRolesAnywhereSessions: Sendable {
         let body = try encoder.encode(Body(durationSeconds: profile.fields.duration,
             profileArn: profile.fields.profileArn, roleArn: profile.fields.roleArn,
             trustAnchorArn: profile.fields.trustAnchorArn))
-        let stamp = AWSCanonicalRequest.timestamp(now())
+        let stamp = AWSCanonicalRequest.timestamp(timestamp)
         let certificateText = certificate.base64EncodedString()
         let headers = [("content-type", "application/json"), ("host", url.host!),
                        ("x-amz-date", stamp.full), ("x-amz-x509", certificateText)]

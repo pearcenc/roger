@@ -17,7 +17,7 @@ private struct AWSBootstrapCredentials: CustomStringConvertible, CustomDebugStri
 /// every terminal path by AWSGenerationLedger.
 public actor AWSLiveEnrollmentProvider: AWSEnrollmentProvider {
     private let issuerURL: String
-    private let redirectURI: String
+    private let redirectURI: @Sendable () async throws -> String
     private let browser: @Sendable (URL, Duration) async throws -> URL
     private let progress: @Sendable (AWSAuthorizationStage) async -> Void
     private let keys: any AWSGenerationKeys
@@ -26,7 +26,7 @@ public actor AWSLiveEnrollmentProvider: AWSEnrollmentProvider {
     private let now: @Sendable () -> Date
     private var bootstrap: AWSBootstrapCredentials?
 
-    public init(issuerURL: String, redirectURI: String,
+    public init(issuerURL: String, redirectURI: @escaping @Sendable () async throws -> String,
                 keys: any AWSGenerationKeys,
                 browser: @escaping @Sendable (URL, Duration) async throws -> URL,
                 progress: @escaping @Sendable (AWSAuthorizationStage) async -> Void) {
@@ -39,7 +39,7 @@ public actor AWSLiveEnrollmentProvider: AWSEnrollmentProvider {
          progress: @escaping @Sendable (AWSAuthorizationStage) async -> Void,
          oidc: AWSOIDCCheck, http: AWSProviderHTTP,
          now: @escaping @Sendable () -> Date) {
-        self.issuerURL = issuerURL; self.redirectURI = redirectURI; self.keys = keys
+        self.issuerURL = issuerURL; self.redirectURI = { redirectURI }; self.keys = keys
         self.browser = browser; self.progress = progress; self.oidc = oidc
         self.http = http; self.now = now
     }
@@ -48,7 +48,7 @@ public actor AWSLiveEnrollmentProvider: AWSEnrollmentProvider {
         guard bootstrap == nil else { throw AWSProviderFailure.invalidConfiguration }
         let checked = try AWSProfile(profile)
         var access = try await oidc.authorize(region: checked.fields.ssoRegion,
-            issuerURL: issuerURL, redirectURI: redirectURI, browser: browser, progress: progress)
+            issuerURL: issuerURL, redirectURI: try await redirectURI(), browser: browser, progress: progress)
         defer { access.clear() }
         guard access.expiration > UInt64(now().timeIntervalSince1970) else { throw AWSProviderFailure.expired }
         var components = URLComponents()
@@ -147,13 +147,7 @@ public actor AWSLiveEnrollmentProvider: AWSEnrollmentProvider {
     }
     public func verifyAuthentication(generation: AWSLocalGeneration) async throws -> Bool {
         let session = AWSRolesAnywhereSessions(keys: keys, http: http, now: now)
-        var credentials = try await session.createSession(generation: generation,
-            reason: "Verify this AWS enrollment", deadline: ContinuousClock.now.advanced(by: .seconds(60)))
-        defer {
-            credentials = AWSSessionCredentials(accessKeyId: "", secretAccessKey: "", sessionToken: "",
-                expiration: credentials.expiration, roleArn: credentials.roleArn)
-        }
-        return credentials.roleArn == generation.profile.roleArn
+        return try await session.verifyAuthentication(generation: generation)
     }
 
     private func control(method: String, suffix: String, body: Data,

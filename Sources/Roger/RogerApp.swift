@@ -508,9 +508,7 @@ struct SettingsView: View {
                 }
             }
             Section("AWS") {
-                NavigationLink("AWS profiles and requester grants") { AWSSettingsView(model: model) }
-                Text("Local configuration only. AWS key enrollment and credential release are not available yet.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                NavigationLink("AWS setup and status") { AWSSettingsView(model: model) }
             }
             VaultTokenSettings(model: model)
             Section("Registered requesters") {

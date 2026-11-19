@@ -163,19 +163,20 @@ This reads the last published snapshot; changes need explicit republication.
 always require their own approval. [Secret-release contracts](docs/spec/05-secret-release.md)
 describe custody, projection and release limits.
 
-## AWS configuration preview
+## Configure AWS Roles Anywhere
 
-AWS credential release is not available yet. The app can review/store local
-profile configuration and separate requester grants. `roger aws propose-profile`
-supports `--out FILE` for signed public file export/phone paste, or `--submit`
-for authenticated broker delivery. In phone AWS Settings, refresh proposals and
-review one explicitly. Export mode makes no network request; neither mode calls AWS. The [AWS contracts and command example](docs/spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
-describe supported flags, local author trust and remaining limits. An accepted
-profile also offers an explicit [phone SSO compatibility check](docs/spec/08-aws-sso-check.md);
-it discards its OIDC tokens without enrolling keys or requesting role credentials.
-This check does not enforce or attest hardware MFA. A separate
-[local key-staging review](docs/spec/09-aws-local-keys.md) creates isolated enclave
-keys and public certificates; it makes no AWS changes and cannot release credentials.
+Open **Settings → AWS setup and status** to see the accepted profile, active
+requester grants and local generation status for the configured broker. Follow
+the next step to review a profile, grant a requester access, stage local keys
+and review exact trust anchor replacement. Roger marks enrollment verified
+after checking the remote CA and authenticating with the staged identity.
+
+`roger aws propose-profile` accepts `--out FILE` for signed public file export
+and phone paste, or `--submit` for authenticated broker delivery. See the
+[AWS profile and release contracts](docs/spec/07-aws-intent.md) for flags and
+requester usage. The sign-in compatibility check and retained generation records
+are under **Advanced AWS recovery**. The [device procedure](docs/testing/device.md#guided-aws-setup)
+tracks live enrollment and release validation.
 
 ## Development references
 

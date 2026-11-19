@@ -9,10 +9,11 @@ ciphertext-only retry are implemented. The broker stores and relays no plaintext
 AWS credential. Signed CLI proposals support file export/paste and authenticated
 broker delivery with durable configuration decisions and replay protection.
 [Local key/certificate staging and enrollment](09-aws-local-keys.md) is implemented
-separately. Physical-phone enrollment, live anchor mutation and end-to-end
-credential consumption remain observations to perform; software tests do not
-claim them. The [design requirements](proposed/aws-roles-anywhere.md) retain the
-remaining renewal, recovery and production-integration work.
+separately. The physical iPhone verified live enrollment and separately
+approved a release consumed by `roger aws exec`. A read-only STS identity
+check verified the released session assumed the configured role in the
+expected AWS account. No DNS operation was part of that test. The [design requirements](proposed/aws-roles-anywhere.md) retain the
+remaining CA replacement, recovery and production-integration work.
 
 ## Canonical bytes
 
@@ -158,10 +159,10 @@ no trust and releases no credentials.
 
 ## Local profile acceptance and requester grants
 
-The Settings **AWS profiles and requester grants** screen implements the manual
-local-review portion of AWS-004/005 and revision-bound trust from AWS-006/013.
+**Settings → AWS setup and status** implements the manual local-review portion
+of AWS-004/005 and revision-bound trust from AWS-006/013.
 The operator pastes public profile JSON, explicitly opens its review, and accepts
-it for the displayed exact broker origin. The review shows all validated settings,
+it for the exact broker origin configured in Settings. The review shows all validated settings,
 including account/role/anchor/profile, expected permission scope clearly labeled
 as descriptive, duration, SSO settings, OU and computed revision. Values are plain
 sanitized text with a three-line collapsed limit. An expansion control appears

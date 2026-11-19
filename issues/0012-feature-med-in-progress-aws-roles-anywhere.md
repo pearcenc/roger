@@ -15,9 +15,8 @@ encrypted delivery and `roger aws exec` consumption. The separate
 observed on the physical iPhone through token validation and browser cancellation
 (#0014). Isolated local key/certificate staging (#0016) and its main device
 validation (#0017) are implemented, with remaining edge checks in #0018. The
-new enrollment and release adapters compile and pass synthetic tests. AWS
-infrastructure prepared outside this repository has not yet validated the live
-enrollment/release integration.
+enrollment and release adapters pass synthetic tests and were exercised against
+the live test integration from the physical phone.
 The [proposed specification](../docs/spec/proposed/aws-roles-anywhere.md) records
 the intended behavior, with SSO confined to phone enrollment/recovery and routine
 credential acquisition through Secure Enclave-backed Roles Anywhere signing.
@@ -35,15 +34,17 @@ under #0016, with the main physical biometric/staging/protection flow observed
 in #0017 and remaining fault/invalidation observations tracked in #0018. The
 operator-prioritized
 local-reset and fixed-workspace simplification is complete in
-[#0021](0021-story-med-closed-development-cleanup-runbook.md). The next roadmap
-item is the guided setup/status path in
-[#0022](0022-story-med-new-guided-aws-setup-and-status.md), which must make the
-durable state and one next action understandable before another operator test.
+[#0021](0021-story-med-closed-development-cleanup-runbook.md). The guided setup/status path in
+[#0022](0022-story-med-closed-guided-aws-setup-and-status.md) was observed
+on the physical iPhone through a durable synthetic-profile rejection and relaunch.
 The enrollment implementation slice remains
 [#0019](0019-story-med-in-progress-aws-enrollment-and-anchor-reconciliation.md):
-enrollment state-machine, SSO/bootstrap provider, exact anchor replacement/readback,
-remote authentication verification and crash reconciliation are implemented but
-not yet observed live. Routine credential release is implemented in this issue.
+the phone observed live anchor replacement and readback. The authentication
+attempt exposed a local verification-state bug, which is fixed in source.
+A subsequent explicit reconciliation on the iPhone verified live
+authentication for the matching CA. The phone then approved a distinct live
+release and the requester verified the configured role through a read-only
+STS identity check.
 HTTPS callback exploration (#0015) remains intentionally deferred. The remaining
 completion and validation requirements are:
 
@@ -55,7 +56,8 @@ completion and validation requirements are:
   runtime key enrollment. Specify requester grant publication,
   credential-request routing/discovery and revocation,
   including authoritative versus merely descriptive permission scope. Define
-  state transitions for interrupted enrollment, replacement and leaf renewal.
+  state transitions for interrupted enrollment and CA replacement. The leaf
+  renewal contract is implemented, with physical validation tracked in #0023.
 - Integrate the runtime SSO check observed in #0014 into enrollment, preserving
   exact loopback/PKCE/state binding and its documented HTTP-warning limitation.
   Observe positive Google NFC YubiKey MFA and establish the actual IdP factor
@@ -75,11 +77,10 @@ completion and validation requirements are:
   refresh/review/accept/deny/retry, expiry/author review,
   relaunch, device-lock protection and backup
   exclusion for the trust archive. Software disk fakes do not cover these checks.
-- Complete the guided AWS setup and durable status work in #0022 before another
-  operator enrollment test.
-- Observe real phone custody/enrollment, certificate renewal and invalidation,
+- Observe real phone custody/enrollment, certificate renewal (#0023) and invalidation,
   correct OU/root/anchor authentication, wrong role/identity/anchor denials, a
   900-second session including attempted longer duration, and revocation/recovery.
+  Physical restart-recovery drills are optional under #0019.
 - Pin Caddy/libdns, define temporary credential acquisition/refresh integration,
   and demonstrate ACME staging issuance and cleanup before production use.
 

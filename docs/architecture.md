@@ -162,7 +162,10 @@ The configured anchor represents one current CA bundle; updating it replaces the
 prior CA rather than adding another key.
 RogerCore stores only public progress. The iOS app connects an ephemeral
 SSO/bootstrap adapter and exact-anchor management adapter to this engine; live
-AWS mutation still requires explicit operator action and has not been observed.
+AWS mutation requires explicit operator action. Physical-phone readback
+confirmed CA replacement and disablement after a local verification failure.
+A subsequent explicit reconciliation enabled the matching anchor and verified
+remote authentication.
 
 AWS integration provides local Settings profile acceptance, separate requester
 grants, protected local storage, signed CLI proposal export/phone paste,
@@ -170,6 +173,12 @@ authenticated broker proposal delivery, explicit key enrollment, isolated AWS
 credential-request routing, phone review, fresh Roles Anywhere issuance and
 request-bound encrypted CLI consumption. Release decisions persist ciphertext
 only and retry without another provider call.
+AWS setup derives the selected profile's status and next step from local trust
+and the protected generation archive. Advanced recovery shows retained
+generations and conflicts. Enrollment persists a fixed failure category with
+the resulting generation state so a relaunch can distinguish authorization
+failure from a possible anchor change.
+
 The separate `AWSAuth` module and an iOS AuthenticationServices adapter provide
 an explicit [SSO compatibility check](spec/08-aws-sso-check.md) for accepted
 profiles. AWSAuth owns transient OIDC state and provider networking; RogerCore

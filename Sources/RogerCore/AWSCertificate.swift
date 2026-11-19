@@ -12,14 +12,31 @@ public struct AWSCertificatePlan: Codable, Sendable {
     public let notBefore: UInt64
     public let caNotAfter: UInt64
     public let leafNotAfter: UInt64
+    public let renewedLeafNotBefore: UInt64?
+    public var leafNotBefore: UInt64 { renewedLeafNotBefore ?? notBefore }
+
+    public func nextLeafExpiry(at now: UInt64) -> UInt64? {
+        guard notBefore <= now, now < caNotAfter else { return nil }
+        let expiry = min(caNotAfter, now + 90 * 86400 - 300)
+        return expiry > leafNotAfter ? expiry : nil
+    }
+
+    public func renewingLeaf(serial: Data, at now: UInt64) throws -> Self {
+        guard let expiry = nextLeafExpiry(at: now), serial != leafSerial else { throw WireError.invalid }
+        return try Self(generation: generation, ou: ou, caPoint: caPoint,
+                        authenticationPoint: authenticationPoint, caSerial: caSerial, leafSerial: serial,
+                        notBefore: notBefore, caNotAfter: caNotAfter, leafNotAfter: expiry,
+                        renewedLeafNotBefore: max(notBefore, now - 300))
+    }
 
     public init(generation: String, ou: String, caPoint: Data, authenticationPoint: Data,
                 caSerial: Data, leafSerial: Data, notBefore: UInt64,
-                caNotAfter: UInt64, leafNotAfter: UInt64) throws {
+                caNotAfter: UInt64, leafNotAfter: UInt64, renewedLeafNotBefore: UInt64? = nil) throws {
         self.generation = generation; self.ou = ou; self.caPoint = caPoint
         self.authenticationPoint = authenticationPoint; self.caSerial = caSerial
         self.leafSerial = leafSerial; self.notBefore = notBefore
         self.caNotAfter = caNotAfter; self.leafNotAfter = leafNotAfter
+        self.renewedLeafNotBefore = renewedLeafNotBefore
         try validate()
     }
     public func validate() throws {
@@ -28,9 +45,9 @@ public struct AWSCertificatePlan: Codable, Sendable {
               (1...64).contains(ou.utf8.count), CertificateIntent.reason(ou),
               caPoint != authenticationPoint,
               notBefore >= 1_577_836_800, caNotAfter <= 253_402_300_799,
-              notBefore < leafNotAfter, leafNotAfter <= caNotAfter,
+              notBefore <= leafNotBefore, leafNotBefore < leafNotAfter, leafNotAfter <= caNotAfter,
               caNotAfter - notBefore <= 5 * 366 * 86400,
-              leafNotAfter - notBefore <= 90 * 86400,
+              leafNotAfter - leafNotBefore <= 90 * 86400,
               caSerial != leafSerial else { throw WireError.invalid }
         for serial in [caSerial, leafSerial] {
             guard (1...20).contains(serial.count), serial.first != 0,
@@ -60,7 +77,7 @@ public struct AWSCertificatePlan: Codable, Sendable {
             extensionValue(14, DER.value(4, ca ? caID : Data(SHA256.hash(data: point)))) +
             extensionValue(35, DER.sequence(DER.value(0x80, caID)))
         return DER.sequence(DER.value(0xa0, Data([2,1,2])) + DER.integer(ca ? caSerial : leafSerial) +
-            algorithm + name(ca: true) + DER.sequence(DER.time(notBefore) + DER.time(ca ? caNotAfter : leafNotAfter)) +
+            algorithm + name(ca: true) + DER.sequence(DER.time(ca ? notBefore : leafNotBefore) + DER.time(ca ? caNotAfter : leafNotAfter)) +
             name(ca: ca) + spki + DER.value(0xa3, DER.sequence(extensions)))
     }
     public func certificate(ca: Bool, signature: Data) throws -> Data {

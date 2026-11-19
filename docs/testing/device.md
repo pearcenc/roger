@@ -118,9 +118,9 @@ token, not role credentials, and performs no trust-anchor mutation. Follow
    infer it from the portal start URL or copy credentials into a fixture.
 2. Build/install with the existing identifiers and policy through the signing
    guide. Do not run setup/identity replacement or change a running broker.
-3. Open Settings → AWS profiles and requester grants. Accept/review the intended
+3. Open Settings → AWS setup and status. Accept/review the intended
    public profile if necessary; profile acceptance still grants no requester.
-4. Under the accepted profile choose **Check AWS sign-in compatibility**. Verify
+4. Under **Advanced AWS recovery** for the accepted profile, choose **Check AWS sign-in compatibility**. Verify
    the profile/portal/region, paste the verified Issuer URL, review the human SSO
    access disclosure, then acknowledge it and start the check.
 5. Observe registration. If rejected, record only the fixed category/stage and
@@ -182,6 +182,37 @@ AWS generations; never use the action merely to clean up an ordinary source test
 A successful software test or `SecItemDelete` return is not a physical-device
 observation. Record the actual device/build and any incomplete deletion result.
 
+## Guided AWS setup
+
+Use a fresh authorized test setup and the intended broker origin. Obtain separate
+operator approval for app installation and for the exact live AWS anchor
+operation. To observe the failure path without authorizing anchor mutation,
+cancel the browser before approval.
+
+1. Open **Settings → AWS setup and status**. Verify that it shows no
+   accepted profile and offers profile review for the configured broker. Accept the test
+   profile and verify that its display name appears and no grant was applied
+   by profile acceptance.
+2. Open the requester grant review, confirm the exact requester and key, and
+   save the grant separately. Follow **Review local key staging** and complete
+   the separate confirmation and three biometric prompts. On return, verify
+   that the status is staged and **Review AWS enrollment** is the next action.
+3. Open enrollment, verify the exact anchor and CA fingerprint, and use the
+   verified Identity Center issuer. Observe browser progress independently
+   of generation status. For a cancelled or rejected authorization, dismiss
+   the sheet and relaunch. Verify the staged state, saved failure category,
+   and text showing that no anchor operation started for those keys.
+4. If the exact live operation was approved, verify the saved enrollment
+   after remote readback and authentication, or capture the safe failure
+   category and mutation status after relaunch. Follow **Review generation
+   recovery** for an interrupted or uncertain generation and verify it offers
+   no ordinary replacement. The reconciliation review explicitly authorizes
+   enabling or disabling the exact anchor. Check that a matching CA can be
+   re-enabled and verified, and that a mismatching CA is not enabled or replaced.
+
+Record the actual phone observation in #0022, with only public status and
+no tokens or provider responses in the tracker.
+
 ## AWS local key staging
 
 Use synthetic public profile settings and preserve the app's existing signing
@@ -189,8 +220,9 @@ identity and all unrelated local state. Installation is a separate operator
 action; source changes and unsigned CI do not authorize installing a build.
 No AWS account, SSO, anchor or role operation is needed for this procedure.
 
-1. Accept a synthetic profile for the intended exact broker origin, open **Review
-   local AWS keys and certificates**, review origin/revision/OU/lifetimes, then
+1. Accept a synthetic profile for the intended exact broker origin, approve a
+   requester grant, open **Review local key staging**, review
+   revision/OU/lifetimes, then
    explicitly confirm staging. Observe separate fresh biometric authorization
    for CA self-signing, leaf signing and the authentication-key proof; do not
    count software tests or a key-reference check as biometric evidence.
@@ -199,13 +231,13 @@ No AWS account, SSO, anchor or role operation is needed for this procedure.
    existing SSH, transport and vault identities remain unchanged.
 3. Cancel each biometric prompt in separate attempts. Relaunch after interruption;
    the attempt must remain interrupted, with no automatic signing retry. Discard
-   only that attempt. Stage another generation and verify the prior staged
-   generation remains intact. Exercise explicit deletion and relaunch.
+   only that attempt from **Advanced AWS recovery**. Return to setup and
+   retry staging explicitly. Exercise explicit deletion and relaunch.
 4. Reopen Settings after profile replacement/removal. Retained generations remain
    available for explicit cleanup under the same broker origin; an old revision
    cannot be used to stage a current accepted profile silently.
 5. Confirm **Local key metadata protection verified: complete file protection
-   and excluded from backup** in AWS Settings after relaunch. This read-only
+   and excluded from backup** in **Advanced AWS recovery** after relaunch. This read-only
    startup check inspects the actual archive attributes. Lock the phone and
    attempt a bounded read of only the public metadata, then repeat unlocked;
    developer services may independently refuse locked-device access, so a failed
@@ -222,3 +254,18 @@ No AWS account, SSO, anchor or role operation is needed for this procedure.
 
 No stage proves remote Roles Anywhere acceptance, hardware MFA, remote revocation
 or release correctness. Those require the later enrollment/credential slices.
+
+
+## AWS leaf certificate renewal
+
+Use an enrolled test profile with a valid CA. In **Settings → AWS setup and
+status**, note the current leaf expiry and open **Review certificate renewal**.
+Confirm the reviewed profile and exact anchor, then approve the two separate
+biometric prompts for CA signing and Roles Anywhere verification. Confirm that
+AWS Setup shows the later expiry after relaunch. Compare public generation
+metadata for an unchanged CA fingerprint and authentication public key and a
+changed leaf serial and validity. Run a separate approved requester release
+with a read-only identity check. Observe that no browser sign-in or anchor
+replacement is needed. Verify cancellation preserves the previous certificate.
+Do not change the device clock or attempt to reset unrelated state for this
+procedure. Record physical results under #0023.
