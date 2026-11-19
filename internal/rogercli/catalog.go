@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"math"
@@ -39,18 +38,9 @@ func availableVault(ctx context.Context, client *brokerClient, selected string) 
 	return vault, nil
 }
 
-func discoverCatalog(ctx context.Context, args []string, out, stderr io.Writer, client *brokerClient) int {
+func discoverCatalog(ctx context.Context, vault string, out, stderr io.Writer, client *brokerClient) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return 1 }
-	flags := flag.NewFlagSet("secrets discover", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	vault := flags.String("vault", "", "vault entry ID")
-	if err := flags.Parse(args); err != nil {
-		return fail(err)
-	}
-	if flags.NArg() != 0 || (*vault != "" && !idPattern.MatchString(*vault)) {
-		return fail(errors.New("use secrets discover [--vault VAULT]"))
-	}
-	host, err := availableVault(ctx, client, *vault)
+	host, err := availableVault(ctx, client, vault)
 	if err != nil {
 		return fail(err)
 	}

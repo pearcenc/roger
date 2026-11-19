@@ -37,6 +37,7 @@ access must be available. Linux can verify Go-produced fixtures with
 | `Tests/OnePasswordCoreTests/` | Module pin, Extism/HTTP limits, fuel/deadline boundaries, fixed errors, session authorization/cache isolation; real pinned core with an intentionally invalid token |
 | `internal/api/`, `internal/wire/`, `internal/sshcert/`, `internal/sealed/` tests | Strict JSON, signed messages, independent certificate verification and HPKE opening |
 | `internal/broker/*_test.go` | SQLite migrations, auth/routing/grants, queues, audit/privacy, pairing/APNs, catalogs, concurrency and fault behavior |
+| `internal/cli/`, `internal/rogercli/command_test.go`, `internal/broker/cli_test.go` | State-free help/completion, scoped and interspersed flags, usage diagnostics, exact commands, and verbatim child arguments; existing requester/broker suites preserve lifecycle and exit-status compatibility |
 | `internal/rogercli/*_test.go` | Authenticated requester paths, key lifetimes, env/file bindings, redaction, process groups/terminals, signals and discovery |
 | `scripts/tests/` | Synthetic signing/provisioning and build workflow; no Apple account or device |
 | `fixtures/` | Reproducible public parser, policy, SDK and cross-language vectors |
@@ -63,7 +64,9 @@ workspace conventions, see [development cleanup](development-cleanup.md).
   scenario, recovery identity, policy and disposable SSH server under
   `e2e/current/`.
   Its `serve`, `pair`, `request`, `collect` and `down` commands support manual
-  verification. Decisions remain explicit phone actions. Use fresh isolated
+  verification. For `e2e.sh request`, put any remote command after `--` (for example
+  `scripts/e2e.sh request e2e-sshd -- id -un`). Decisions remain explicit phone
+  actions. Use fresh isolated
   state and a dedicated Serve port; never repurpose a running deployment.
 
 Retain only useful numeric/metadata summaries of manual runs. Local evidence can

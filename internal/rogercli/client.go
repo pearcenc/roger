@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/joshpearce/roger/internal/api"
@@ -28,13 +29,23 @@ type brokerError struct {
 }
 
 func (e *brokerError) Error() string { return "broker: " + e.code }
-func newBrokerClient(c config) (*brokerClient, error) {
-	u, err := url.Parse(c.BrokerURL)
+func validateBrokerOrigin(origin string) error {
+	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, errors.New("brokerUrl must be an HTTPS origin")
+		return errors.New("brokerUrl must be an HTTPS origin")
+	}
+	return nil
+}
+
+func newBrokerClient(c config) (*brokerClient, error) {
+	if err := validateBrokerOrigin(c.BrokerURL); err != nil {
+		return nil, err
 	}
 	body, err := readFile(c.IdentityFile, true)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("missing identity: run roger identity init: %w", err)
+		}
 		return nil, err
 	}
 	signer, err := ssh.ParsePrivateKey(body)

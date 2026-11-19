@@ -80,8 +80,13 @@ provider use and rechecks the deadline after CreateSession returns.
 
 ## Request routing, release and CLI consumption
 
-`roger aws exec --profile-file FILE --reason TEXT [--timeout 30s..300s] -- COMMAND`
-accepts either exact public profile JSON or a signed proposal envelope authored
+`roger [--config FILE] aws exec --profile-file FILE --reason TEXT [--timeout DURATION] -- COMMAND`
+
+`--timeout` permits 30–300 whole seconds. CLI help, static completion and flag
+placement follow [MNT-016](03-broker.md#shared-command-line-conventions); child
+arguments after `--` remain verbatim.
+
+The command accepts either exact public profile JSON or a signed proposal envelope authored
 by the configured requester. It computes the profile revision, creates a
 request-scoped X25519 key and signed AWS intent, and submits it to the isolated
 AWS broker route. The profile file is public configuration, not credential
@@ -404,7 +409,7 @@ roger aws profile-status --id 0123456789abcdef0123456789abcdef
 ```
 
 `submit-profile` accepts flags only and never resigns or changes the exported ID.
-`profile-status` accepts only `--id`; only the author can query requester status.
+`profile-status` accepts `--id` and the persistent `--config`; only the author can query requester status.
 Online output reports the proposal ID and broker status, without claiming phone
 AWS enrollment, AWS issuance or credential delivery. A transport failure reports
 submission as unconfirmed and prints the ID for a status check. Creating another

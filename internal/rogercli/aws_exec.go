@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,6 +21,7 @@ import (
 	"github.com/joshpearce/roger/internal/intents"
 	"github.com/joshpearce/roger/internal/sealed"
 	"github.com/joshpearce/roger/internal/wire"
+	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -32,31 +32,27 @@ type awsExecOptions struct {
 	command     []string
 }
 
-func parseAWSExecOptions(args []string, stderr io.Writer) (awsExecOptions, error) {
-	var o awsExecOptions
-	flags := flag.NewFlagSet("aws exec", flag.ContinueOnError)
-	flags.SetOutput(stderr)
+func awsExecCommand(o *awsExecOptions) *cobra.Command {
+	c := &cobra.Command{Use: "exec -- COMMAND...", Short: "Run a command with phone-approved AWS credentials", Example: "roger aws exec --profile-file profile.json --reason 'Check identity' -- aws sts get-caller-identity", ValidArgsFunction: cobra.NoFileCompletions}
+	flags := c.Flags()
 	flags.StringVar(&o.profileFile, "profile-file", "", "validated public AWS profile JSON")
 	flags.StringVar(&o.reason, "reason", "", "reason shown for phone approval")
 	flags.DurationVar(&o.timeout, "timeout", 300*time.Second, "request lifetime")
-	if err := flags.Parse(args); err != nil {
-		return o, err
-	}
-	o.command = flags.Args()
-	separator := false
-	for _, arg := range args {
-		if arg == "--" {
-			separator = true
-			break
+	c.Args = func(cmd *cobra.Command, args []string) error {
+		if !validRequestText(o.reason) {
+			return errors.New("invalid --reason")
 		}
+		o.command = append([]string(nil), args...)
+		separator := cmd.ArgsLenAtDash() == 0
+		if o.profileFile == "" || o.reason == "" || len(o.command) == 0 || !separator {
+			return errors.New("exec requires --profile-file FILE --reason TEXT -- COMMAND")
+		}
+		if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
+			return errors.New("timeout must be 30 to 300 whole seconds")
+		}
+		return nil
 	}
-	if o.profileFile == "" || o.reason == "" || len(o.command) == 0 || !separator {
-		return o, errors.New("exec requires --profile-file FILE --reason TEXT -- COMMAND")
-	}
-	if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
-		return o, errors.New("timeout must be 30 to 300 whole seconds")
-	}
-	return o, nil
+	return c
 }
 
 func awsFields(r api.AWSRequest, audience string) wire.AWSIntentFields {
@@ -66,12 +62,8 @@ func awsFields(r api.AWSRequest, audience string) wire.AWSIntentFields {
 		Reason: r.Reason, RecipientKey: r.RecipientKey}
 }
 
-func awsExec(ctx context.Context, configPath string, args []string, out, stderr io.Writer) int {
+func awsExecRequest(ctx context.Context, configPath string, o awsExecOptions, out, stderr io.Writer) int {
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
-	o, err := parseAWSExecOptions(args, stderr)
-	if err != nil {
-		return fail(1, err)
-	}
 	c, err := loadConfig(configPath)
 	if err != nil {
 		return fail(1, err)

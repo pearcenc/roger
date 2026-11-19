@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -85,36 +84,9 @@ func (s *Store) revokePhone(ctx context.Context, id string, now uint64) (phoneSu
 	return phone, changed, err
 }
 
-func runPhone(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func runPhone(ctx context.Context, command, configPath, id string, stdout, stderr io.Writer) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger-broker:", err); return 1 }
-	if len(args) == 0 || (args[0] != "list" && args[0] != "revoke") {
-		return fail(errors.New("use phone list or phone revoke PHONE --config FILE"))
-	}
-	command := args[0]
-	args = args[1:]
-	// Accept both documented PHONE --config FILE and Go's flags-first form.
-	var id string
-	if command == "revoke" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		id, args = args[0], args[1:]
-	}
-	flags := flag.NewFlagSet("phone "+command, flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	configPath := flags.String("config", "", "private broker config")
-	if err := flags.Parse(args); err != nil {
-		return 1
-	}
-	if command == "revoke" && id == "" && flags.NArg() == 1 {
-		id = flags.Arg(0)
-	} else if flags.NArg() != 0 {
-		return fail(errors.New("unexpected arguments"))
-	}
-	if *configPath == "" {
-		return fail(errors.New("--config is required"))
-	}
-	if command == "revoke" && !authFingerprint(id) {
-		return fail(errors.New("PHONE must be the transport key SHA256 fingerprint from phone list"))
-	}
-	config, err := LoadConfig(*configPath)
+	config, err := LoadConfig(configPath)
 	if err != nil {
 		return fail(err)
 	}

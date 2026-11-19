@@ -5,51 +5,15 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"path/filepath"
 	"time"
-
-	"github.com/joshpearce/roger/internal/version"
 )
 
-// Run provides the service and local administration commands.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "--version" {
-		if _, err := fmt.Fprintln(stdout, "roger-broker "+version.String()); err != nil {
-			return 1
-		}
-		return 0
-	}
+func runService(ctx context.Context, command, configPath string, window time.Duration, stdout, stderr io.Writer) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger-broker:", err); return 1 }
-	if len(args) < 1 {
-		return fail(errors.New("use serve, pair, phone list/revoke, or config validate --config FILE"))
-	}
-	command := args[0]
-	if command == "phone" {
-		return runPhone(ctx, args[1:], stdout, stderr)
-	}
-	if command == "config" {
-		if len(args) < 2 || args[1] != "validate" {
-			return fail(errors.New("use config validate --config FILE"))
-		}
-		command = "validate"
-		args = append([]string{command}, args[2:]...)
-	} else if command != "serve" && command != "pair" {
-		return fail(errors.New("unknown command"))
-	}
-	flags := flag.NewFlagSet(command, flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	configPath := flags.String("config", "", "private broker config")
-	window := flags.Duration("window", 10*time.Minute, "pairing window")
-	if err := flags.Parse(args[1:]); err != nil {
-		return 1
-	}
-	if flags.NArg() != 0 || *configPath == "" {
-		return fail(errors.New("--config is required"))
-	}
-	config, err := LoadConfig(*configPath)
+	config, err := LoadConfig(configPath)
 	if err != nil {
 		return fail(err)
 	}
@@ -89,15 +53,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	case "pair":
-		if *window < time.Second || *window > time.Hour {
-			return fail(errors.New("window must be 1s to 1h"))
-		}
 		var entropy [16]byte
 		if _, err = rand.Read(entropy[:]); err != nil {
 			return fail(err)
 		}
 		id := hex.EncodeToString(entropy[:])
-		deadline := time.Now().Add(*window)
+		deadline := time.Now().Add(window)
 		if _, err = store.write.ExecContext(ctx, "INSERT INTO setup_windows(id,expires) VALUES (?,?)", id, deadline.Unix()); err != nil {
 			return fail(err)
 		}

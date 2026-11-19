@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -17,20 +16,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func registerRequester(ctx context.Context, path string, args []string, out, stderr io.Writer) int {
+type registerOptions struct{ origin, label, id, ca string }
+
+func registerRequester(ctx context.Context, path string, options registerOptions, out, stderr io.Writer) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return 1 }
-	flags := flag.NewFlagSet("register", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	var origin, label, id, ca string
-	flags.StringVar(&origin, "broker", "", "HTTPS broker origin (required for first registration)")
-	flags.StringVar(&label, "name", "", "requester name shown on the phone")
-	flags.StringVar(&id, "id", "", "requester ID (generated when omitted)")
-	flags.StringVar(&ca, "ca", "", "CA fingerprint selecting a phone (required only with multiple paired phones)")
-	if flags.Parse(args) != nil || flags.NArg() != 0 {
-		return 1
-	}
+	origin, label, id, ca := options.origin, options.label, options.id, options.ca
 	c, err := loadConfig(path)
-	if os.IsNotExist(err) {
+	if errors.Is(err, os.ErrNotExist) {
 		if origin == "" {
 			return fail(errors.New("first registration requires --broker https://HOST:PORT"))
 		}

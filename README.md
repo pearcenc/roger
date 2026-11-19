@@ -129,6 +129,25 @@ when managing separate identities. Each SSH request still requires review and
 fresh biometric approval. Certificates allow new logins for five minutes; expiry
 does not terminate an existing session or revoke access installed by that account.
 
+Use `roger help`, `roger ssh --help` or `roger-broker help` to discover commands
+without configuration. Flags can precede or follow positional arguments;
+`--config FILE` can appear anywhere before a child-command separator. Long flags
+use two dashes. Supply SSH remote commands after `--`, for example
+`roger ssh storage-01 --source 192.0.2.1/32 -- id -un`.
+
+Both binaries provide static shell completion. Install the script for your shell
+and repeat with `roger-broker` if needed:
+
+```sh
+roger completion bash > ~/.local/share/bash-completion/completions/roger
+roger completion zsh > ~/.zfunc/_roger
+roger completion fish > ~/.config/fish/completions/roger.fish
+```
+
+Create the destination directory first. Bash needs bash-completion loaded; add
+`~/.zfunc` to zsh's `fpath` before `compinit`. Completion offers commands and
+flags without reading configuration or contacting the broker.
+
 ## Configure optional 1Password release
 
 Add a `kind: "vault"` entry to the broker inventory, and a matching phone-policy

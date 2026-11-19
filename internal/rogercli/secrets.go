@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"regexp"
@@ -22,6 +21,7 @@ import (
 	"github.com/joshpearce/roger/internal/intents"
 	"github.com/joshpearce/roger/internal/sealed"
 	"github.com/joshpearce/roger/internal/wire"
+	"github.com/spf13/cobra"
 )
 
 type secretOptions struct {
@@ -38,98 +38,84 @@ type secretBinding struct {
 var envPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var itemPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-func parseSecretOptions(args []string, stderr io.Writer) (secretOptions, error) {
-	o := secretOptions{}
-	if len(args) == 0 || (args[0] != "list" && args[0] != "exec") {
-		return o, errors.New("use secrets list or secrets exec ITEM-ID --name NAME --env VAR=FIELD -- COMMAND")
-	}
-	command := args[0]
-	args = args[1:]
+func secretCommand(command string, o *secretOptions) *cobra.Command {
+	c := &cobra.Command{Use: command, Short: "Request a private vault " + command, ValidArgsFunction: cobra.NoFileCompletions}
 	if command == "exec" {
-		if len(args) == 0 || !itemPattern.MatchString(args[0]) {
-			return o, errors.New("supply ITEM-ID")
-		}
-		o.item = args[0]
-		args = args[1:]
+		c.Use += " ITEM-ID -- COMMAND..."
+		c.Example = "roger secrets exec item-01 --name 'Example item' --env SERVICE_TOKEN=credential -- ./deploy"
+	} else {
+		c.Example = "roger secrets list --vault infra --reason 'Find a deployment item'"
 	}
-	flags := flag.NewFlagSet("secrets "+command, flag.ContinueOnError)
-	flags.SetOutput(stderr)
+	flags := c.Flags()
 	flags.StringVar(&o.vault, "vault", "", "vault entry ID")
 	flags.StringVar(&o.reason, "reason", "", "requester-supplied reason")
 	flags.DurationVar(&o.timeout, "timeout", 300*time.Second, "request lifetime")
-	var envs, files sourceFlags
+	var envs, files []string
 	if command == "exec" {
 		flags.StringVar(&o.name, "name", "", "exact reviewed item name")
-		flags.Var(&envs, "env", "VAR=FIELD (repeatable)")
-		flags.Var(&files, "file", "VAR=FIELD (repeatable)")
+		flags.StringArrayVar(&envs, "env", nil, "VAR=FIELD (repeatable)")
+		flags.StringArrayVar(&files, "file", nil, "VAR=FIELD (repeatable)")
 	}
-	if err := flags.Parse(args); err != nil {
-		return o, err
-	}
-	o.command = flags.Args()
-	if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
-		return o, errors.New("timeout must be 30 to 300 whole seconds")
-	}
-	if o.vault != "" && !idPattern.MatchString(o.vault) {
-		return o, errors.New("invalid --vault")
-	}
-	if command == "list" {
-		if len(o.command) != 0 {
-			return o, errors.New("list takes no command")
+	c.Args = func(cmd *cobra.Command, args []string) error {
+		before := cmd.ArgsLenAtDash()
+		if before < 0 {
+			before = len(args)
 		}
-		return o, nil
-	}
-	if o.name == "" || len(o.command) == 0 || len(envs)+len(files) == 0 {
-		return o, errors.New("exec requires --name, bindings and -- COMMAND")
-	}
-	// Require the explicit separator so a typo cannot become an executable.
-	separator := false
-	for _, a := range args {
-		if a == "--" {
-			separator = true
-			break
-		}
-	}
-	if !separator {
-		return o, errors.New("supply -- before COMMAND")
-	}
-	seen := map[string]bool{}
-	for _, group := range []struct {
-		values []string
-		file   bool
-	}{{envs, false}, {files, true}} {
-		for _, value := range group.values {
-			variable, field, ok := strings.Cut(value, "=")
-			if !ok || !envPattern.MatchString(variable) || field == "" || seen[variable] {
-				return o, errors.New("invalid or duplicate binding")
+		if command == "exec" {
+			if before != 1 || !itemPattern.MatchString(args[0]) {
+				return errors.New("supply ITEM-ID and -- before COMMAND")
 			}
-			seen[variable] = true
-			o.bindings = append(o.bindings, secretBinding{variable: variable, field: field, file: group.file})
+			o.item = args[0]
+			o.command = append([]string(nil), args[1:]...)
+		} else {
+			o.command = args
 		}
+		if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
+			return errors.New("timeout must be 30 to 300 whole seconds")
+		}
+		if !validRequestText(o.reason) {
+			return errors.New("invalid --reason")
+		}
+		if o.vault != "" && !idPattern.MatchString(o.vault) {
+			return errors.New("invalid --vault")
+		}
+		if command == "list" {
+			if len(o.command) != 0 {
+				return errors.New("list takes no command")
+			}
+			return nil
+		}
+		if !validRequestText(o.name) {
+			return errors.New("invalid --name")
+		}
+		if o.name == "" || len(o.command) == 0 || len(envs)+len(files) == 0 {
+			return errors.New("exec requires --name, bindings and -- COMMAND")
+		}
+		seen := map[string]bool{}
+		for _, group := range []struct {
+			values []string
+			file   bool
+		}{{envs, false}, {files, true}} {
+			for _, value := range group.values {
+				variable, field, ok := strings.Cut(value, "=")
+				if !ok || !envPattern.MatchString(variable) || field == "" || seen[variable] {
+					return errors.New("invalid or duplicate binding")
+				}
+				seen[variable] = true
+				o.bindings = append(o.bindings, secretBinding{variable: variable, field: field, file: group.file})
+			}
+		}
+		return nil
 	}
-	return o, nil
+	return c
 }
+
 func secretFields(r api.SecretRequest, audience string) wire.SecretIntentFields {
 	return wire.SecretIntentFields{RequestID: r.RequestID, Audience: audience, RequesterID: r.RequesterID, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Reason: r.Reason, HostID: r.HostID, RecipientKey: r.RecipientKey, ItemID: r.ItemID, ItemName: r.ItemName}
 }
 
-func secrets(ctx context.Context, c config, root string, args []string, out, stderr io.Writer) int {
-	client, err := newBrokerClient(c)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "roger:", err)
-		return 1
-	}
-	return secretsWithClient(ctx, c, root, args, out, stderr, client)
-}
-func secretsWithClient(ctx context.Context, c config, root string, args []string, out, stderr io.Writer, client *brokerClient) int {
-	if len(args) > 0 && args[0] == "discover" {
-		return discoverCatalog(ctx, args[1:], out, stderr, client)
-	}
+func secretRequest(ctx context.Context, c config, root string, o secretOptions, out, stderr io.Writer, client *brokerClient) int {
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
-	o, err := parseSecretOptions(args, stderr)
-	if err != nil {
-		return fail(1, err)
-	}
 	vault, err := availableVault(ctx, client, o.vault)
 	if err != nil {
 		code := 5

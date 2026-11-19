@@ -157,3 +157,19 @@ configured. Scripts cannot tell successful help from a usage error.
     update.
   - Run `scripts/ci-go.sh` and `scripts/check-docs.py`, and run
     `scripts/ci-swift.sh` if app text changes.
+
+## Outcome
+
+The requester now uses Cobra command definitions with typed options and
+validation before state access. Existing behavioral cases parse through those
+same definitions; no existing test cases or assertions were removed. Shared
+root/error/help/completion support lives in `internal/cli`. Cobra v1.10.2,
+pflag v1.0.9 and mousetrap v1.1.0 are pinned for consistent command discovery
+and parsing (BRK-001); no Viper or documentation-generation dependency is used.
+
+Validation: full Go CI passes, including existing compatibility, race and fault
+suites, module verification, static/vulnerability checks and cross-platform
+builds. New regressions cover state-free discovery, usage ordering, command
+boundaries, comma preservation, config guidance and identifier completion.
+Documentation links pass. App text and harness invocation forms remain compatible;
+SSH remote commands now require the documented `--` separator.

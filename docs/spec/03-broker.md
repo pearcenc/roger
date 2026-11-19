@@ -12,6 +12,7 @@ cmd/roger/          requester CLI entry point
 internal/api/       strict JSON boundary, typed requests and responses
 internal/apns/      APNs provider client
 internal/broker/    config, SQLite, HTTP auth/routes, pairing, queue, audit, catalogs
+internal/cli/       state-free Cobra roots, diagnostics, help and completion
 internal/intents/   request validation and canonical intent construction
 internal/rogercli/  identity, enrollment, SSH, secret bindings, discovery, cleanup
 internal/sealed/    HPKE context and opening; never imported by the broker
@@ -22,7 +23,7 @@ internal/wire/      SSH wire primitives and signed messages
 
 | ID | Requirement |
 | --- | --- |
-| BRK-001 | All Go code lives in one module at the repository root and builds two binaries, `roger-broker` and `roger`, for macOS and Linux without cgo. Packages under `internal/` follow the layout above. `roger-broker` MUST NOT import `internal/sealed`: it has no code that can open a sealed result. No Go package imports a 1Password SDK, runs `op`, or holds a 1Password credential. Dependencies are limited to the standard library, which supplies HPKE as `crypto/hpke`, `golang.org/x/crypto`, `golang.org/x/sync`, a pure-Go SQLite driver; any addition needs a recorded reason. |
+| BRK-001 | All Go code lives in one module at the repository root and builds two binaries, `roger-broker` and `roger`, for macOS and Linux without cgo. Packages under `internal/` follow the layout above. `roger-broker` MUST NOT import `internal/sealed`: it has no code that can open a sealed result. No Go package imports a 1Password SDK, runs `op`, or holds a 1Password credential. Dependencies are limited to the standard library, which supplies HPKE as `crypto/hpke`, `golang.org/x/crypto`, `golang.org/x/sync`, a pure-Go SQLite driver, and Cobra v1.10.2 with pflag v1.0.9 and Windows-only mousetrap v1.1.0. Cobra supplies one command tree, scoped/interspersed flags, help, suggestions and static shell completion for both binaries; no Viper or cobra/doc is imported. Cobra and mousetrap use Apache-2.0; pflag uses BSD-3-Clause. The pinned libraries were reviewed for parsing/error behavior and dependencies; any further addition needs a recorded reason. |
 
 ## 2. Configuration
 
@@ -100,8 +101,8 @@ Phone administration is a set of local CLI commands that operate on the state da
 | --- | --- |
 | `roger-broker serve --config FILE` | Run the service |
 | `roger-broker pair [--window 10m] --config FILE` | Explicitly open registration for an additional or replacement phone; print the HTTPS URL and registration result |
-| `roger-broker phone list` | List phones with fingerprints and whether each is revoked |
-| `roger-broker phone revoke PHONE` | Revoke a phone |
+| `roger-broker phone list --config FILE` | List phones with fingerprints and whether each is revoked |
+| `roger-broker phone revoke PHONE --config FILE` | Revoke a phone |
 | `roger-broker config validate --config FILE` | Validate the single config and its hosts before a restart |
 
 | ID | Requirement |
@@ -178,6 +179,7 @@ removal API is retained for administrative cleanup; Settings has no removal butt
 | BRK-022 | On `SIGINT` or `SIGTERM` the broker stops accepting connections, lets in-flight requests finish within a bounded grace period, and closes the database. On startup it runs migrations and expires overdue requests. No acknowledged result is lost across a crash. Audit output has the delivery limits of AUD-005 through AUD-008. |
 | BRK-023 | `GET /healthz` returns only `ok` or `degraded`. It returns `degraded` when the state database cannot be read. It reveals nothing else. |
 | BRK-024 | Operational logs are structured JSON, one object per line, written with `log/slog` to stdout for the system logger. Plain-text diagnostics go to stderr. They cover startup, configuration validation, latency, and push errors. Request and response bodies, `Authorization` headers, tokens, denial notes, sealed results, and secret values are never logged. Types that can hold sensitive data implement redacting log values. |
+| BRK-031 | Both binaries use the CLI conventions below. Broker flags are local to the leaf command: every operational command requires `--config FILE`, and only `pair` accepts `--window` (1s–1h). Argument, fingerprint and window validation completes before config, executable, push or database access. |
 | BRK-025 | Deterministic fault points for tests exist only in binaries built with the `faultinject` build tag. A release build contains no fault-injection code and ignores the related environment variable. |
 
 ## 10. roger
@@ -198,17 +200,22 @@ removal API is retained for administrative cleanup; Settings has no removal butt
 
 | Command | Effect |
 | --- | --- |
+| `roger register [--broker URL --name NAME]` | Create or reuse a requester identity and wait for phone enrollment |
 | `roger identity init` | Create the requester identity key; print its public key and fingerprint for enrollment |
 | `roger hosts` | List the hosts, accounts, and vault entries this requester may request |
 | `roger ssh HOST [--account A] [--reason TEXT] [-- COMMAND...]` | Obtain a certificate and run `ssh` |
 | `roger cert HOST [--account A] [--reason TEXT] --out DIR` | Obtain a certificate and leave key and certificate in `DIR` |
+| `roger secrets discover [--vault VAULT]` | Read the last explicitly published metadata snapshot without a new approval |
 | `roger secrets list [--vault VAULT] [--reason TEXT]` | Request the list from a vault entry, wait for approval, open the sealed result, and print item IDs, names, and categories |
 | `roger secrets exec ITEM-ID --name NAME (--env VAR=FIELD \| --file VAR=FIELD)... [--vault VAULT] [--reason TEXT] -- COMMAND...` | Request one item from a vault entry, wait for approval, open the sealed result, and run `COMMAND` with the bound fields in its environment or in private files; print no value |
+
+The `roger aws propose-profile`, `submit-profile`, `profile-status` and `exec` commands follow the [AWS contracts](07-aws-intent.md).
 
 `--account` may be omitted when discovery lists exactly one account for the host. Every command that creates a certificate request also accepts `--source CIDR`, which may be repeated (MNT-012). `roger` fills in nothing else: every certificate request it sends names its account and its source addresses. The `secrets` commands take neither: a release involves no login. No command prints a released value of its own accord (MNT-009); an operator who wants to read an item reads it in 1Password.
 
 | ID | Requirement |
 | --- | --- |
+| MNT-016 | The requester follows the shared CLI conventions below. `--config FILE` is persistent and accepted before or after subcommands. Flags and arguments are validated before config loading, runtime sweeping, key generation or network access. Missing configuration names its path and suggests registration or `--config`; missing identity suggests `identity init`; missing HOST suggests `hosts`. Root help groups setup, SSH, secrets and AWS commands, describes fresh phone approvals and lists MNT-011 statuses. |
 | MNT-001 | `roger identity init` generates an Ed25519 identity key in a `0600` file inside a `0700` directory, refuses to overwrite an existing key, and prints the public key and fingerprint. The private key never leaves the machine. |
 | MNT-002 | `roger` refuses to run when its configuration or identity file is readable by group or other. It holds no CA public key and no other key of the phone, and does not verify a certificate's CA signature. The target's `sshd` is the verifier: a certificate that the phone did not sign for this leaf key fails there, and nothing the broker returns can make the login succeed. |
 | MNT-003 | For each certificate request `roger` generates a new Ed25519 leaf key in a fresh `0700` directory under its private runtime directory. It uploads only the public key. |
@@ -223,6 +230,34 @@ removal API is retained for administrative cleanup; Settings has no removal butt
 | MNT-011 | Exit codes are stable: `0` success; `1` usage or configuration error; `2` denied; `3` expired; `4` certificate or sealed-result check failure; `5` broker or network failure; for `roger ssh`, the exit status of `ssh` once it has started; and for `roger secrets exec`, the statuses of MNT-015 once the result has opened and the bindings have resolved. |
 | MNT-012 | Every certificate request names the source addresses its certificate is limited to: the CIDRs that the target's `sshd` observes for this requester. `roger` takes them from `--source`, or else from the `sourceAddresses` entry for the host in its configuration, and exits `1` without contacting the broker when neither gives one. It validates each CIDR under PRO-004 and rejects a non-canonical one instead of correcting it. Before signing, it puts the set in the order PRO-047 requires and drops exact repeats. It requests `0.0.0.0/0` only when that CIDR was given explicitly. |
 | MNT-013 | When a request is denied, `roger` exits `2` and writes nothing to standard output. It reports the denial code on standard error and, when the approver supplied a note, the note as well, labeled as text from the approver. The note is untrusted (PRO-048): `roger` replaces control characters other than line feed and tab with a visible placeholder before printing, never passes the text to a shell or interprets it, and never writes it to a certificate file, to secret output, or to a log. A secret request refused with `name_mismatch` or `item_not_found` is a denial like any other and is reported the same way. `roger` has no machine-readable status output in v1. |
+
+### Shared command-line conventions
+
+Both binaries use Cobra with exact command names: no prefix matching or
+abbreviations. `--help`, `-h`, and `help [COMMAND]` print descriptions, syntax
+and synthetic leaf examples to stdout and exit 0. Group levels also support
+`help COMMAND`. `--version` prints exactly the binary name and release version.
+`completion` shows help; `completion bash|zsh|fish` writes a script and exits 0.
+These paths read no config or identity, create no directories or keys, sweep no
+runtime state, and access no broker, database or push provider. Completion is
+static, covers commands/flags, disables filename completion for identifiers,
+and never reads state or signs a request.
+
+Usage errors exit 1 with empty stdout. Stderr has one binary-prefixed diagnostic
+line and a pointer to the relevant `--help`; unknown commands suggest nearby
+valid commands without running them. Runtime and child statuses retain MNT-011.
+Each leaf accepts only its own flags, before or after positional arguments.
+Long flags require two dashes; old single-dash long spellings are rejected.
+Flags never read environment variables; no configuration framework is used.
+
+`ssh`, `secrets exec`, and `aws exec` accept a child only after `--`. Everything
+after that separator is passed verbatim, including `--help`, `--config` and
+`-la`. Repeatable `--source`, `--grant`, `--env` and `--file` use StringArray
+semantics: commas remain within one value. `--out` is local to `cert` and AWS
+profile export; source flags are local to SSH/cert, request timeouts to commands
+creating approval requests, and secret binding flags to `secrets exec`.
+AWS profile proposal flags named in the AWS spec are all required, with exactly
+one of `--out` or `--submit`. No flag accepts a provider secret.
 
 ## 11. Dynamic requester enrollment
 

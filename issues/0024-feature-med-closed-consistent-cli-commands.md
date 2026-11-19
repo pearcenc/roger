@@ -58,3 +58,13 @@ or signing behavior, and it adds or renames no commands except `help` and
 `completion`. Dynamic completion of hosts, vaults or phones is out of scope,
 because it would need a signed broker call or a state read on every key press.
 That would need a separate decision.
+
+## Outcome
+
+Implemented the shared CLI conventions in MNT-016 and BRK-031. #0025 and
+#0026 are closed. Both command trees provide state-free help, version and
+completion, scoped flags, consistent usage diagnostics and explicit child
+separators. README, specifications and testing guidance describe the command tree.
+
+Validation: `scripts/ci-go.sh` and `scripts/check-docs.py` pass. This CLI-only
+change requires no physical-phone observation; no live deployment was changed.

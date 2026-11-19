@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"github.com/joshpearce/roger/internal/intents"
 	"io"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/joshpearce/roger/internal/api"
 	"github.com/joshpearce/roger/internal/wire"
+	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -99,32 +99,54 @@ func accountPermitted(accounts *[]string, account string) bool {
 	}
 	return false
 }
-func parseOptions(command string, args []string, stderr io.Writer) (requestOptions, error) {
-	o := requestOptions{}
-	flags := flag.NewFlagSet(command, flag.ContinueOnError)
-	flags.SetOutput(stderr)
+func requestCommand(command string, o *requestOptions) *cobra.Command {
+	c := &cobra.Command{Use: command + " HOST", Short: "Request phone-approved SSH access", ValidArgsFunction: cobra.NoFileCompletions}
+	flags := c.Flags()
 	flags.StringVar(&o.account, "account", "", "SSH login user")
 	flags.StringVar(&o.reason, "reason", "", "requester-supplied reason")
-	flags.StringVar(&o.out, "out", "", "retained certificate/key directory")
 	flags.DurationVar(&o.timeout, "timeout", 300*time.Second, "request lifetime")
-	var sources sourceFlags
-	flags.Var(&sources, "source", "canonical IPv4 source CIDR (repeatable)")
-	if err := flags.Parse(args); err != nil {
-		return o, err
+	flags.StringArrayVar(&o.sources, "source", nil, "canonical IPv4 source CIDR (repeatable)")
+	if command == "cert" {
+		flags.StringVar(&o.out, "out", "", "retained certificate/key directory")
+		_ = c.MarkFlagRequired("out")
+		c.Example = "roger cert storage-01 --account agent-ops --source 192.0.2.1/32 --out ./certificate"
+	} else {
+		c.Use += " [-- COMMAND...]"
+		c.Example = "roger ssh storage-01 --account agent-ops --source 192.0.2.1/32 -- id -un"
 	}
-	o.sources = sources
-	o.command = flags.Args()
-	if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
-		return o, errors.New("timeout must be 30 to 300 whole seconds")
+	c.Args = func(cmd *cobra.Command, args []string) error {
+		before := cmd.ArgsLenAtDash()
+		if before < 0 {
+			before = len(args)
+		}
+		if before != 1 || !idPattern.MatchString(args[0]) {
+			return errors.New("supply one HOST; use roger hosts to list hosts; place COMMAND after --")
+		}
+		if command == "cert" && (len(args) != 1 || o.out == "") {
+			return errors.New("cert requires --out DIR and no command")
+		}
+		if !validRequestText(o.reason) {
+			return errors.New("--reason must be valid text of at most 256 bytes without control characters")
+		}
+		o.command = append([]string(nil), args[1:]...)
+		if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
+			return errors.New("timeout must be 30 to 300 whole seconds")
+		}
+		if o.account != "" {
+			if _, err := wire.ParseAccount(o.account); err != nil {
+				return errors.New("supply a valid --account")
+			}
+		}
+		if len(o.sources) > 0 {
+			if _, err := canonicalSources(o.sources); err != nil {
+				return errors.New("supply canonical --source CIDRs")
+			}
+		}
+		return nil
 	}
-	if command == "cert" && (o.out == "" || len(o.command) > 0) {
-		return o, errors.New("cert requires --out DIR and no command")
-	}
-	if command == "ssh" && o.out != "" {
-		return o, errors.New("--out belongs to cert")
-	}
-	return o, nil
+	return c
 }
+
 func online(ctx context.Context, c config, root string, args []string, out, stderr io.Writer) int {
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
 	client, err := newBrokerClient(c)
@@ -156,21 +178,30 @@ func onlineWithClient(ctx context.Context, c config, root string, args []string,
 		}
 		return 0
 	}
-	if len(args) < 2 || !idPattern.MatchString(args[1]) {
-		return fail(1, errors.New("supply HOST"))
-	}
-	options, err := parseOptions(args[0], args[2:], stderr)
-	if err != nil {
+	var options requestOptions
+	cmd := requestCommand(args[0], &options)
+	cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
+	cmd.SetArgs(args[1:])
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	if err := cmd.ExecuteContext(ctx); err != nil {
 		return fail(1, err)
 	}
-	if args[0] == "ssh" {
+	hostID := cmd.Flags().Arg(0)
+	return onlineRequest(ctx, c, root, args[0], hostID, options, out, stderr, client)
+}
+
+func onlineRequest(ctx context.Context, c config, root, command, hostID string, options requestOptions, out, stderr io.Writer, client *brokerClient) int {
+	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
+	var err error
+	if command == "ssh" {
 		known, err := os.Stat(c.KnownHostsFile)
 		if err != nil || !known.Mode().IsRegular() || known.Mode().Perm()&0022 != 0 {
 			return fail(1, errors.New("knownHostsFile is missing or writable by group/other"))
 		}
 	}
 	if len(options.sources) == 0 {
-		options.sources = c.SourceAddresses[args[1]]
+		options.sources = c.SourceAddresses[hostID]
 	}
 	if _, err = canonicalSources(options.sources); err != nil {
 		return fail(1, errors.New("supply --source CIDRs or sourceAddresses configuration"))
@@ -181,7 +212,7 @@ func onlineWithClient(ctx context.Context, c config, root string, args []string,
 	}
 	var selected *host
 	for _, h := range catalog.Hosts {
-		if h.ID == args[1] && h.Kind == "ssh" {
+		if h.ID == hostID && h.Kind == "ssh" {
 			copy := h
 			selected = &copy
 			break
@@ -254,7 +285,7 @@ func onlineWithClient(ctx context.Context, c config, root string, args []string,
 			return fail(1, err)
 		}
 	}
-	if args[0] == "cert" {
+	if command == "cert" {
 		target, err := expand(options.out)
 		if err != nil {
 			return fail(1, err)

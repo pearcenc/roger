@@ -2,7 +2,9 @@ package rogercli
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
+	"os"
 	"regexp"
 
 	"github.com/joshpearce/roger/internal/api"
@@ -26,6 +28,9 @@ func loadConfig(path string) (config, error) {
 	var c config
 	data, err := readFile(path, true)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return c, fmt.Errorf("missing config %s: run roger register --broker URL --name NAME or use --config FILE: %w", path, err)
+		}
 		return c, err
 	}
 	if err = decode(data, &c); err != nil {

@@ -62,3 +62,15 @@ to a handful of commands that need state-directory access.
     renumbering existing IDs.
   - Correct the §6 command table and update the README.
   - Run `scripts/ci-go.sh` and `scripts/check-docs.py`.
+
+## Outcome
+
+The broker uses the shared Cobra conventions. Operational leaves require
+`--config`; only pairing accepts `--window`. Fingerprints, arguments and window
+bounds are checked before loading config, push credentials or database state.
+Existing administration/startup behavior and compatibility tests are preserved.
+
+Validation: full Go CI and documentation checks pass. Help/completion and usage
+regressions run without configuration. The broker dependency graph contains
+neither the requester package nor the secret-opening package. No deployment
+state, app text or signing inputs changed.
