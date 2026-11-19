@@ -33,9 +33,10 @@ Local [key/certificate staging](../docs/spec/09-aws-local-keys.md) is implemente
 under #0016, with the main physical biometric/staging/protection flow observed
 in #0017 and remaining fault/invalidation observations tracked in #0018. The
 operator-prioritized
-local-reset and fixed-workspace simplification is complete in
-[#0021](0021-story-med-closed-development-cleanup-runbook.md). The guided setup/status path in
-[#0022](0022-story-med-closed-guided-aws-setup-and-status.md) was observed
+local-reset and fixed-workspace simplification (#0021) is documented in
+[development cleanup](../docs/testing/development-cleanup.md). The
+[guided setup/status path](../docs/spec/09-aws-local-keys.md#observed-device-behavior)
+(#0022) was observed
 on the physical iPhone through a durable synthetic-profile rejection and relaunch.
 The enrollment implementation slice remains
 [#0019](0019-story-med-in-progress-aws-enrollment-and-anchor-reconciliation.md):

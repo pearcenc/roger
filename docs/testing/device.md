@@ -182,6 +182,11 @@ AWS generations; never use the action merely to clean up an ordinary source test
 A successful software test or `SecItemDelete` return is not a physical-device
 observation. Record the actual device/build and any incomplete deletion result.
 
+The operator observed the complete local reset on the physical development phone,
+including its success state and fresh local app state. This does not establish
+deletion of any external provider, broker or host record, or independently verify
+every Keychain and notification check above.
+
 ## Guided AWS setup
 
 Use a fresh authorized test setup and the intended broker origin. Obtain separate
