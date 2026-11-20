@@ -217,10 +217,23 @@ Errors have one shape:
 | `GET /v1/approvals` | Phone | Registered | List pending work for this phone |
 | `GET /v1/approvals/{id}` | Phone | Registered | Fetch one immutable request |
 | `POST /v1/approvals/{id}/result` | Phone | Registered | Submit a certificate, a sealed result, or a denial |
+| `POST /v1/aws/profile-proposals` | Requester | Approved enrollment matching the signed `authorId` | Submit a signed AWS profile proposal |
+| `GET /v1/aws/profile-proposals` | Phone | Active | List pending proposal IDs routed to this phone |
+| `GET /v1/aws/profile-proposals/{id}` | Requester or phone | Author, or the selected active phone | Proposal status; the phone also receives the signed proposal |
+| `POST /v1/aws/profile-proposals/{id}/decision` | Phone | Selected active phone | Store an immutable configuration decision |
+| `POST /v1/aws/requests` | Requester | Approved enrollment whose phone is unrevoked | Create an immutable AWS credential request |
+| `GET /v1/aws/requests/{id}` | Requester | Ownership | State and sealed credential result; optional long poll |
+| `GET /v1/aws/approvals` | Phone | Registered | List pending AWS credential requests routed to this phone |
+| `GET /v1/aws/approvals/{id}` | Phone | Request routed to this phone | Fetch one immutable AWS credential request |
+| `POST /v1/aws/approvals/{id}/result` | Phone | Routed phone; requester enrollment still approved on it | Submit a sealed credential result or a denial |
 
-AWS configuration proposal create/list/status/decision routes are defined in
-[the AWS contracts](07-aws-intent.md#broker-proposal-delivery-and-durable-phone-decisions),
-separately from credential requests. The phone's connection to 1Password during an approved read is 1Password's own protocol, spoken by 1Password's client code ([05 section 4](05-secret-release.md)); Roger defines no route for it.
+The phone's SSH and vault queue, fetch and result routes exclude AWS requests,
+and the AWS routes exclude SSH and vault requests. `GET /v1/requests/{id}` still
+returns an AWS request to its owning requester, in the same state shape. Bodies and responses are
+defined in [the AWS proposal contracts](07-aws-intent.md#broker-proposal-delivery-and-durable-phone-decisions)
+and [the AWS release wire shapes](07-aws-intent.md#broker-release-routes).
+
+The phone's connection to 1Password during an approved read is 1Password's own protocol, spoken by 1Password's client code ([05 section 4](05-secret-release.md)); Roger defines no route for it.
 
 ## 7. Requests
 

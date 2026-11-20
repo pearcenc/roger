@@ -49,6 +49,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 | Requests and decisions | `request.created`, `request.denied`, `request.expired`, `request.result.invalid`, `request.result.conflict` | Request ID, denial code; the item ID when the request names one |
 | SSH | `ssh.certificate.stored` | CA fingerprint, serial, leaf fingerprint |
 | Secret release | `secret.result.stored` | Vault entry ID; the item ID for a release; the SHA-256 of the sealed result |
+| AWS release | `aws.request.created`, `aws.request.denied`, `aws.result.stored` | Request ID, requester ID and profile ID in `hostId`; the approving phone's fingerprint and the denial code or the SHA-256 of the sealed result |
 
 | ID | Requirement |
 | --- | --- |
@@ -93,3 +94,10 @@ AWS configuration proposal events are `aws.profile.proposed` and
 They allow proposal ID, author ID or phone fingerprint, and outcome; proposal
 bodies/settings/signatures and provider data are excluded. They prove broker
 queue state only, never AWS enrollment or issuance.
+
+AWS credential request events follow AUD-005 and AUD-007: each is emitted after
+its transaction commits and only for a new request or decision.
+`aws.result.stored` means the phone uploaded ciphertext. It does not prove that
+AWS issued a session (the phone has already done that), or that the requester
+fetched, opened or used it. An AWS request that expires emits the shared
+`request.expired` event, whose `hostId` keeps the internal `aws:` prefix.

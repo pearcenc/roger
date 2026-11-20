@@ -11,6 +11,8 @@ cmd/roger-broker/   broker service and local administration entry point
 cmd/roger/          requester CLI entry point
 internal/api/       strict JSON boundary, typed requests and responses
 internal/apns/      APNs provider client
+internal/awscert/   independent verification of public phone certificate fixtures
+internal/awsprofile/ public AWS profile validation and revision binding; no AWS I/O
 internal/broker/    config, SQLite, HTTP auth/routes, pairing, queue, audit, catalogs
 internal/cli/       state-free Cobra roots, diagnostics, help and completion
 internal/intents/   request validation and canonical intent construction

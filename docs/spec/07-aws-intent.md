@@ -120,6 +120,44 @@ The request-scoped private key and values remain memory-only and are discarded
 after the command. The broker validates only sealed-result shape and immutable
 decision semantics; it cannot open or inspect credentials.
 
+### Broker release routes
+
+All five routes use the signed HTTP authentication and strict JSON boundary of
+the protocol. Records live in the shared `requests` and `artifacts` tables, and
+their internal target is `aws:` followed by the profile ID.
+
+- `POST /v1/aws/requests` takes the request body above. The requester must have
+  an approved enrollment on an unrevoked phone; that phone is the route. Creation
+  applies the shared pending-per-requester, pending-total and create-per-minute
+  limits. A new request returns `201`, a byte-identical retry returns `200`
+  with the current state, and a different body under an existing ID returns
+  `conflict`. The response has the same shape as `GET /v1/requests/{id}`.
+- `GET /v1/aws/requests/{id}` returns that state shape to the owning requester
+  only, including `sealedResult` while it is retained. The only query parameter
+  is `wait=N`, with N from 0 to 30, which long-polls as PRO-022 does. An SSH or
+  vault request ID answers `not_found`.
+- `GET /v1/aws/approvals` returns `{"v":1,"serverTime":N,"approvals":[{"requestId",
+  "createdAt","expiresAt"},…]}`: at most 50 pending AWS requests routed to the
+  calling phone, oldest first.
+- `GET /v1/aws/approvals/{id}` returns `{"v":1,"serverTime":N,"state":S,
+  "request":{…}}` with the stored request body, to the routed phone only.
+- `POST /v1/aws/approvals/{id}/result` takes `{"v":1,"decision":"approved",
+  "sealedResult":"<base64>"}` or `{"v":1,"decision":"denied","denialCode":C}`
+  with an optional `denialReason`. A sealed result is canonical base64 of 49 to
+  32,816 bytes; `certificate` is always rejected. The denial code is one of
+  `user_denied`, `policy_rejected`, `unknown_requester`, `invalid_intent`,
+  `clock_skew`, `unsupported` or `provider_error`. The transaction rechecks the
+  deadline, the route and the requester's approved enrollment on that phone.
+  Approval moves the request to `released`, denial to `denied`. An identical
+  retry of a committed decision returns `200`; a different one returns
+  `conflict`. For a release the stored decision is the SHA-256 of the
+  canonical decision, and the ciphertext is kept separately. Sealed bytes are deleted at the request
+  deadline, as PRO-051 describes.
+
+Known gap: this route does not yet apply the PRO-048 bounds to `denialReason`.
+It accepts an empty, whitespace-only or over-4096-byte note within the 64 KiB
+body limit and returns it to the requester (#0027).
+
 ## Profile validation and revision
 
 Go `awsprofile.Parse` and Swift `AWSProfile.load` implement profile shape and
