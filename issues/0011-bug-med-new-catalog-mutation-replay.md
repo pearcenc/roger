@@ -12,7 +12,7 @@ mutation after a newer publication can therefore roll back or remove the newer
 catalog. An isolated synthetic broker reproduction confirmed both cases: an
 older PUT restored the old item after a newer empty publication and received
 the later broker timestamp; a replayed DELETE removed an intervening publication.
-The local run is `build/cleanup-catalog-replay.log`. This also invalidates the old blanket assertion
+This also invalidates the old blanket assertion
 that every route is replay-idempotent. Secret release still requires approval.
 
 ## Why it matters
