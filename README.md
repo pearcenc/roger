@@ -274,14 +274,21 @@ served by one machine each need their own line.
 
 ```sh
 roger hosts
+roger hosts --json
+roger acquire storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maintenance"
+roger access --id REQUEST_ID
 roger ssh storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maintenance"
 ```
 
-Each SSH request requires review and fresh biometric approval. Both `roger ssh`
-and `roger cert` accept `--duration` for the approved login window, for example
+`roger acquire` submits without waiting and prints a JSON request record. A later
+`roger access --id REQUEST_ID` prints `pending`, `ready`, `denied`, or `expired`
+JSON; without `--id` it checks every cached scope. `roger ssh` reuses a ready
+certificate only when the requester identity, broker, host, account, and exact
+canonical source list match, otherwise it makes a fresh request and waits.
+`roger acquire`, `roger ssh`, and `roger cert` accept `--duration` for the approved login window, for example
 `--duration 2h`. It defaults to `20m` and accepts whole seconds from `5m` through
 `6h`. The separate `--timeout` controls how long the request can await approval.
-The certificate allows repeated new logins until its original expiry. Existing
+The cached certificate allows repeated new logins until its original expiry. Existing
 sessions and access installed by that account can outlast the certificate.
 
 Use `roger help`, `roger ssh --help` or `roger-broker help` to discover commands

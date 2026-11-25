@@ -5,7 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
-	"github.com/joshpearce/roger/internal/intents"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshpearce/roger/internal/intents"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -106,6 +107,81 @@ func TestRequestPreparation(t *testing.T) {
 	// Removed approval-file commands must not remain accidentally reachable.
 	if code := Run(t.Context(), []string{"--config", path, "offline", "request", "test-host"}, &out, &stderr); code != 1 {
 		t.Fatal("removed offline command accepted")
+	}
+}
+
+func TestCachedAccessRequiresExactIdentityBrokerAndScope(t *testing.T) {
+	t.Parallel()
+	path, c := testConfig(t)
+	if err := identity(c, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	root := runtimeDir(path)
+	if err := sweep(root, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	options := requestOptions{account: "agent", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"192.0.2.9/32"}}
+	r, _, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafPEM, err := readFile(filepath.Join(directory, "identity"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := ssh.ParsePrivateKey(leafPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, caPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := ssh.NewSignerFromKey(caPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, validBefore := uint64(time.Now().Unix()), uint64(time.Now().Add(time.Hour).Unix())
+	cert := &ssh.Certificate{Key: leaf.PublicKey(), CertType: ssh.UserCert, KeyId: "roger:" + r.RequestID, ValidAfter: now - 60, ValidBefore: validBefore}
+	if err = cert.SignCert(rand.Reader, ca); err != nil {
+		t.Fatal(err)
+	}
+	if err = atomicWrite(filepath.Join(directory, "identity-cert.pub"), ssh.MarshalAuthorizedKey(cert)); err != nil {
+		t.Fatal(err)
+	}
+	if err = writeState(directory, accessRecord{Request: r, State: "ready", ValidBefore: validBefore}); err != nil {
+		t.Fatal(err)
+	}
+	if cached, ok := findCachedAccess(root, c, "test-host", options); !ok || cached.request.RequestID != r.RequestID {
+		t.Fatal("exact access was not reused")
+	}
+	if cached, ok := findCachedAccess(root, c, "test-host", options); !ok || cached.request.RequestID != r.RequestID {
+		t.Fatal("same approval was not reusable for a second connection")
+	}
+	changed := options
+	changed.sources = []string{"198.51.100.1/32"}
+	if _, ok := findCachedAccess(root, c, "test-host", changed); ok {
+		t.Fatal("access reused across source scopes")
+	}
+	changed = options
+	changed.account = "root"
+	if _, ok := findCachedAccess(root, c, "test-host", changed); ok {
+		t.Fatal("access reused across accounts")
+	}
+	other := c
+	other.BrokerURL = "https://other.example"
+	if _, ok := findCachedAccess(root, other, "test-host", options); ok {
+		t.Fatal("access reused across brokers")
+	}
+	replacementPEM, _, err := keyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(c.IdentityFile, replacementPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := findCachedAccess(root, c, "test-host", options); ok {
+		t.Fatal("access reused across requester keys")
 	}
 }
 func TestPrivateFilesAndSources(t *testing.T) {

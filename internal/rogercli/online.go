@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -28,6 +29,19 @@ type requestOptions struct {
 	timeout, duration    time.Duration
 	sources              []string
 	command              []string
+}
+
+type accessRecord struct {
+	Request      api.CertificateRequest `json:"request"`
+	State        string                 `json:"state"`
+	ValidBefore  uint64                 `json:"validBefore,omitempty"`
+	DenialCode   string                 `json:"denialCode,omitempty"`
+	DenialReason *string                `json:"denialReason,omitempty"`
+}
+
+type accessBinding struct {
+	BrokerURL          string `json:"brokerUrl"`
+	RequesterPublicKey string `json:"requesterPublicKey"`
 }
 
 func prepareRequest(ctx context.Context, c config, root string, h host, options requestOptions) (request, []byte, string, error) {
@@ -85,6 +99,16 @@ func prepareRequest(ctx context.Context, c config, root string, h host, options 
 		}
 	}()
 	if err = atomicWrite(filepath.Join(directory, "identity"), private); err != nil {
+		return r, nil, "", err
+	}
+	if err = atomicWrite(filepath.Join(directory, "request.json"), body); err != nil {
+		return r, nil, "", err
+	}
+	binding, err := json.Marshal(accessBinding{BrokerURL: c.BrokerURL, RequesterPublicKey: string(ssh.MarshalAuthorizedKey(client.signer.PublicKey()))})
+	if err != nil {
+		return r, nil, "", err
+	}
+	if err = atomicWrite(filepath.Join(directory, "binding.json"), binding); err != nil {
 		return r, nil, "", err
 	}
 	if err = ctx.Err(); err != nil {
@@ -156,6 +180,39 @@ func requestCommand(command string, o *requestOptions) *cobra.Command {
 	return c
 }
 
+func acquireCommand(o *requestOptions) *cobra.Command {
+	c := requestCommand("acquire", o)
+	c.Use = "acquire HOST"
+	c.Short = "Submit an SSH access request without waiting"
+	c.Example = "roger acquire storage-01 --account agent-ops --source 192.0.2.1/32"
+	c.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) != 1 || !idPattern.MatchString(args[0]) {
+			return errors.New("supply one HOST; use roger hosts to list hosts")
+		}
+		if !validRequestText(o.reason) {
+			return errors.New("--reason must be valid text of at most 256 bytes without control characters")
+		}
+		if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
+			return errors.New("timeout must be 30 to 300 whole seconds")
+		}
+		if o.duration < wire.MinCertificateDurationSeconds*time.Second || o.duration > wire.MaxCertificateDurationSeconds*time.Second || o.duration%time.Second != 0 {
+			return errors.New("--duration must be 5 minutes to 6 hours in whole seconds")
+		}
+		if o.account != "" {
+			if _, err := wire.ParseAccount(o.account); err != nil {
+				return errors.New("supply a valid --account")
+			}
+		}
+		if len(o.sources) > 0 {
+			if _, err := canonicalSources(o.sources); err != nil {
+				return errors.New("supply canonical --source CIDRs")
+			}
+		}
+		return nil
+	}
+	return c
+}
+
 func online(ctx context.Context, c config, root string, args []string, out, stderr io.Writer) int {
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
 	client, err := newBrokerClient(c)
@@ -169,12 +226,18 @@ func onlineWithClient(ctx context.Context, c config, root string, args []string,
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
 	var err error
 	if args[0] == "hosts" {
-		if len(args) != 1 {
+		if len(args) != 1 && !(len(args) == 2 && args[1] == "--json") {
 			return fail(1, errors.New("hosts takes no arguments"))
 		}
 		var hosts api.Hosts
 		if err = client.call(ctx, http.MethodGet, "/v1/hosts", nil, &hosts); err != nil {
 			return fail(5, err)
+		}
+		if len(args) == 2 && args[1] == "--json" {
+			if err = json.NewEncoder(out).Encode(hosts); err != nil {
+				return fail(1, err)
+			}
+			return 0
 		}
 		for _, h := range hosts.Hosts {
 			accounts := "any valid account"
@@ -233,6 +296,19 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 	if options.account == "" && selected.Accounts != nil && len(*selected.Accounts) == 1 {
 		options.account = (*selected.Accounts)[0]
 	}
+	if command == "ssh" || command == "acquire" {
+		if cached, ok := findCachedAccess(root, c, hostID, options); ok {
+			if command == "acquire" {
+				body, readErr := readFile(filepath.Join(cached.directory, "state.json"), true)
+				var record accessRecord
+				if readErr == nil && json.Unmarshal(body, &record) == nil {
+					return writeAccessJSON(out, record)
+				}
+			} else {
+				return runSSH(ctx, c, *selected, cached.request, cached.directory, options.command, out, stderr)
+			}
+		}
+	}
 	r, body, directory, err := prepareRequest(ctx, c, root, *selected, options)
 	if err != nil {
 		return fail(1, err)
@@ -247,6 +323,17 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 			_ = os.RemoveAll(directory)
 		}
 	}()
+	if command == "acquire" {
+		var state api.State
+		if err = client.call(ctx, http.MethodPost, "/v1/requests", body, &state); err != nil {
+			return fail(5, err)
+		}
+		if state.V != 1 || state.RequestID != r.RequestID || state.State != "pending" {
+			return fail(5, errors.New("mismatched broker response"))
+		}
+		keep = true
+		return writeAccessJSON(out, accessRecord{Request: r, State: "pending"})
+	}
 	requestContext, cancel := context.WithDeadline(ctx, time.Unix(int64(r.ExpiresAt), 0))
 	defer cancel()
 	state, code, err := waitForDecision(requestContext, client, r, body)
@@ -294,6 +381,9 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 			return fail(1, err)
 		}
 	}
+	if err = writeState(directory, accessRecord{Request: r, State: "ready", ValidBefore: cert.ValidBefore}); err != nil {
+		return fail(1, err)
+	}
 	if command == "cert" {
 		target, err := expand(options.out)
 		if err != nil {
@@ -312,11 +402,71 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 		}
 		return 0
 	}
+	keep = true
+	return runSSH(ctx, c, *selected, r, directory, options.command, out, stderr)
+}
+
+type cachedAccess struct {
+	request   api.CertificateRequest
+	directory string
+}
+
+func findCachedAccess(root string, c config, hostID string, options requestOptions) (cachedAccess, bool) {
+	client, err := newBrokerClient(c)
+	if err != nil {
+		return cachedAccess{}, false
+	}
+	publicKey := string(ssh.MarshalAuthorizedKey(client.signer.PublicKey()))
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return cachedAccess{}, false
+	}
+	sources, err := canonicalSources(options.sources)
+	if err != nil {
+		return cachedAccess{}, false
+	}
+	now := uint64(time.Now().Unix())
+	for _, entry := range entries {
+		if !entry.IsDir() || !requestPattern.MatchString(entry.Name()) {
+			continue
+		}
+		var record accessRecord
+		body, err := readFile(filepath.Join(root, entry.Name(), "state.json"), true)
+		if err != nil || json.Unmarshal(body, &record) != nil {
+			continue
+		}
+		r := record.Request
+		var binding accessBinding
+		bindingBody, bindingErr := readFile(filepath.Join(root, entry.Name(), "binding.json"), true)
+		if bindingErr != nil || json.Unmarshal(bindingBody, &binding) != nil {
+			continue
+		}
+		if record.State == "ready" && record.ValidBefore > now && binding.BrokerURL == c.BrokerURL && binding.RequesterPublicKey == publicKey && r.RequesterID == c.RequesterID && r.HostID == hostID && r.Account == options.account && slices.Equal(r.SourceAddresses, sources) {
+			directory := filepath.Join(root, entry.Name())
+			private, privateErr := readFile(filepath.Join(directory, "identity"), true)
+			certificate, certificateErr := readFile(filepath.Join(directory, "identity-cert.pub"), false)
+			signer, signerErr := ssh.ParsePrivateKey(private)
+			if privateErr != nil || certificateErr != nil || signerErr != nil {
+				continue
+			}
+			cert, checkErr := checkCertificate(certificate, r, signer.PublicKey(), now)
+			if checkErr != nil || cert.ValidBefore != record.ValidBefore {
+				continue
+			}
+			return cachedAccess{r, directory}, true
+		}
+	}
+	return cachedAccess{}, false
+}
+
+func runSSH(ctx context.Context, c config, selected host, r api.CertificateRequest, directory string, command []string, out, stderr io.Writer) int {
+	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
 	known, err := os.Stat(c.KnownHostsFile)
 	if err != nil || !known.Mode().IsRegular() || known.Mode().Perm()&0022 != 0 {
 		return fail(1, errors.New("knownHostsFile is missing or writable by group/other"))
 	}
-	process := exec.CommandContext(ctx, "/usr/bin/ssh", sshArgs(*selected, r, keyFile, c.KnownHostsFile, options.command)...)
+	keyFile := filepath.Join(directory, "identity")
+	process := exec.CommandContext(ctx, "/usr/bin/ssh", sshArgs(selected, r, keyFile, c.KnownHostsFile, command)...)
 	process.Env = os.Environ()
 	process.Stdin = os.Stdin
 	process.Stdout = out
@@ -330,6 +480,118 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 		return fail(1, err)
 	}
 	return 0
+}
+
+func writeState(directory string, record accessRecord) error {
+	body, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(filepath.Join(directory, "state.json"), body)
+}
+func writeAccessJSON(out io.Writer, record accessRecord) int {
+	if err := json.NewEncoder(out).Encode(record); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func accessStatus(ctx context.Context, c config, root, id string, out, stderr io.Writer, client *brokerClient) int {
+	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return fail(1, err)
+	}
+	found := false
+	publicKey := string(ssh.MarshalAuthorizedKey(client.signer.PublicKey()))
+	for _, entry := range entries {
+		if !entry.IsDir() || !requestPattern.MatchString(entry.Name()) || (id != "" && entry.Name() != id) {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		body, err := readFile(filepath.Join(dir, "request.json"), true)
+		if err != nil {
+			continue
+		}
+		var request api.CertificateRequest
+		if json.Unmarshal(body, &request) != nil || request.RequesterID != c.RequesterID {
+			continue
+		}
+		var binding accessBinding
+		bindingBody, bindingErr := readFile(filepath.Join(dir, "binding.json"), true)
+		if bindingErr != nil || json.Unmarshal(bindingBody, &binding) != nil || binding.BrokerURL != c.BrokerURL || binding.RequesterPublicKey != publicKey {
+			continue
+		}
+		found = true
+		var saved accessRecord
+		if savedBody, savedErr := readFile(filepath.Join(dir, "state.json"), true); savedErr == nil && json.Unmarshal(savedBody, &saved) == nil && saved.State == "ready" && saved.ValidBefore <= uint64(time.Now().Unix()) {
+			saved.State = "expired"
+			removeCredentialFiles(dir)
+			if err = writeState(dir, saved); err != nil {
+				return fail(1, err)
+			}
+			if code := writeAccessJSON(out, saved); code != 0 {
+				return code
+			}
+			continue
+		}
+		var state api.State
+		if err = client.call(ctx, http.MethodGet, "/v1/requests/"+request.RequestID, nil, &state); err != nil {
+			return fail(5, err)
+		}
+		record := accessRecord{Request: request, State: state.State, DenialCode: state.DenialCode, DenialReason: state.DenialReason}
+		if state.State == "issued" {
+			private, err := readFile(filepath.Join(dir, "identity"), true)
+			if err != nil {
+				return fail(1, err)
+			}
+			signer, err := ssh.ParsePrivateKey(private)
+			if err != nil {
+				return fail(1, err)
+			}
+			parsed, _, _, _, parseErr := ssh.ParseAuthorizedKey([]byte(state.Certificate))
+			if parseErr != nil {
+				return fail(4, errors.New("certificate cannot be parsed"))
+			}
+			candidate, ok := parsed.(*ssh.Certificate)
+			if !ok || candidate.ValidBefore <= candidate.ValidAfter {
+				return fail(4, errors.New("not a valid user certificate"))
+			}
+			cert, err := checkCertificate([]byte(state.Certificate), request, signer.PublicKey(), candidate.ValidAfter)
+			if err != nil {
+				return fail(4, err)
+			}
+			record.ValidBefore = cert.ValidBefore
+			if cert.ValidBefore <= uint64(time.Now().Unix()) {
+				record.State = "expired"
+				removeCredentialFiles(dir)
+			} else {
+				certificate := ssh.MarshalAuthorizedKey(cert)
+				for _, path := range []string{filepath.Join(dir, "identity-cert.pub"), filepath.Join(dir, "identity.pub")} {
+					if err = atomicWrite(path, certificate); err != nil {
+						return fail(1, err)
+					}
+				}
+				record.State = "ready"
+			}
+		}
+		if err = writeState(dir, record); err != nil {
+			return fail(1, err)
+		}
+		if code := writeAccessJSON(out, record); code != 0 {
+			return code
+		}
+	}
+	if !found && id != "" {
+		return fail(1, errors.New("unknown request ID"))
+	}
+	return 0
+}
+
+func removeCredentialFiles(directory string) {
+	for _, name := range []string{"identity", "identity-cert.pub", "identity.pub"} {
+		_ = os.Remove(filepath.Join(directory, name))
+	}
 }
 func waitForDecision(ctx context.Context, client *brokerClient, r request, body []byte) (api.State, int, error) {
 	var state api.State

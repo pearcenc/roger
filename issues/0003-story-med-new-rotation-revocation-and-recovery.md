@@ -2,6 +2,7 @@
 
 **Found:** 0.1 cleanup of deferred work and current source review
 **Affects:** Phone keys, broker administration and SSH host trust
+**Depends on:** #0029
 
 ## What happens
 

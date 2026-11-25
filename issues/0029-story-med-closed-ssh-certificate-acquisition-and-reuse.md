@@ -35,3 +35,10 @@ approved login window.
 - The phone review states the host, account, source restrictions and requested
   login window and explains that approval permits repeated logins during that
   window.
+
+## Outcome
+
+Implemented machine-readable discovery, nonblocking `roger acquire`, resumable
+`roger access` status, and exact-scope certificate reuse by `roger ssh`. Private
+leaf keys persist only in requester-local private runtime state, are bound to
+the requester key and broker origin, and are removed after signed expiry.
