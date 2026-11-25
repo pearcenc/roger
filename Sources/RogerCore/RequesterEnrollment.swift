@@ -45,16 +45,32 @@ public struct RequesterTrust: Codable, Sendable {
 extension PhonePolicy {
     /// Add only identities approved on this phone for this exact broker origin.
     /// Existing bundled identities and their guardrails cannot be overwritten.
+    /// A decision for the exact bundled ID and key confirms that identity for the
+    /// broker: approval can only narrow its bundled hosts, and denial removes it.
     public func enrolling(_ trusts: [RequesterTrust], origin: String) throws -> PhonePolicy {
         guard var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? [String: Any],
               var requesters = object["requesters"] as? [[String: Any]],
               var hosts = object["hosts"] as? [[String: Any]] else { throw WireError.invalid }
         var ids = Set(self.requesters.map(\.id))
         var fingerprints = try Set(self.requesters.map { try SSHPublicKey(text: $0.publicKey).fingerprint })
+        var confirmed = Set<String>()
         for trust in trusts where trust.origin == origin {
             try trust.enrollment.validate()
             guard ["approved", "denied"].contains(trust.decision), trust.hosts == Array(Set(trust.hosts)).sorted(),
                   (trust.decision == "approved" ? !trust.hosts.isEmpty : trust.hosts.isEmpty) else { throw WireError.invalid }
+            if let bundled = self.requesters.first(where: { $0.id == trust.enrollment.id }) {
+                guard try SSHPublicKey(text: bundled.publicKey).fingerprint == trust.enrollment.fingerprint,
+                      confirmed.insert(bundled.id).inserted else { throw WireError.invalid }
+                let granted = Set(self.hosts.filter { $0.requesters.contains { $0.id == bundled.id } }.map(\.id))
+                guard granted.isSuperset(of: trust.hosts) else { throw WireError.invalid }
+                // Guardrails stay exactly as bundled; unapproved hosts lose the entry.
+                for index in hosts.indices where !trust.hosts.contains(hosts[index]["id"] as? String ?? "") {
+                    guard let access = hosts[index]["requesters"] as? [[String: Any]] else { throw WireError.invalid }
+                    hosts[index]["requesters"] = access.filter { $0["id"] as? String != bundled.id }
+                }
+                if trust.decision == "denied" { requesters.removeAll { $0["id"] as? String == bundled.id } }
+                continue
+            }
             guard ids.insert(trust.enrollment.id).inserted, fingerprints.insert(trust.enrollment.fingerprint).inserted else { throw WireError.invalid }
             if trust.decision == "denied" { continue }
             requesters.append(["id": trust.enrollment.id, "label": trust.enrollment.label, "publicKey": trust.enrollment.publicKey])

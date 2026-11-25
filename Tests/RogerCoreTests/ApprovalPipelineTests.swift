@@ -352,8 +352,54 @@ private actor GatedSigner: P256MessageSigner {
     let denied = try RequesterTrust(origin: origin, enrollment: enrollment, decision: "denied", hosts: [])
     #expect(try base.enrolling([denied], origin: origin).requesters.isEmpty)
     #expect(throws: (any Error).self) { try base.enrolling([trust, trust], origin: origin) }
-    #expect(throws: (any Error).self) { try PhonePolicy.load(data).enrolling([trust], origin: origin) }
+    // The exact bundled identity is confirmed, not added a second time.
+    #expect(try PhonePolicy.load(data).enrolling([trust], origin: origin).requesters.count == 1)
     let unknownHost = try RequesterTrust(origin: origin, enrollment: enrollment, decision: "approved", hosts: ["unknown"])
     #expect(throws: (any Error).self) { try base.enrolling([unknownHost], origin: origin) }
     #expect(throws: (any Error).self) { try RequesterTrust(origin: origin, enrollment: enrollment, decision: "approved", hosts: []) }
+}
+
+@Test func bundledRequesterEnrollmentKeepsGuardrails() throws {
+    let (_, data) = try syntheticRequest()
+    var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let requester = (object["requesters"] as! [[String: Any]])[0]
+    let id = requester["id"] as! String
+    let key = try SSHPublicKey(text: requester["publicKey"] as! String)
+    var hosts = object["hosts"] as! [[String: Any]]
+    hosts[0]["requesters"] = [["id": id, "allowedAccounts": ["agent"], "allowedSourceCIDRs": ["192.0.2.7/32"]]]
+    hosts.append(["id": "second-host", "name": "Second", "kind": "ssh", "requesters": [["id": id]]])
+    hosts.append(["id": "third-host", "name": "Third", "kind": "ssh", "requesters": [] as [[String: Any]]])
+    hosts = [hosts[0]] + hosts.suffix(2)
+    object["hosts"] = hosts
+    let base = try PhonePolicy.load(JSONSerialization.data(withJSONObject: object))
+    let first = base.hosts[0].id
+    let origin = "https://broker.example"
+    func enrollment(_ key: SSHPublicKey) throws -> RequesterEnrollment {
+        try StrictJSON.decode(RequesterEnrollment.self, from: JSONSerialization.data(withJSONObject: [
+            "v": 1, "id": id, "label": "Self-proposed name", "publicKey": key.text, "fingerprint": key.fingerprint,
+            "state": "pending", "hosts": [] as [String]]))
+    }
+    // Approval confirms the bundled identity: label and guardrails stay bundled,
+    // and a host left unapproved loses its bundled entry.
+    let approved = try RequesterTrust(origin: origin, enrollment: enrollment(key), decision: "approved", hosts: [first])
+    let policy = try base.enrolling([approved], origin: origin)
+    #expect(policy.requesters.count == 1 && policy.requesters[0].label == requester["label"] as? String)
+    #expect(policy.hosts[0].requesters.count == 1)
+    #expect(policy.hosts[0].requesters[0].allowedAccounts == ["agent"])
+    #expect(policy.hosts[0].requesters[0].allowedSourceCIDRs == ["192.0.2.7/32"])
+    #expect(policy.hosts[1].requesters.isEmpty)
+    // Approval cannot add a host the bundle did not grant, and cannot repeat.
+    let widened = try RequesterTrust(origin: origin, enrollment: enrollment(key), decision: "approved", hosts: [first, "third-host"].sorted())
+    #expect(throws: (any Error).self) { try base.enrolling([widened], origin: origin) }
+    #expect(throws: (any Error).self) { try base.enrolling([approved, approved], origin: origin) }
+    // Denial removes the bundled identity and every host entry.
+    let denied = try RequesterTrust(origin: origin, enrollment: enrollment(key), decision: "denied", hosts: [])
+    let refused = try base.enrolling([denied], origin: origin)
+    #expect(refused.requesters.isEmpty && refused.hosts.allSatisfy { $0.requesters.isEmpty })
+    // The same ID under another key is never a confirmation.
+    let other = try SSHPublicKey(ed25519: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
+    let impostor = try RequesterTrust(origin: origin, enrollment: enrollment(other), decision: "approved", hosts: [first])
+    #expect(throws: (any Error).self) { try base.enrolling([impostor], origin: origin) }
+    // Another origin's decision leaves the bundle untouched.
+    #expect(try base.enrolling([denied], origin: "https://another.example").requesters.count == 1)
 }
