@@ -378,12 +378,15 @@ struct ReviewView: View {
                         HStack {
                             Label("Login window", systemImage: "clock")
                             Spacer()
-                            Text("5 min").monospacedDigit()
+                            Text(Duration.seconds(request.durationSeconds),
+                                 format: .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated))
+                                .monospacedDigit()
                         }
                         HStack {
                             Text("New logins until")
                             Spacer()
-                            Text(Date(timeIntervalSince1970: Double(now + 300)), style: .time).monospacedDigit()
+                            Text(Date(timeIntervalSince1970: Double(now) + Double(request.durationSeconds)),
+                                 format: .dateTime.hour().minute().second()).monospacedDigit()
                         }.font(.subheadline).foregroundStyle(.secondary)
                         HStack {
                             Text("Respond within")
@@ -392,6 +395,8 @@ struct ReviewView: View {
                         }.font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                Text("Approval allows repeated logins during this window. Existing sessions can continue after it ends.")
+                    .font(.subheadline).foregroundStyle(.secondary)
                 PlainValue(title: "Requester-supplied reason", value: request.reason)
                 if model.isDuplicate(request) { Text("Possible duplicate request. Each request requires its own decision.").foregroundStyle(.orange) }
 

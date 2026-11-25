@@ -52,6 +52,22 @@ func ParseSourceAddresses(values []string) (SourceAddresses, error) {
 // String is the exact source-address value used in intents and certificates.
 func (s SourceAddresses) String() string { return s.joined }
 
+const (
+	// DefaultCertificateDurationSeconds is the requester's default login window.
+	DefaultCertificateDurationSeconds = 1200
+	// MinCertificateDurationSeconds sets the minimum login window at five minutes.
+	MinCertificateDurationSeconds = 300
+	// MaxCertificateDurationSeconds caps a requested login window at six hours.
+	MaxCertificateDurationSeconds = 21600
+	// CertificateBackdateSeconds is the clock skew allowance before approval.
+	CertificateBackdateSeconds = 60
+)
+
+// ValidCertificateDuration reports whether a signed login window is allowed.
+func ValidCertificateDuration(seconds uint32) bool {
+	return seconds >= MinCertificateDurationSeconds && seconds <= MaxCertificateDurationSeconds
+}
+
 // CertificateIntentFields is input to NewCertificateIntent, not a validated request.
 // LeafKey contains the 32 raw public bytes, never private-key or OpenSSH text.
 type CertificateIntentFields struct {
@@ -65,6 +81,7 @@ type CertificateIntentFields struct {
 	HostID          string   `json:"hostId"`
 	Account         string   `json:"account"`
 	SourceAddresses []string `json:"sourceAddresses"`
+	DurationSeconds uint32   `json:"durationSeconds"`
 }
 
 // CertificateIntent holds validated canonical signing bytes. Enrollment, clock
@@ -77,7 +94,7 @@ func NewCertificateIntent(f CertificateIntentFields) (*CertificateIntent, error)
 	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(f.RequestID) || !identifier(f.RequesterID) || !identifier(f.HostID) || !audience(f.Audience) {
 		return nil, ErrInvalid
 	}
-	if f.ExpiresAt < f.CreatedAt || f.ExpiresAt-f.CreatedAt < 30 || f.ExpiresAt-f.CreatedAt > 300 || !reason(f.Reason) || len(f.LeafKey) != 32 {
+	if f.ExpiresAt < f.CreatedAt || f.ExpiresAt-f.CreatedAt < 30 || f.ExpiresAt-f.CreatedAt > 300 || !reason(f.Reason) || len(f.LeafKey) != 32 || !ValidCertificateDuration(f.DurationSeconds) {
 		return nil, ErrInvalid
 	}
 	account, err := ParseAccount(f.Account)
@@ -96,7 +113,7 @@ func NewCertificateIntent(f CertificateIntentFields) (*CertificateIntent, error)
 		return nil, err
 	}
 	var e Encoder
-	for _, s := range []string{"roger.request-intent.v1", f.RequestID, f.Audience, f.RequesterID} {
+	for _, s := range []string{"roger.request-intent.v2", f.RequestID, f.Audience, f.RequesterID} {
 		if err := e.String([]byte(s)); err != nil {
 			return nil, err
 		}
@@ -108,6 +125,7 @@ func NewCertificateIntent(f CertificateIntentFields) (*CertificateIntent, error)
 			return nil, err
 		}
 	}
+	e.Uint32(f.DurationSeconds)
 	return &CertificateIntent{message: e.Bytes()}, nil
 }
 

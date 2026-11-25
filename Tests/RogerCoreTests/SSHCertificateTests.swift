@@ -44,7 +44,7 @@ private func freshPrefix(ca: SSHPublicKey, leaf: SSHPublicKey? = nil,
                              leafKey: leaf ?? SSHPublicKey(text: fixtureText("leaf.pub")),
                              hostID: hostID, account: SSHAccount("agent"),
                              sources: SourceAddresses(sources),
-                             approvalTime: approvalTime ?? UInt64(Date().timeIntervalSince1970), caKey: ca)
+                             approvalTime: approvalTime ?? UInt64(Date().timeIntervalSince1970), durationSeconds: 1200, caKey: ca)
 }
 
 @Test func publicKeyBlobs() throws {
@@ -139,7 +139,7 @@ func fingerprintsMatchOpenSSH() throws {
         let prefix = try SSHCertificatePrefix(
             requestId: reference.requestId, leafKey: reference.leafKey,
             hostID: "test-host", account: SSHAccount("agent"),
-            sources: reference.sources, approvalTime: reference.validAfter + 60, caKey: reference.caKey,
+            sources: reference.sources, approvalTime: reference.validAfter + 60, durationSeconds: 1200, caKey: reference.caKey,
             randomBytes: { count in
                 calls += 1
                 if count == 32 { return reference.nonce }
@@ -150,7 +150,7 @@ func fingerprintsMatchOpenSSH() throws {
         #expect(calls == 3) // A zero serial is drawn again.
         #expect(prefix.data == (try Data(contentsOf: fixture("certs/prefix/\(name).bin"))))
         #expect(prefix.contents.validAfter == reference.validAfter)
-        #expect(prefix.contents.validBefore == reference.validAfter + 360)
+        #expect(prefix.contents.validBefore == reference.validAfter + 1260)
         #expect(prefix.contents.sources.values == reference.sources.values)
         for count in 0..<prefix.data.count {
             #expect(throws: (any Error).self) { try SSHCertificate.decodePrefix(Data(prefix.data.prefix(count))) }
@@ -280,14 +280,14 @@ func fingerprintsMatchOpenSSH() throws {
         #expect(throws: (any Error).self) {
             try SSHCertificatePrefix(requestId: id, leafKey: leaf, hostID: host,
                                      account: SSHAccount("agent"), sources: SourceAddresses(["0.0.0.0/0"]),
-                                     approvalTime: time, caKey: ca.publicKey)
+                                     approvalTime: time, durationSeconds: 1200, caKey: ca.publicKey)
         }
     }
     #expect(throws: (any Error).self) {
         try SSHCertificatePrefix(requestId: String(repeating: "a", count: 32), leafKey: leaf,
                                  hostID: "test-host", account: SSHAccount("agent"),
                                  sources: SourceAddresses(["0.0.0.0/0"]), approvalTime: 1000,
-                                 caKey: ca.publicKey, randomBytes: { _ in Data() })
+                                 durationSeconds: 1200, caKey: ca.publicKey, randomBytes: { _ in Data() })
     }
 }
 

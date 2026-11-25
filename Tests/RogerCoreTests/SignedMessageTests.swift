@@ -79,7 +79,7 @@ private func messageVectors(_ file: String) throws -> [MessageVector] {
             #expect(try ApplicationSignature.verify(signature, message: message, publicKey: key))
             var decoder = try SSHWireDecoder(message, maximum: 70000)
             let tag = try decoder.string(maximum: 64)
-            for other in ["roger.http-auth.v1", "roger.request-intent.v1", "roger.secret-intent.v1", "unknown"] {
+            for other in ["roger.http-auth.v1", "roger.request-intent.v2", "roger.secret-intent.v1", "unknown"] {
                 if Data(other.utf8) == tag { continue }
                 var prefix = SSHWireEncoder(); try prefix.string(other)
                 let changed = prefix.data + message.dropFirst(4 + tag.count)

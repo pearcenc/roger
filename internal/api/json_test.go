@@ -12,7 +12,7 @@ import (
 
 func TestRequiredRequestMembersAndBinaryForm(t *testing.T) {
 	t.Parallel()
-	body := map[string]any{"v": 1, "requestId": strings.Repeat("a", 32), "requesterId": "agent", "createdAt": 1000, "expiresAt": 1300, "reason": "", "publicKey": fixtureKey(t, "leaf"), "hostId": "host", "account": "agent", "sourceAddresses": []string{"192.0.2.1/32"}, "intentSignature": base64.StdEncoding.EncodeToString(make([]byte, 64))}
+	body := map[string]any{"v": 1, "requestId": strings.Repeat("a", 32), "requesterId": "agent", "createdAt": 1000, "expiresAt": 1300, "reason": "", "publicKey": fixtureKey(t, "leaf"), "hostId": "host", "account": "agent", "sourceAddresses": []string{"192.0.2.1/32"}, "durationSeconds": 1200, "intentSignature": base64.StdEncoding.EncodeToString(make([]byte, 64))}
 	valid, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)

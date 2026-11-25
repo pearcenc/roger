@@ -88,7 +88,7 @@ private func awsGrant(_ v: AWSRequestVector, profile: String? = nil,
         ("operation", "vault"), ("v", 2), ("duration", 3600),
         ("nonce", "AA=="), ("profileRevision", "AA=="), ("recipientKey", "AA=="),
         ("intentSignature", "AA=="), ("nonce", v.request.nonce.base64EncodedString() + "\n"),
-        ("publicKey", "unexpected"), ("account", "root"), ("sourceAddresses", []),
+        ("publicKey", "unexpected"), ("account", "root"), ("sourceAddresses", []), ("durationSeconds", 1200),
         ("hostId", "vault"), ("itemId", "item"), ("itemName", "Item"), ("audience", v.audience),
     ]
     for (key, value) in mutations {

@@ -18,6 +18,7 @@ type CertificateRequest struct {
 	HostID          string   `json:"hostId"`
 	Account         string   `json:"account"`
 	SourceAddresses []string `json:"sourceAddresses"`
+	DurationSeconds uint32   `json:"durationSeconds"`
 	IntentSignature []byte   `json:"intentSignature"`
 }
 
@@ -26,7 +27,7 @@ func (r *CertificateRequest) UnmarshalJSON(data []byte) error {
 	if json.Unmarshal(data, &fields) != nil {
 		return ErrInvalid
 	}
-	for _, name := range []string{"v", "requestId", "requesterId", "createdAt", "expiresAt", "reason", "publicKey", "hostId", "account", "sourceAddresses", "intentSignature"} {
+	for _, name := range []string{"v", "requestId", "requesterId", "createdAt", "expiresAt", "reason", "publicKey", "hostId", "account", "sourceAddresses", "durationSeconds", "intentSignature"} {
 		value, present := fields[name]
 		if !present || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return ErrInvalid

@@ -15,9 +15,7 @@ parallel progress lists. Historical work is available through Git.
 1. [Verify SSH recovery, rotation and revocation (#0003)](0003-story-med-new-rotation-revocation-and-recovery.md).
    Before relying on Roger on the first host, verify independent admin access
    and complete the [per-host SSH rollout checks](../docs/spec/04-ssh-policy-and-hosts.md#4-host-configuration).
-2. [Allow requester-selected SSH certificate duration (#0028)](0028-story-med-new-requested-ssh-certificate-duration.md)
-   with a 20-minute default and a six-hour maximum.
-3. [Add nonblocking SSH certificate acquisition, status and reuse (#0029)](0029-story-med-new-ssh-certificate-acquisition-and-reuse.md).
+2. [Add nonblocking SSH certificate acquisition, status and reuse (#0029)](0029-story-med-new-ssh-certificate-acquisition-and-reuse.md).
 
 ### 1Password and catalog follow-ups
 

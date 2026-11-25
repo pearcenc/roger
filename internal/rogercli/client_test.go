@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/joshpearce/roger/internal/intents"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/intents"
 	"github.com/joshpearce/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
@@ -154,7 +154,7 @@ func TestOnlineDenialAndLeafCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	output.Reset()
-	status := onlineWithClient(t.Context(), c, root, []string{"ssh", "test-host", "--reason", "test", "--", "id"}, &output, &stderr, client)
+	status := onlineWithClient(t.Context(), c, root, []string{"ssh", "test-host", "--reason", "test", "--duration", "6h", "--timeout", "45s", "--", "id"}, &output, &stderr, client)
 	if status != 2 || output.Len() != 0 {
 		t.Fatal(status, output.String(), stderr.String())
 	}
@@ -163,6 +163,9 @@ func TestOnlineDenialAndLeafCleanup(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(root, saved.RequestID)); !os.IsNotExist(err) {
 		t.Fatal("leaf retained after denial")
+	}
+	if saved.DurationSeconds != 21600 || saved.ExpiresAt-saved.CreatedAt != 45 {
+		t.Fatal("online request did not carry the selected duration and timeout")
 	}
 	intent, err := intents.Certificate(saved, c.BrokerURL)
 	if err != nil {

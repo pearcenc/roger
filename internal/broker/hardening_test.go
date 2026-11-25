@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/joshpearce/roger/internal/intents"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -24,6 +23,8 @@ import (
 	"time"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/intents"
+	"github.com/joshpearce/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -203,11 +204,24 @@ func TestAuditFieldAllowlistAndBounds(t *testing.T) {
 }
 
 func TestResultResponsibilityBoundaryAndRejections(t *testing.T) {
-	for _, scenario := range []string{"principal-and-source", "wrong-leaf", "wrong-ca", "wrong-id", "expired", "host-type", "signature"} {
+	for _, scenario := range []string{"principal-and-source", "wrong-leaf", "wrong-ca", "wrong-id", "expired", "wrong-duration", "host-type", "signature", "six-hours"} {
 		t.Run(scenario, func(t *testing.T) {
 			b := setupBroker(t)
 			b.register(t)
 			r := b.request(t, "a")
+			switch scenario {
+			case "six-hours":
+				r.DurationSeconds = wire.MaxCertificateDurationSeconds
+			case "expired":
+				r.DurationSeconds = wire.MinCertificateDurationSeconds
+			}
+			if scenario == "six-hours" || scenario == "expired" {
+				intent, err := intents.Certificate(r, b.config.AdvertisedOrigin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.IntentSignature = b.requester.raw(t, intent.Message())
+			}
 			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
 			text := b.certificate(t, r, 12)
 			pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(text))
@@ -227,7 +241,10 @@ func TestResultResponsibilityBoundaryAndRejections(t *testing.T) {
 			case "wrong-id":
 				cert.KeyId = "roger:" + strings.Repeat("b", 32)
 			case "expired":
-				cert.ValidBefore = b.clock.Load()
+				cert.ValidAfter -= uint64(r.DurationSeconds)
+				cert.ValidBefore -= uint64(r.DurationSeconds)
+			case "wrong-duration":
+				cert.ValidBefore++
 			case "host-type":
 				cert.CertType = ssh.HostCert
 			}
@@ -239,7 +256,7 @@ func TestResultResponsibilityBoundaryAndRejections(t *testing.T) {
 			}
 			text = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(cert)))
 			want := 400
-			if scenario == "principal-and-source" {
+			if scenario == "principal-and-source" || scenario == "six-hours" {
 				want = 200
 			}
 			requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &text})), want)
@@ -626,7 +643,7 @@ func TestLongPollDeadlineAndWaiterCleanup(t *testing.T) {
 }
 
 func TestCreationValidationMatrix(t *testing.T) {
-	for _, scenario := range []string{"requester", "expired", "future", "old", "lifetime", "host", "account", "source", "leaf", "signature", "account-restriction", "unrouted"} {
+	for _, scenario := range []string{"requester", "expired", "future", "old", "lifetime", "host", "account", "source", "leaf", "signature", "duration-under-limit", "duration-over-limit", "duration-tampered", "account-restriction", "unrouted"} {
 		t.Run(scenario, func(t *testing.T) {
 			b := setupBroker(t)
 			b.register(t)
@@ -650,6 +667,12 @@ func TestCreationValidationMatrix(t *testing.T) {
 				want = 403
 			case "account":
 				r.Account = "bad account"
+			case "duration-under-limit":
+				r.DurationSeconds = wire.MinCertificateDurationSeconds - 1
+			case "duration-over-limit":
+				r.DurationSeconds = wire.MaxCertificateDurationSeconds + 1
+			case "duration-tampered":
+				r.DurationSeconds++
 			case "source":
 				r.SourceAddresses = []string{"192.0.2.9/24"}
 			case "leaf":
@@ -667,7 +690,7 @@ func TestCreationValidationMatrix(t *testing.T) {
 				b.server.registry.Hosts[r.HostID] = h
 				want = 403
 			}
-			if scenario != "signature" {
+			if scenario != "signature" && scenario != "duration-tampered" {
 				if intent, err := intents.Certificate(r, b.config.AdvertisedOrigin); err == nil {
 					r.IntentSignature = b.requester.raw(t, intent.Message())
 				}

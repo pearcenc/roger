@@ -398,6 +398,7 @@ classDiagram
         hostId
         account
         sourceAddresses
+        durationSeconds
         recipientKey
         itemId
         itemName
@@ -481,7 +482,7 @@ classDiagram
     Request "1" --> "*" AuditEvent : produces
 ```
 
-A host appears twice on purpose, and the two copies hold different things. `HostEntry` in the `hosts` array of the broker's configuration holds what discovery and routing need: the address, the accounts when the operator restricts them, and a phone CA fingerprint when the operator overrides the default route. `PolicyHost` in the phone's policy holds what authority needs: the unique host ID, the requesters that may ask for the host, and their optional guardrails, or, for a vault entry, the 1Password vault ID. Only the phone's copy decides what gets signed or read. The account and the source addresses of a certificate come from the request, inside its signed intent. The options and validity are in neither copy; they are fixed. A request carries a leaf key, an account, and source addresses when it asks for a certificate, and a recipient key and an optional item when it asks for a secret; never both sets.
+A host appears twice on purpose, and the two copies hold different things. `HostEntry` in the `hosts` array of the broker's configuration holds what discovery and routing need: the address, the accounts when the operator restricts them, and a phone CA fingerprint when the operator overrides the default route. `PolicyHost` in the phone's policy holds what authority needs: the unique host ID, the requesters that may ask for the host, and their optional guardrails, or, for a vault entry, the 1Password vault ID. Only the phone's copy decides what gets signed or read. A certificate request carries a leaf key, an account, source addresses, and a login duration in its signed intent. The app uses fixed certificate options and bases expiry on approval time plus the signed duration. A secret request carries a recipient key and an optional item.
 
 A requester appears twice for the same reason. `Requester` is the broker's durable enrollment: a proposed key, a state, and the host grants the phone approved. `TrustedRequester` is the phone's own record of a key, bundled at build time or approved by the operator for one broker origin. The broker's copy governs discovery and request creation; the phone's copy verifies every intent.
 
@@ -644,7 +645,7 @@ sequenceDiagram
     P->>P: Check host, requester, and guardrails in policy, derive the principal, take options from the shape
     P->>P: Render review from the resolved values
     Op->>P: Approve
-    P->>P: Encode prefix with validity from now, decode it, compare with the review
+    P->>P: Encode prefix with signed duration from now, decode it, compare with the review
     P->>SE: Sign prefix, biometric authorization
     SE-->>P: DER signature
     P->>P: Convert to mpints, assemble, verify, persist certificate

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/joshpearce/roger/internal/intents"
 	"io"
 	"net/http"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/intents"
 	"github.com/joshpearce/roger/internal/wire"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
@@ -25,7 +25,7 @@ import (
 
 type requestOptions struct {
 	account, reason, out string
-	timeout              time.Duration
+	timeout, duration    time.Duration
 	sources              []string
 	command              []string
 }
@@ -55,7 +55,12 @@ func prepareRequest(ctx context.Context, c config, root string, h host, options 
 		return r, nil, "", err
 	}
 	now := uint64(time.Now().Unix())
-	r = request{V: 1, RequestID: hex.EncodeToString(id[:]), RequesterID: c.RequesterID, CreatedAt: now, ExpiresAt: now + uint64(options.timeout/time.Second), Reason: options.reason, PublicKey: string(ssh.MarshalAuthorizedKey(pub)), HostID: h.ID, Account: options.account, SourceAddresses: sources}
+	r = request{
+		V: 1, RequestID: hex.EncodeToString(id[:]), RequesterID: c.RequesterID,
+		CreatedAt: now, ExpiresAt: now + uint64(options.timeout/time.Second), Reason: options.reason,
+		PublicKey: string(ssh.MarshalAuthorizedKey(pub)), HostID: h.ID, Account: options.account,
+		SourceAddresses: sources, DurationSeconds: uint32(options.duration / time.Second),
+	}
 	intent, err := intents.Certificate(r, c.BrokerURL)
 	if err != nil {
 		return r, nil, "", err
@@ -105,6 +110,7 @@ func requestCommand(command string, o *requestOptions) *cobra.Command {
 	flags.StringVar(&o.account, "account", "", "SSH login user")
 	flags.StringVar(&o.reason, "reason", "", "requester-supplied reason")
 	flags.DurationVar(&o.timeout, "timeout", 300*time.Second, "request lifetime")
+	flags.DurationVar(&o.duration, "duration", wire.DefaultCertificateDurationSeconds*time.Second, "SSH certificate login window (5m to 6h, whole seconds)")
 	flags.StringArrayVar(&o.sources, "source", nil, "canonical IPv4 source CIDR (repeatable)")
 	if command == "cert" {
 		flags.StringVar(&o.out, "out", "", "retained certificate/key directory")
@@ -131,6 +137,9 @@ func requestCommand(command string, o *requestOptions) *cobra.Command {
 		o.command = append([]string(nil), args[1:]...)
 		if o.timeout < 30*time.Second || o.timeout > 300*time.Second || o.timeout%time.Second != 0 {
 			return errors.New("timeout must be 30 to 300 whole seconds")
+		}
+		if o.duration < wire.MinCertificateDurationSeconds*time.Second || o.duration > wire.MaxCertificateDurationSeconds*time.Second || o.duration%time.Second != 0 {
+			return errors.New("--duration must be 5 minutes to 6 hours in whole seconds")
 		}
 		if o.account != "" {
 			if _, err := wire.ParseAccount(o.account); err != nil {

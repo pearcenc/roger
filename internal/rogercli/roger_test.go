@@ -53,12 +53,12 @@ func TestRequestPreparation(t *testing.T) {
 	if err := sweep(root, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	r, body, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, requestOptions{account: "agent", reason: "test", timeout: 300 * time.Second, sources: []string{"198.51.100.0/24", "192.0.2.9/32", "192.0.2.9/32"}})
+	r, body, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, requestOptions{account: "agent", reason: "test", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"198.51.100.0/24", "192.0.2.9/32", "192.0.2.9/32"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	second, _, secondDir, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, requestOptions{account: "agent", timeout: 300 * time.Second, sources: []string{"192.0.2.9/32"}})
+	second, _, secondDir, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, requestOptions{account: "agent", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"192.0.2.9/32"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,10 +76,13 @@ func TestRequestPreparation(t *testing.T) {
 	if err = decode(body, &decoded); err != nil {
 		t.Fatal(err)
 	}
+	if decoded.DurationSeconds != 1200 || decoded.ExpiresAt-decoded.CreatedAt != 300 {
+		t.Fatal("request did not preserve independent approval and certificate lifetimes")
+	}
 	if !reflect.DeepEqual(r.SourceAddresses, []string{"192.0.2.9/32", "198.51.100.0/24"}) {
 		t.Fatal(r.SourceAddresses)
 	}
-	intent, err := intents.Certificate(r, c.BrokerURL)
+	intent, err := intents.Certificate(decoded, c.BrokerURL)
 	if err != nil {
 		t.Fatal(err)
 	}

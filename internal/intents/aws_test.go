@@ -92,7 +92,7 @@ func TestAWSBoundary(t *testing.T) {
 	if err := key.Verify(intent.Message(), &ssh.Signature{Format: ssh.KeyAlgoED25519, Blob: request.IntentSignature}); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"publicKey", "account", "sourceAddresses", "hostId", "itemId", "itemName", "audience"} {
+	for _, field := range []string{"publicKey", "account", "sourceAddresses", "durationSeconds", "hostId", "itemId", "itemName", "audience"} {
 		t.Run("mixed/"+field, func(t *testing.T) {
 			changed := append([]byte(`{"`+field+`":"unexpected",`), data[1:]...)
 			if _, err := ParseAWS(changed, v.Audience); err == nil {

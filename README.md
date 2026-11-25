@@ -277,9 +277,12 @@ roger hosts
 roger ssh storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maintenance"
 ```
 
- Each SSH request still requires review and
-fresh biometric approval. Certificates allow new logins for five minutes; expiry
-does not terminate an existing session or revoke access installed by that account.
+Each SSH request requires review and fresh biometric approval. Both `roger ssh`
+and `roger cert` accept `--duration` for the approved login window, for example
+`--duration 2h`. It defaults to `20m` and accepts whole seconds from `5m` through
+`6h`. The separate `--timeout` controls how long the request can await approval.
+The certificate allows repeated new logins until its original expiry. Existing
+sessions and access installed by that account can outlast the certificate.
 
 Use `roger help`, `roger ssh --help` or `roger-broker help` to discover commands
 without configuration. Flags can precede or follow positional arguments;
@@ -405,6 +408,13 @@ the same release and reset affected state explicitly:
   validate the broker configuration for the new release, then pair and enroll
   again. Preserve external signing inputs and provider keys.
 
+**Upgrading from fixed five-minute SSH certificates.** The new app and broker
+require a signed duration. Older SSH requests cannot be approved by the new
+components, and phone history containing those requests uses the old format.
+Before upgrading, verify independent admin access to each SSH host. Use the
+reset steps above and set up all three components afresh. Request new
+certificates after setup and replace the former CA trust on each host.
+
 **Upgrade with compatible state.** Build the new broker binary and run
 `config validate` with it as the broker account. Stop the broker, copy the
 whole state directory to a
@@ -422,7 +432,7 @@ the backup owner-only. Restoring an older copy also undoes later changes: check
 
 **Revoke a phone** with `roger-broker phone revoke PHONE --config FILE`. Its
 pending requests expire immediately, but certificates it already issued stay
-valid for their five minutes; to invalidate them, use the host KRL. Hosts routed
+valid until their original expiry. To invalidate them, use the host KRL. Hosts routed
 to a revoked default phone stay unavailable until routing is changed
 explicitly. Revocation does not remove the CA from any host: remove it from
 `TrustedUserCAKeys` and add it to the KRL.

@@ -108,7 +108,7 @@ Secret release stands beside these four and shares only the request queue with t
 | Transport key | The phone's Secure Enclave P-256 key that authenticates HTTP requests |
 | Requester identity key | A requester's long-lived Ed25519 key for HTTP authentication and intent signatures |
 | Intent | The requester-signed canonical statement of what is requested |
-| Certificate shape | The one fixed set of certificate options and validity that Roger issues: an interactive shell, with a source restriction, for 300 seconds |
+| Certificate shape | The one set of certificate options Roger issues for shell access, with a source restriction and a signed, bounded login window |
 | Host manifest | The broker's operator-edited list of hosts and vault entries, the accounts that may be requested on each host where it restricts them, and the phone CA that serves each, used for discovery and routing |
 | Phone policy | The phone's own trusted list of requester keys, the requesters that may ask for each host or vault entry, each host's unique ID, optional guardrails, and each vault entry's 1Password vault ID; bootstrapped at build time and extended by explicit local requester enrollment. It never holds a token |
 | Guardrail | An optional phone-policy list, `allowedAccounts` or `allowedSourceCIDRs`, that bounds what a requester may ask for on a host. Absent, it restricts nothing and the operator decides; empty, it permits nothing |
@@ -141,7 +141,7 @@ These decisions constrain the current implementation. A behavior change updates 
 | D10 | Broker storage | SQLite in WAL mode through a pure-Go driver, plus protected files | Portable across macOS and Linux service accounts without cgo |
 | D11 | Idempotency key | The requester-chosen request ID | It is already random and bound into the intent |
 | D12 | Requester provenance | An enrolled intent signature is mandatory; unsigned requests cannot be approved | A compromised broker cannot relabel a request as a known machine |
-| D13 | Certificate validity | 300 seconds from approval, with 60 seconds backdating; fixed constants | Fixed bounded login window |
+| D13 | Certificate validity | 300 to 21,600 signed seconds from approval, with 60 seconds backdating. The CLI defaults to 1,200 seconds | The operator reviews the bounded login window |
 | D14 | `RogerCore` dependencies | Foundation and CryptoKit only; the one third-party package, WasmKit, is confined to `OnePasswordCore` | CryptoKit supplies hashing, signature verification, and HPKE sealing on macOS and iOS; key use and vault reads stay injected |
 | D15 | Minimum iOS | iOS 18.0 | Observation and current SwiftUI; earlier versions are untested |
 | D16 | Diagram notation | Mermaid UML in Markdown | Renders in common repository viewers without a build step |

@@ -28,9 +28,9 @@ replace the configuration, database, keys or routes of an active deployment.
 ## SSH and broker lifecycle
 
 Request a certificate with `roger ssh HOST --account ACCOUNT --source CIDR
---reason TEXT`. Verify the review matches the signed requester, host, account
-and complete source list, and that approval requires a fresh biometric prompt.
-Confirm a real SSH login succeeds. Inspection with `ssh-keygen -L` alone is not
+--reason TEXT --duration 20m`. Verify the review matches the signed requester,
+host, account, complete source list and login window. Check that approval
+requires a fresh biometric prompt. Confirm a real SSH login succeeds. Inspection with `ssh-keygen -L` alone is not
 an authentication test.
 
 Exercise denial/notes, prompt cancellation, wrong requester/guardrails and expiry.

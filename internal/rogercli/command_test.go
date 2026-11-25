@@ -172,3 +172,48 @@ func TestIdentifierCompletionDoesNotAccessState(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 }
+
+func TestSSHCertificateDurationFlag(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"ssh", "cert"} {
+		for _, tc := range []struct {
+			flag string
+			want time.Duration
+		}{
+			{"", 20 * time.Minute},
+			{"5m", 5 * time.Minute},
+			{"299s", 0},
+			{"6h", 6 * time.Hour},
+			{"6h1s", 0},
+			{"0s", 0},
+			{"-1s", 0},
+			{"300.5s", 0},
+		} {
+			t.Run(command+"/"+tc.flag, func(t *testing.T) {
+				var options requestOptions
+				c := requestCommand(command, &options)
+				c.RunE = func(_ *cobra.Command, _ []string) error { return nil }
+				c.SilenceErrors = true
+				c.SilenceUsage = true
+				args := []string{"host", "--timeout", "45s"}
+				if command == "cert" {
+					args = append(args, "--out", "certificate")
+				}
+				if tc.flag != "" {
+					args = append(args, "--duration", tc.flag)
+				}
+				c.SetArgs(args)
+				err := c.Execute()
+				if tc.want == 0 {
+					if err == nil || !strings.Contains(err.Error(), "--duration") {
+						t.Fatalf("expected duration validation error, got %v", err)
+					}
+					return
+				}
+				if err != nil || options.duration != tc.want || options.timeout != 45*time.Second {
+					t.Fatalf("duration=%s timeout=%s err=%v", options.duration, options.timeout, err)
+				}
+			})
+		}
+	}
+}

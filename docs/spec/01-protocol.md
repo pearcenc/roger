@@ -79,7 +79,7 @@ Roger issues one certificate format: an Ed25519 user certificate signed by a P-2
 | 6 | Key ID | `string` | `roger:` followed by the request ID |
 | 7 | Valid principals | `string` | Packed sequence of `string`; exactly one in v1 |
 | 8 | Valid after | `uint64` | Approval time minus 60 seconds |
-| 9 | Valid before | `uint64` | Approval time plus 300 seconds ([04 section 2](04-ssh-policy-and-hosts.md)) |
+| 9 | Valid before | `uint64` | Approval time plus the signed `durationSeconds` ([04 section 2](04-ssh-policy-and-hosts.md)) |
 | 10 | Critical options | `string` | Packed sequence of (`string name`, `string data`) |
 | 11 | Extensions | `string` | Packed sequence of (`string name`, `string data`) |
 | 12 | Reserved | `string` | Empty |
@@ -126,7 +126,7 @@ Every application signature covers a message built from wire primitives that beg
 | Domain tag | Signed by | Verified by | Purpose |
 | --- | --- | --- | --- |
 | `roger.http-auth.v1` | Requester identity key, transport key | Broker | One HTTP request (section 6.2) |
-| `roger.request-intent.v1` | Requester identity key | Broker, phone | The certificate a requester asks for (section 7.2) |
+| `roger.request-intent.v2` | Requester identity key | Broker, phone | The certificate a requester asks for (section 7.2) |
 | `roger.secret-intent.v1` | Requester identity key | Broker, phone | The release or list a requester asks for (section 7.2) |
 
 An OpenSSH certificate prefix begins with the string `ssh-ed25519-cert-v01@openssh.com`, so it cannot collide with any tag. A fourth tag, `roger.secret-release.v1`, begins the context string of a sealed result (section 9.2). Nothing signs it.
@@ -275,6 +275,7 @@ For a certificate request, `POST /v1/requests` takes:
   "hostId": "storage-01",
   "account": "agent-ops",
   "sourceAddresses": ["100.64.0.10/32"],
+  "durationSeconds": 1200,
   "intentSignature": "<base64, 64 bytes>"
 }
 ```
@@ -329,7 +330,7 @@ A denied request carries `denialCode` in place of those members, and `denialReas
 | ID | Requirement |
 | --- | --- |
 | PRO-020 | `GET /v1/hosts` returns only the hosts that the caller's registry entry lists, with the members shown for each kind, plus the manifest digest. An entry of kind `vault` has only `id`, `name`, and `kind`. `accounts` is the list of accounts the caller may request on an `ssh` host under PRO-039, and is omitted when neither the manifest nor the registry restricts them. It MUST NOT return entries for other requesters or any phone policy. |
-| PRO-021 | `POST /v1/requests` MUST validate, for every request: `requesterId` equals the authenticated requester; `createdAt` is within 90 seconds of broker time; `expiresAt − createdAt` is between 30 and 300 seconds; the requester's registry entry lists the host (PRO-039); and `intentSignature` verifies over the intent message for the host's `kind` (PRO-024). For a host of kind `ssh` it MUST also validate: `publicKey` is a bare `ssh-ed25519` public key; `account` is present and valid under PRO-004; `sourceAddresses` satisfies PRO-047; the manifest and the registry entry permit the account (PRO-039); and `recipientKey`, `itemId`, and `itemName` are absent. For an entry of kind `vault` it applies PRO-049 and PRO-043 instead. No member has a default: a certificate request that lacks `account` or `sourceAddresses` is rejected with `bad_request` and never completed by the broker. The request ID is the idempotency key. Replaying a byte-identical body returns `200` with the current state. A different body under an existing ID returns `conflict`. A new request returns `201` and state `pending`. |
+| PRO-021 | `POST /v1/requests` MUST validate, for every request: `requesterId` equals the authenticated requester; `createdAt` is within 90 seconds of broker time; `expiresAt − createdAt` is between 30 and 300 seconds; the requester's registry entry lists the host (PRO-039); and `intentSignature` verifies over the intent message for the host's `kind` (PRO-024). For a host of kind `ssh` it MUST also validate: `publicKey` is a bare `ssh-ed25519` public key; `account` is present and valid under PRO-004; `sourceAddresses` satisfies PRO-047; `durationSeconds` is a whole number from 300 to 21,600 inclusive; the manifest and the registry entry permit the account (PRO-039); and `recipientKey`, `itemId`, and `itemName` are absent. For an entry of kind `vault` it applies PRO-049 and PRO-043 instead. No member has a default: a certificate request that lacks `account`, `sourceAddresses`, or `durationSeconds` is rejected with `bad_request` and never completed by the broker. The request ID is the idempotency key. Replaying a byte-identical body returns `200` with the current state. A different body under an existing ID returns `conflict`. A new request returns `201` and state `pending`. |
 | PRO-022 | `GET /v1/requests/{id}` returns state and decision metadata, including a certificate, a sealed result (PRO-051), or a denial's code and note, to the owning requester only. With `?wait=N`, where N is 0 to 30, the broker holds the response until the state is no longer `pending` or N seconds pass. |
 | PRO-047 | `sourceAddresses` is an array of 1 to 32 CIDRs (PRO-004): the source addresses the requester asks its certificate to be limited to. The array MUST be in canonical order, ascending by network address as an unsigned 32-bit integer and then by prefix length, and MUST NOT repeat an entry. A receiver validates the array and rejects one that is missing, empty, too long, out of order, or repeated, or that holds a non-canonical CIDR; it never sorts, deduplicates, or repairs it. Overlapping entries are permitted. The same array, joined with `,`, is the value signed in the intent (section 7.2) and the value of the certificate's `source-address` option (section 4.2). |
 
@@ -338,7 +339,7 @@ A denied request carries `denialCode` in place of those members, and `denialReas
 The requester signs one of two messages with its identity key. For a certificate request:
 
 ```text
-string  "roger.request-intent.v1"
+string  "roger.request-intent.v2"
 string  requestId
 string  audience
 string  requesterId
@@ -349,6 +350,7 @@ string  leaf public-key blob
 string  hostId
 string  account
 string  sourceAddresses  the request's CIDRs joined with ",", in the order sent
+uint32  durationSeconds  whole seconds of validity after approval
 ```
 
 For a secret request:
@@ -367,7 +369,7 @@ string  itemId           empty for a list
 string  itemName         empty for a list
 ```
 
-Each intent covers every member of its request body except `v` and the signature itself. Everything that authorizes something exists only inside it: the account and the source addresses of a certificate, and the item and the recipient key of a release.
+Each intent covers every member of its request body except `v` and the signature itself. Everything that authorizes something exists only inside it: the account, source addresses and duration of a certificate, and the item and recipient key of a release.
 
 Certificate requests use the broker’s exact advertised HTTPS origin as their audience. File approval exchange is not supported. The legacy `offline` wire vectors remain codec regression fixtures only.
 
@@ -492,7 +494,7 @@ A list request names a vault entry and carries the recipient key and neither ite
 | ID | Requirement |
 | --- | --- |
 | PRO-043 | `itemId` and `itemName` appear only in a secret request and MUST be both present or both absent. Both present asks for a release and both absent asks for the list. The broker applies this rule from the manifest and answers `bad_request` to a violation and to a name that fails PRO-005. The phone applies the same rule from its own policy. The intent message carries both values, or two empty strings when they are absent. |
-| PRO-049 | A secret request names a manifest entry of kind `vault` in `hostId` and carries `recipientKey`: the standard base64 of exactly 32 bytes, an X25519 public key that the requester generated for this request and uses for no other. It MUST NOT carry `publicKey`, `account`, or `sourceAddresses`, and a certificate request MUST NOT carry `recipientKey`. The broker and the phone each reject a request with a member of the other kind, and a recipient key of any other length. The requester keeps the private half in memory only and discards it when the request ends. |
+| PRO-049 | A secret request names a manifest entry of kind `vault` in `hostId` and carries `recipientKey`: the standard base64 of exactly 32 bytes, an X25519 public key that the requester generated for this request and uses for no other. It MUST NOT carry `publicKey`, `account`, `sourceAddresses`, or `durationSeconds`, and a certificate request MUST NOT carry `recipientKey`. The broker and the phone each reject a request with a member of the other kind, and a recipient key of any other length. The requester keeps the private half in memory only and discards it when the request ends. |
 
 ### 9.2 Sealing
 
@@ -750,7 +752,7 @@ These values are fixed by the protocol. None is a policy or configuration settin
 | Released plaintext | 32 KiB |
 | Sealed result | 32,816 bytes: the plaintext, a 32-byte encapsulated key, and a 16-byte tag |
 | 1Password read, from token unwrap to plaintext | 60 seconds |
-| Certificate validity | 300 seconds from approval |
+| Certificate validity | 300 to 21,600 signed whole seconds from approval. The CLI defaults to 1,200 seconds |
 | Certificate backdating | 60 seconds |
 | Request lifetime | 30 to 300 seconds |
 | Clock skew, for HTTP signatures, `createdAt`, and the phone against `serverTime` | 90 seconds |
