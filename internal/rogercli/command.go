@@ -42,7 +42,7 @@ func discoverCommand(vault *string) *cobra.Command {
 
 func newCommand(out, stderr io.Writer) *cobra.Command {
 	root := cli.Root("roger", "Request access with fresh phone approval", out, stderr)
-	root.Long = "Roger requests SSH access, private vault releases and AWS credentials. Every access request needs fresh phone approval.\n\nExit codes: 0 success; 1 usage/configuration; 2 denied; 3 expired; 4 result check failed; 5 broker/network. SSH and exec commands preserve child exit statuses."
+	root.Long = "Roger requests SSH access, private vault releases and AWS credentials. SSH certificates may be reused within their approved login window; other access requests need fresh phone approval.\n\nExit codes: 0 success; 1 usage/configuration; 2 denied; 3 expired; 4 result check failed; 5 broker/network. SSH and exec commands preserve child exit statuses."
 	root.AddGroup(&cobra.Group{ID: "setup", Title: "Setup:"}, &cobra.Group{ID: "ssh", Title: "SSH:"}, &cobra.Group{ID: "secrets", Title: "Secrets:"}, &cobra.Group{ID: "aws", Title: "AWS:"}, &cobra.Group{ID: "discovery", Title: "CLI discovery:"})
 	root.SetHelpCommandGroupID("discovery")
 	for _, cmd := range root.Commands() {
@@ -122,15 +122,57 @@ func (e *commandEnvironment) addSetup(root *cobra.Command) {
 }
 
 func (e *commandEnvironment) addSSH(root *cobra.Command) {
+	var hostsJSON bool
 	hosts := &cobra.Command{Use: "hosts", Short: "List available hosts and vault entries", Example: "roger hosts", Args: cobra.NoArgs, GroupID: "ssh", ValidArgsFunction: cobra.NoFileCompletions}
+	hosts.Flags().BoolVar(&hostsJSON, "json", false, "write the signed-in discovery response as JSON")
 	hosts.RunE = func(cmd *cobra.Command, _ []string) error {
 		c, runtime, err := e.load(true)
 		if err != nil {
 			return err
 		}
-		return cli.Exit(online(cmd.Context(), c, runtime, []string{"hosts"}, e.out, e.stderr))
+		args := []string{"hosts"}
+		if hostsJSON {
+			args = append(args, "--json")
+		}
+		return cli.Exit(online(cmd.Context(), c, runtime, args, e.out, e.stderr))
 	}
 	root.AddCommand(hosts)
+	var acquisition requestOptions
+	acquire := acquireCommand(&acquisition)
+	acquire.GroupID = "ssh"
+	acquire.RunE = func(cmd *cobra.Command, args []string) error {
+		config, runtime, err := e.load(true)
+		if err != nil {
+			return err
+		}
+		client, err := newBrokerClient(config)
+		if err != nil {
+			return err
+		}
+		return cli.Exit(onlineRequest(cmd.Context(), config, runtime, "acquire", args[0], acquisition, e.out, e.stderr, client))
+	}
+	root.AddCommand(acquire)
+	var accessID string
+	access := &cobra.Command{Use: "access", Short: "Check cached SSH access requests", Example: "roger access --id 00000000000000000000000000000001", Args: cobra.NoArgs, GroupID: "ssh", ValidArgsFunction: cobra.NoFileCompletions}
+	access.Flags().StringVar(&accessID, "id", "", "request ID (all cached requests when omitted)")
+	access.PreRunE = func(_ *cobra.Command, _ []string) error {
+		if accessID != "" && !requestPattern.MatchString(accessID) {
+			return errors.New("invalid --id")
+		}
+		return nil
+	}
+	access.RunE = func(cmd *cobra.Command, _ []string) error {
+		config, runtime, err := e.load(true)
+		if err != nil {
+			return err
+		}
+		client, err := newBrokerClient(config)
+		if err != nil {
+			return err
+		}
+		return cli.Exit(accessStatus(cmd.Context(), config, runtime, accessID, e.out, e.stderr, client))
+	}
+	root.AddCommand(access)
 	for _, name := range []string{"ssh", "cert"} {
 		var options requestOptions
 		c := requestCommand(name, &options)

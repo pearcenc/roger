@@ -332,9 +332,10 @@ flowchart TB
 
 `wire`, `sshcert`, `api` and `apns` import no other Roger package. `intents`
 validates a typed request and builds its canonical intent message for both the
-broker and `roger`. The CLI currently checks certificate responses in
-`rogercli`; it does not directly import `sshcert`. No Go package talks to
-1Password.
+broker and `roger`. The CLI checks certificate responses and keeps pending and
+issued SSH access in private requester runtime state so later invocations can
+finish or reuse the exact approved scope. It does not directly import `sshcert`.
+No Go package talks to 1Password.
 
 The broker loads its one JSON configuration and validates the embedded `hosts`
 array. There is no separate hosts file or requester file: phone-approved

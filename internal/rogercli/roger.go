@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -57,11 +58,31 @@ func sweep(root string, now time.Time) error {
 		if !requestPattern.MatchString(entry.Name()) || !entry.IsDir() {
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
+		remove := false
+		body, readErr := readFile(filepath.Join(root, entry.Name(), "request.json"), true)
+		if readErr == nil {
+			var request api.CertificateRequest
+			if json.Unmarshal(body, &request) != nil || request.RequestID != entry.Name() || request.ExpiresAt < uint64(now.Add(-24*time.Hour).Unix()) {
+				remove = true
+			} else {
+				var state accessRecord
+				stateBody, stateErr := readFile(filepath.Join(root, entry.Name(), "state.json"), true)
+				if stateErr == nil && json.Unmarshal(stateBody, &state) == nil && state.ValidBefore != 0 && state.ValidBefore <= uint64(now.Unix()) {
+					state.State = "expired"
+					removeCredentialFiles(filepath.Join(root, entry.Name()))
+					if err = writeState(filepath.Join(root, entry.Name()), state); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			remove = now.Sub(info.ModTime()) > time.Hour
 		}
-		if now.Sub(info.ModTime()) > time.Hour {
+		if remove {
 			if err = os.RemoveAll(filepath.Join(root, entry.Name())); err != nil {
 				return err
 			}
