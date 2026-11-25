@@ -5,9 +5,15 @@ release from an iPhone. The phone holds the SSH CA and vault credentials; a
 self-hosted broker queues requests and relays results. The requester CLI uses
 certificates for SSH or gives approved secret fields to a command it runs.
 
-The source version is **0.1.0**, defined in
-[`internal/version/VERSION`](internal/version/VERSION). The HTTP/wire protocol
-uses version 1 independently of the software release version.
+Roger's development version is **0.1.0**. The iPhone app and both Go binaries
+share [`internal/version/VERSION`](internal/version/VERSION). The HTTP/wire
+protocol uses version 1 independently of the software release version.
+
+Roger is a personal-use project through at least 1.0. The first planned live
+workflow is SSH access. Until 1.0, releases may break compatibility
+with older components, commands, configuration and stored data. For incompatible
+data changes, [reset the affected component](#reset-upgrade-and-remove) and set it
+up again.
 
 ## Components and requirements
 
@@ -361,8 +367,8 @@ profile limit what AWS allows. The broker never receives AWS credentials. The
 sign-in browser shows an HTTP warning for the loopback callback, and hardware-key
 MFA has not been observed. Enrollment and one release have been verified against
 a live test setup; wrong-identity denials and the other remaining live checks are
-open in [#0012](issues/0012-feature-med-in-progress-aws-roles-anywhere.md) and
-[#0019](issues/0019-story-med-in-progress-aws-enrollment-and-anchor-reconciliation.md).
+open in [#0012](issues/0012-feature-med-paused-aws-roles-anywhere.md) and
+[#0019](issues/0019-story-med-paused-aws-enrollment-and-anchor-reconciliation.md).
 The [proposed contracts](docs/spec/proposed/aws-roles-anywhere.md) have the full
 intended requirements.
 
@@ -379,14 +385,33 @@ requester usage. The sign-in compatibility check and retained generation records
 are under **Advanced AWS recovery**. The [device procedure](docs/testing/device.md#guided-aws-setup)
 tracks live enrollment and release validation.
 
-## Upgrade, back up and remove
+## Reset, upgrade and remove
 
-**Upgrade the broker.** Build the new binary and run `config validate` with it as
-the broker account. Stop the broker, copy the whole state directory to a
+For an incompatible pre-1.0 change, install the app and both Go binaries from
+the same release and reset affected state explicitly:
+
+- **iPhone.** Use **Settings → Device retirement → Erase all local Roger data**
+  while the existing app can still open its stores. After installing, pair the
+  phone again and reestablish SSH host trust, requester grants and vault
+  enrollment as applicable. The reset deletes Roger's local keys, including
+  its SSH CA, and leaves external services and host trust in place.
+- **Requester CLI.** Delete the selected Roger profile's config, identity and
+  runtime files, then re-register and rebuild its Roger known-hosts file from
+  trusted host keys. The default profile is under `~/.config/roger/`. With
+  `--config FILE`, verify the identity and known-hosts paths and remove only
+  files dedicated to the profile being reset.
+- **Broker.** Stop it, discard the incompatible data in its dedicated state
+  directory, and start with an empty, owner-only state directory. Update and
+  validate the broker configuration for the new release, then pair and enroll
+  again. Preserve external signing inputs and provider keys.
+
+**Upgrade with compatible state.** Build the new broker binary and run
+`config validate` with it as the broker account. Stop the broker, copy the
+whole state directory to a
 protected backup (the database with its `-wal` and `-shm` files, and
-`phone-ca/`), install the binary and start it. Database migrations apply at
-startup and only move forward. An older binary refuses a newer database
-(`unsupported database schema`), so rolling back means restoring the backup.
+`phone-ca/`), install the binary and start it. Keep any backup with the release
+that can read it. Install the app with the same signing identifiers to keep its
+keys and replace the requester binary to keep the existing profile.
 
 **Back up the state directory** while the broker is stopped. It holds no private
 keys or secret values in the clear, but it does hold phone and requester public
@@ -394,10 +419,6 @@ keys, enrollments, routing, request metadata, denial notes, push tokens, sealed
 ciphertext until each request's deadline, and any published catalogs, so keep
 the backup owner-only. Restoring an older copy also undoes later changes: check
 `roger-broker phone list` and repeat any phone revocation made after the backup.
-
-**Upgrade the app** by running `./build.sh --install` again with the same
-identifiers; the keys survive. **Upgrade `roger`** by replacing the binary; its
-identity and config stay in `~/.config/roger/`.
 
 **Revoke a phone** with `roger-broker phone revoke PHONE --config FILE`. Its
 pending requests expire immediately, but certificates it already issued stay

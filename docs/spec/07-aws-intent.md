@@ -2,7 +2,7 @@
 
 Roger implements the AWS credential-release path across the requester CLI,
 broker, phone approval queue and AWSAuth provider boundary under
-[#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md). Strict
+[#0012](../../issues/0012-feature-med-paused-aws-roles-anywhere.md). Strict
 request parsers, profile revisions, local profile/grant trust, protected key
 enrollment, fresh Roles Anywhere signing, request-bound HPKE delivery and durable
 ciphertext-only retry are implemented. The broker stores and relays no plaintext

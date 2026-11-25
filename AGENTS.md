@@ -27,6 +27,15 @@ observation, and labeling a version never marks an unrun check as passed.
 
 ## Implement and validate
 
+Roger is a personal-use project through at least 1.0. SSH is the first go-live
+workflow. Before 1.0, breaking changes to commands,
+protocols, configuration and persisted state are allowed. For incompatible
+state changes, discard the incompatible development data and document an
+explicit reset and fresh setup. Prefer **Erase all local Roger data** on
+the phone, delete the selected requester profile's local data, and start with
+an empty broker state directory when its state is incompatible. Keep resets
+operator-initiated. See the [reset procedures](README.md#reset-upgrade-and-remove).
+
 Keep `RogerCore` independent of UI, networking, Keychain and provider credentials.
 Keep the Wasm host in `OnePasswordCore`; the broker must never import the secret
 opening package or hold provider credentials. Preserve signing identifiers,
@@ -65,6 +74,6 @@ implementation or explicit decision and follow the tracker pruning rules.
 Keep secrets and detailed local run transcripts out of commit messages.
 
 `internal/version/VERSION` is the release-version source for both Go binaries
-and app packaging. Keep protocol version 1 and database schema versions separate
+and app packaging. Track wire protocol and database schema versions separately
 from the software release version. A release/version change does not authorize
 publishing, tagging, installing or changing a running deployment by itself.

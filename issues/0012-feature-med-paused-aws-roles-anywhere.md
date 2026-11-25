@@ -39,7 +39,7 @@ local-reset and fixed-workspace simplification (#0021) is documented in
 (#0022) was observed
 on the physical iPhone through a durable synthetic-profile rejection and relaunch.
 The enrollment implementation slice remains
-[#0019](0019-story-med-in-progress-aws-enrollment-and-anchor-reconciliation.md):
+[#0019](0019-story-med-paused-aws-enrollment-and-anchor-reconciliation.md):
 the phone observed live anchor replacement and readback. The authentication
 attempt exposed a local verification-state bug, which is fixed in source.
 A subsequent explicit reconciliation on the iPhone verified live

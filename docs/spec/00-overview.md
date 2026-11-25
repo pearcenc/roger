@@ -3,9 +3,9 @@
 Roger lets one operator approve short-lived SSH access and 1Password secret releases from an iPhone. It is built for a single homelab: one operator, one phone, a handful of hosts and agents. The phone is the SSH certificate authority: its Secure Enclave key signs OpenSSH user certificates for keys that agents generate and keep. A self-hosted broker queues requests and relays results; it never holds the privileged CA key. A secret release needs no host: after an approval the phone itself reads the named item from 1Password and sends it to the requester sealed, so that the broker relays it without being able to read it.
 
 This specification describes Roger 0.1's current behavior. Software release
-version 0.1.0 is independent of the version-1 wire protocol. Open work and
-unverified scenarios live in the repository issue tracker; validation procedures
-are in [the testing guide](../testing/README.md).
+version 0.1.0 is independent of the version-1 wire protocol. The
+[issue tracker](../../issues/README.md) lists open work in priority order.
+Validation procedures are in [the testing guide](../testing/README.md).
 
 ## Documents
 
@@ -30,7 +30,7 @@ are in [the testing guide](../testing/README.md).
 The [AWS Roles Anywhere design draft](proposed/aws-roles-anywhere.md) records
 proposed contracts for runtime phone enrollment and temporary credential release.
 It is not part of the implemented 0.1 specification; implementation and validation
-are tracked in [#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
+are tracked in [#0012](../../issues/0012-feature-med-paused-aws-roles-anywhere.md).
 
 ## Conventions
 

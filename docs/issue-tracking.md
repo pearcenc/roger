@@ -12,12 +12,17 @@ NNNN-<type>-<importance>-<state>-<slug>.md
 
 - Type: `feature`, `story`, or `bug`.
 - Importance: `low`, `med`, or `high`.
-- State: `new`, `in-progress`, or `closed`.
+- State: `new`, `in-progress`, `paused`, or `closed`.
 - Slug: a short description in kebab case.
 
 The filename is authoritative. Do not repeat type, importance or state in the
 body. Use `git mv` for transitions of tracked files and update links when a name
 changes. Reference stable issue numbers in prose and dependencies.
+
+Use `paused` for open work the operator has explicitly put on hold. Keep its
+acceptance criteria and importance, and exclude it from the active roadmap
+until the operator resumes it. Update affected issue filenames when pausing
+or resuming an entire feature.
 
 ## IDs and dependencies
 
@@ -30,7 +35,8 @@ never inferred from the surviving files; closed items may have been pruned.
 feature is a capability umbrella; its independently deliverable stories depend
 on its number. Feature membership is not a prerequisite for starting a story;
 other story/bug prerequisites must finish first. Dependencies must be acyclic.
-No separate roadmap or milestone status duplicates the tracker.
+The tracker index in [issues/README.md](../issues/README.md) gives the current
+priority order. Issue filenames remain authoritative for state.
 
 ## Types and importance
 
