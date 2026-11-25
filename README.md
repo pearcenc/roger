@@ -73,6 +73,23 @@ Keep bundle/team/keychain identifiers stable across upgrades. The
 policy bundling and identity-change protection. `BUILD_NUMBER` overrides the
 app's build number; the release version comes from the shared version file.
 
+## Agent skill sources
+
+Roger includes standalone personal-skill sources for
+[Codex](integrations/codex/roger/SKILL.md) and
+[Claude Code](integrations/claude/roger/SKILL.md). Copy them into the personal
+skill locations supported by each tool; do not merge them into `AGENTS.md` or
+`CLAUDE.md`:
+
+```text
+integrations/codex/roger/SKILL.md  -> ~/.agents/skills/roger/SKILL.md
+integrations/claude/roger/SKILL.md -> ~/.claude/skills/roger/SKILL.md
+```
+
+The two files intentionally use only portable Agent Skills frontmatter and keep
+deployment inventory out of the instructions. Configuration management may copy
+them into place, but the Roger repository remains their source of truth.
+
 ## Deploy the broker
 
 Run the broker under a dedicated account that no agent uses. It listens on
