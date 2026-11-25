@@ -152,7 +152,7 @@ func TestMessageVectors(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, other := range []string{"roger.http-auth.v1", "roger.request-intent.v1", "roger.secret-intent.v1", "unknown"} {
+				for _, other := range []string{"roger.http-auth.v1", "roger.request-intent.v2", "roger.secret-intent.v1", "unknown"} {
 					if other == string(tag) {
 						continue
 					}

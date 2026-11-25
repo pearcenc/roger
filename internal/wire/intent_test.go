@@ -108,6 +108,7 @@ func TestCertificateVectors(t *testing.T) {
 				}
 				mutations := []func(*CertificateIntentFields){
 					func(f *CertificateIntentFields) { f.Account = "deploy" },
+					func(f *CertificateIntentFields) { f.DurationSeconds = 601 },
 					func(f *CertificateIntentFields) { f.SourceAddresses = []string{"203.0.113.0/24"} },
 					func(f *CertificateIntentFields) { f.Audience = "https://other.example" },
 					func(f *CertificateIntentFields) { f.RequestID = strings.Repeat("f", 32) },
@@ -129,8 +130,8 @@ func TestCertificateVectors(t *testing.T) {
 						t.Fatal("changed field verified")
 					}
 				}
-				for _, tag := range []string{"roger.secret-intent.v1", "roger.http-auth.v1", "unknown"} {
-					wrongDomain := bytes.Replace(intent.Message(), []byte("roger.request-intent.v1"), []byte(tag), 1)
+				for _, tag := range []string{"roger.request-intent.v1", "roger.secret-intent.v1", "roger.http-auth.v1", "unknown"} {
+					wrongDomain := bytes.Replace(intent.Message(), []byte("roger.request-intent.v2"), []byte(tag), 1)
 					if ed25519.Verify(public, wrongDomain, vector.Signature) {
 						t.Fatal("changed domain verified")
 					}

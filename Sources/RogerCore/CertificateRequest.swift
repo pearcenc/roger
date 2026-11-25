@@ -16,9 +16,10 @@ public struct CertificateRequest: Codable, Equatable, Sendable {
     public let hostId: String
     public let account: String
     public let sourceAddresses: [String]
+    public let durationSeconds: UInt32
     public let intentSignature: String
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case v, requestId, requesterId, createdAt, expiresAt, reason, publicKey, hostId, account, sourceAddresses, intentSignature
+        case v, requestId, requesterId, createdAt, expiresAt, reason, publicKey, hostId, account, sourceAddresses, durationSeconds, intentSignature
     }
     public init(from decoder: Decoder) throws {
         try rejectUnknown(decoder, CodingKeys.allCases.map(\.rawValue))
@@ -33,6 +34,8 @@ public struct CertificateRequest: Codable, Equatable, Sendable {
         hostId = try c.decode(String.self, forKey: .hostId)
         account = try c.decode(String.self, forKey: .account)
         sourceAddresses = try c.decode([String].self, forKey: .sourceAddresses)
+        durationSeconds = try c.decode(UInt32.self, forKey: .durationSeconds)
+        guard CertificateIntent.durationRange.contains(durationSeconds) else { throw ApprovalError.invalidRequest }
         intentSignature = try c.decode(String.self, forKey: .intentSignature)
     }
     public static func load(_ data: Data, audience: String) throws -> Self {
@@ -49,7 +52,7 @@ public struct CertificateRequest: Codable, Equatable, Sendable {
         guard key.algorithm == "ssh-ed25519" else { throw ApprovalError.invalidRequest }
         return try CertificateIntent(.init(requestId: requestId, audience: audience, requesterId: requesterId,
             createdAt: createdAt, expiresAt: expiresAt, reason: reason, leafKey: key.rawRepresentation,
-            hostId: hostId, account: account, sourceAddresses: sourceAddresses))
+            hostId: hostId, account: account, sourceAddresses: sourceAddresses, durationSeconds: durationSeconds))
     }
     public func checkTime(_ now: UInt64) throws {
         guard now < expiresAt else { throw ApprovalError.expired }
@@ -102,10 +105,10 @@ public struct CertificateReview: Sendable {
         let prefix = try SSHCertificatePrefix(requestId: request.requestId,
             leafKey: SSHPublicKey(text: request.publicKey), hostID: host.id,
             account: SSHAccount(request.account), sources: SourceAddresses(request.sourceAddresses),
-            approvalTime: now, caKey: SSHPublicKey(p256: signer.publicKey))
+            approvalTime: now, durationSeconds: request.durationSeconds, caKey: SSHPublicKey(p256: signer.publicKey))
         let decoded = try SSHCertificate.decodePrefix(prefix.data)
         guard decoded.principal == principal, decoded.sources.values == request.sourceAddresses,
-              decoded.validAfter == now - 60, decoded.validBefore == now + 300 else { throw ApprovalError.invalidRequest }
+              decoded.validAfter == now - 60, decoded.validBefore == now + UInt64(request.durationSeconds) else { throw ApprovalError.invalidRequest }
         let der = try await signer.sign(prefix.data, reason: "Approve SSH login as \(request.account) on \(host.id)")
         return try prefix.sign(usingDER: { _ in der })
     }

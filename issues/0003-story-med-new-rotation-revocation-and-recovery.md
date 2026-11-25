@@ -2,7 +2,6 @@
 
 **Found:** 0.1 cleanup of deferred work and current source review
 **Affects:** Phone keys, broker administration and SSH host trust
-**Depends on:** #0001
 
 ## What happens
 
@@ -24,6 +23,8 @@ access, and revocation must take effect at the correct boundary.
 - Revoke a certificate through a host KRL and revoke a phone at the broker.
   Confirm issued-certificate lifetime and token custody stay distinct.
 - Verify exported CA fingerprint comparisons and separation of host/user CAs.
-- Perform destructive biometric/key invalidation last, after other device work;
-  verify new enrollment requirements and preserve a working recovery path.
+- Perform the destructive biometric/key invalidation drill last, after the
+  phone custody checks in #0001 and other device work. Verify new enrollment
+  requirements and preserve a working recovery path. Independent SSH recovery,
+  rotation and revocation checks can proceed before this drill.
 - Record actual host/device outcomes; do not claim unrun variants.

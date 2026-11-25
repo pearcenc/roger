@@ -28,12 +28,13 @@ public struct SSHCertificatePrefix: Sendable {
 
     public init(requestId: String, leafKey: SSHPublicKey, hostID: String,
                 account: SSHAccount, sources: SourceAddresses, approvalTime: UInt64,
-                caKey: SSHPublicKey,
+                durationSeconds: UInt32, caKey: SSHPublicKey,
                 randomBytes: (Int) throws -> Data = SSHCertificatePrefix.systemRandomBytes) throws {
         guard requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil,
               leafKey.algorithm == "ssh-ed25519", caKey.algorithm == "ecdsa-sha2-nistp256",
               CertificateIntent.identifier(hostID),
-              approvalTime >= 60, approvalTime <= UInt64.max - 300 else { throw WireError.invalid }
+              CertificateIntent.durationRange.contains(durationSeconds),
+              approvalTime >= 60, approvalTime <= UInt64.max - UInt64(durationSeconds) else { throw WireError.invalid }
         let nonce = try randomBytes(32)
         guard nonce.count == 32 else { throw WireError.invalid }
         var serial: UInt64 = 0
@@ -45,7 +46,7 @@ public struct SSHCertificatePrefix: Sendable {
         let expected = SSHCertificateContents(
             nonce: nonce, leafKey: leafKey, serial: serial, requestId: requestId,
             principal: hostID + ":" + account.value,
-            validAfter: approvalTime - 60, validBefore: approvalTime + 300,
+            validAfter: approvalTime - 60, validBefore: approvalTime + UInt64(durationSeconds),
             sources: sources, caKey: caKey)
         let encoded = try CertificateCodec.encode(expected)
         // Validate the exact buffer before a caller can present it to a signer.

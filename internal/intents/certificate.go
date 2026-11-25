@@ -20,5 +20,10 @@ func Certificate(r api.CertificateRequest, audience string) (*wire.CertificateIn
 	if ssh.Unmarshal(key.Marshal(), &raw) != nil {
 		return nil, api.ErrInvalid
 	}
-	return wire.NewCertificateIntent(wire.CertificateIntentFields{RequestID: r.RequestID, Audience: audience, RequesterID: r.RequesterID, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Reason: r.Reason, LeafKey: raw.Key, HostID: r.HostID, Account: r.Account, SourceAddresses: r.SourceAddresses})
+	return wire.NewCertificateIntent(wire.CertificateIntentFields{
+		RequestID: r.RequestID, Audience: audience, RequesterID: r.RequesterID,
+		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Reason: r.Reason,
+		LeafKey: raw.Key, HostID: r.HostID, Account: r.Account,
+		SourceAddresses: r.SourceAddresses, DurationSeconds: r.DurationSeconds,
+	})
 }

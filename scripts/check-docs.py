@@ -6,7 +6,7 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-ISSUE = re.compile(r'(\d{4})-(feature|story|bug)-(low|med|high)-(new|in-progress|closed)-[a-z0-9]+(?:-[a-z0-9]+)*\.md')
+ISSUE = re.compile(r'(\d{4})-(feature|story|bug)-(low|med|high)-(new|in-progress|paused|closed)-[a-z0-9]+(?:-[a-z0-9]+)*\.md')
 
 
 def prose(text):

@@ -61,20 +61,23 @@ public struct CertificateIntentFields: Codable, Sendable {
     public var hostId: String
     public var account: String
     public var sourceAddresses: [String]
+    public var durationSeconds: UInt32
 
     public init(requestId: String, audience: String, requesterId: String,
                 createdAt: UInt64, expiresAt: UInt64, reason: String, leafKey: Data,
-                hostId: String, account: String, sourceAddresses: [String]) {
+                hostId: String, account: String, sourceAddresses: [String], durationSeconds: UInt32) {
         self.requestId = requestId; self.audience = audience; self.requesterId = requesterId
         self.createdAt = createdAt; self.expiresAt = expiresAt; self.reason = reason
         self.leafKey = leafKey; self.hostId = hostId; self.account = account
         self.sourceAddresses = sourceAddresses
+        self.durationSeconds = durationSeconds
     }
 }
 
 /// Canonical PRO-024 signing bytes after field validation. The caller still
 /// checks clock skew, enrollment, the configured host kind, and authorization.
 public struct CertificateIntent: Sendable {
+    static let durationRange: ClosedRange<UInt32> = 300...21_600
     public let message: Data
     public init(_ fields: CertificateIntentFields) throws {
         guard fields.requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil,
@@ -82,6 +85,7 @@ public struct CertificateIntent: Sendable {
               Self.audience(fields.audience), fields.leafKey.count == 32,
               fields.expiresAt >= fields.createdAt,
               (30...300).contains(fields.expiresAt - fields.createdAt),
+              Self.durationRange.contains(fields.durationSeconds),
               Self.reason(fields.reason) else { throw WireError.invalid }
         let account = try SSHAccount(fields.account)
         let sources = try SourceAddresses(fields.sourceAddresses)
@@ -89,7 +93,7 @@ public struct CertificateIntent: Sendable {
         try key.string("ssh-ed25519")
         try key.string(fields.leafKey)
         var wire = SSHWireEncoder()
-        for value in ["roger.request-intent.v1", fields.requestId, fields.audience, fields.requesterId] {
+        for value in ["roger.request-intent.v2", fields.requestId, fields.audience, fields.requesterId] {
             try wire.string(value)
         }
         wire.uint64(fields.createdAt)
@@ -97,6 +101,7 @@ public struct CertificateIntent: Sendable {
         try wire.string(fields.reason)
         try wire.string(key.data)
         for value in [fields.hostId, account.value, sources.joined] { try wire.string(value) }
+        wire.uint32(fields.durationSeconds)
         message = wire.data
     }
     static func reason(_ value: String) -> Bool {

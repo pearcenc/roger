@@ -12,6 +12,7 @@ import (
 
 	"github.com/joshpearce/roger/internal/api"
 	"github.com/joshpearce/roger/internal/sshcert"
+	"github.com/joshpearce/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -169,6 +170,11 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		decodeErr := api.Decode(stored.Body, &request)
 		leaf, keyErr := parseKey(request.PublicKey)
 		if err != nil || decodeErr != nil || keyErr != nil || certificate.CertType != ssh.UserCert || !bytes.Equal(certificate.Key.Marshal(), leaf.Marshal()) || certificate.KeyId != "roger:"+id || ssh.FingerprintSHA256(certificate.SignatureKey) != c.CAFingerprint || certificate.ValidBefore <= s.now() {
+			problem(w, 400, "bad_request", "")
+			return
+		}
+		if !wire.ValidCertificateDuration(request.DurationSeconds) ||
+			certificate.ValidBefore-certificate.ValidAfter != uint64(request.DurationSeconds)+wire.CertificateBackdateSeconds {
 			problem(w, 400, "bad_request", "")
 			return
 		}

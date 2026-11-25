@@ -3,9 +3,9 @@
 Roger lets one operator approve short-lived SSH access and 1Password secret releases from an iPhone. It is built for a single homelab: one operator, one phone, a handful of hosts and agents. The phone is the SSH certificate authority: its Secure Enclave key signs OpenSSH user certificates for keys that agents generate and keep. A self-hosted broker queues requests and relays results; it never holds the privileged CA key. A secret release needs no host: after an approval the phone itself reads the named item from 1Password and sends it to the requester sealed, so that the broker relays it without being able to read it.
 
 This specification describes Roger 0.1's current behavior. Software release
-version 0.1.0 is independent of the version-1 wire protocol. Open work and
-unverified scenarios live in the repository issue tracker; validation procedures
-are in [the testing guide](../testing/README.md).
+version 0.1.0 is independent of the version-1 wire protocol. The
+[issue tracker](../../issues/README.md) lists open work in priority order.
+Validation procedures are in [the testing guide](../testing/README.md).
 
 ## Documents
 
@@ -30,7 +30,7 @@ are in [the testing guide](../testing/README.md).
 The [AWS Roles Anywhere design draft](proposed/aws-roles-anywhere.md) records
 proposed contracts for runtime phone enrollment and temporary credential release.
 It is not part of the implemented 0.1 specification; implementation and validation
-are tracked in [#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
+are tracked in [#0012](../../issues/0012-feature-med-paused-aws-roles-anywhere.md).
 
 ## Conventions
 
@@ -108,7 +108,7 @@ Secret release stands beside these four and shares only the request queue with t
 | Transport key | The phone's Secure Enclave P-256 key that authenticates HTTP requests |
 | Requester identity key | A requester's long-lived Ed25519 key for HTTP authentication and intent signatures |
 | Intent | The requester-signed canonical statement of what is requested |
-| Certificate shape | The one fixed set of certificate options and validity that Roger issues: an interactive shell, with a source restriction, for 300 seconds |
+| Certificate shape | The one set of certificate options Roger issues for shell access, with a source restriction and a signed, bounded login window |
 | Host manifest | The broker's operator-edited list of hosts and vault entries, the accounts that may be requested on each host where it restricts them, and the phone CA that serves each, used for discovery and routing |
 | Phone policy | The phone's own trusted list of requester keys, the requesters that may ask for each host or vault entry, each host's unique ID, optional guardrails, and each vault entry's 1Password vault ID; bootstrapped at build time and extended by explicit local requester enrollment. It never holds a token |
 | Guardrail | An optional phone-policy list, `allowedAccounts` or `allowedSourceCIDRs`, that bounds what a requester may ask for on a host. Absent, it restricts nothing and the operator decides; empty, it permits nothing |
@@ -141,7 +141,7 @@ These decisions constrain the current implementation. A behavior change updates 
 | D10 | Broker storage | SQLite in WAL mode through a pure-Go driver, plus protected files | Portable across macOS and Linux service accounts without cgo |
 | D11 | Idempotency key | The requester-chosen request ID | It is already random and bound into the intent |
 | D12 | Requester provenance | An enrolled intent signature is mandatory; unsigned requests cannot be approved | A compromised broker cannot relabel a request as a known machine |
-| D13 | Certificate validity | 300 seconds from approval, with 60 seconds backdating; fixed constants | Fixed bounded login window |
+| D13 | Certificate validity | 300 to 21,600 signed seconds from approval, with 60 seconds backdating. The CLI defaults to 1,200 seconds | The operator reviews the bounded login window |
 | D14 | `RogerCore` dependencies | Foundation and CryptoKit only; the one third-party package, WasmKit, is confined to `OnePasswordCore` | CryptoKit supplies hashing, signature verification, and HPKE sealing on macOS and iOS; key use and vault reads stay injected |
 | D15 | Minimum iOS | iOS 18.0 | Observation and current SwiftUI; earlier versions are untested |
 | D16 | Diagram notation | Mermaid UML in Markdown | Renders in common repository viewers without a build step |

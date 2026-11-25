@@ -10,7 +10,7 @@ durable enrollment/reconciliation engine now implements the public state and
 synthetic failure boundary for #0019, but has no SSO/bootstrap or AWS provider
 adapter. The separate SSO check below
 can contact Identity Center only during an explicit phone compatibility attempt. This document records the agreed
-extension for feature [#0012](../../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
+extension for feature [#0012](../../../issues/0012-feature-med-paused-aws-roles-anywhere.md).
 It does not change Roger 0.1's supported requests, routes or trust contracts.
 `AWS` IDs below reserve proposed requirements; implementation must promote the
 applicable contracts together with code and tests. Existing requirement IDs,

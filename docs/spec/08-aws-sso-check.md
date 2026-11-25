@@ -4,7 +4,7 @@ Roger implements an explicit Identity Center sign-in compatibility check for an
 accepted AWS profile. It is an observation tool for AWS-007/012, not AWS key
 enrollment, requester authorization or credential release. The implemented contract
 and observed compatibility are described here; remaining authentication and key
-enrollment work remains under [#0012](../../issues/0012-feature-med-in-progress-aws-roles-anywhere.md).
+enrollment work remains under [#0012](../../issues/0012-feature-med-paused-aws-roles-anywhere.md).
 The [Roles Anywhere design](proposed/aws-roles-anywhere.md) remains a proposal for
 the later enrollment/issuance pipeline.
 

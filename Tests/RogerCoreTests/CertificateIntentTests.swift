@@ -72,6 +72,7 @@ private func vectors(_ name: String) throws -> [IntentVector] {
             #expect(key.isValidSignature(signature, for: intent.message))
             let mutations: [(inout CertificateIntentFields) -> Void] = [
                 { $0.account = "deploy" },
+                { $0.durationSeconds = 601 },
                 { $0.sourceAddresses = ["203.0.113.0/24"] },
                 { $0.audience = "https://other.example" },
                 { $0.requestId = String(repeating: "f", count: 32) },
@@ -87,9 +88,9 @@ private func vectors(_ name: String) throws -> [IntentVector] {
                 mutate(&fields)
                 #expect(try !key.isValidSignature(signature, for: CertificateIntent(fields).message))
             }
-            for tag in ["roger.secret-intent.v1", "roger.http-auth.v1", "unknown"] {
+            for tag in ["roger.request-intent.v1", "roger.secret-intent.v1", "roger.http-auth.v1", "unknown"] {
                 var wrongTag = SSHWireEncoder(); try wrongTag.string(tag)
-                var originalTag = SSHWireEncoder(); try originalTag.string("roger.request-intent.v1")
+                var originalTag = SSHWireEncoder(); try originalTag.string("roger.request-intent.v2")
                 let changed = wrongTag.data + intent.message.dropFirst(originalTag.data.count)
                 #expect(!key.isValidSignature(signature, for: changed))
             }

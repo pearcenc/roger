@@ -4,6 +4,7 @@
       "account": "agent-ops",
       "audience": "https://broker.example",
       "createdAt": 1794480000,
+      "durationSeconds": 1200,
       "expiresAt": 1794480300,
       "hostId": "test-host",
       "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
@@ -14,16 +15,17 @@
         "192.0.2.10/32"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAATUm90YXRlIHN0b3JhZ2UgbG9ncwAAADMAAAALc3NoLWVkMjU1MTkAAAAgLLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvUAAAAJdGVzdC1ob3N0AAAACWFnZW50LW9wcwAAAA0xOTIuMC4yLjEwLzMy",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYyAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAATUm90YXRlIHN0b3JhZ2UgbG9ncwAAADMAAAALc3NoLWVkMjU1MTkAAAAgLLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvUAAAAJdGVzdC1ob3N0AAAACWFnZW50LW9wcwAAAA0xOTIuMC4yLjEwLzMyAAAEsA==",
     "name": "one-source",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
-    "signature": "CxPmJZ2VH6/o7rNLCDn+g0gpLnoS6FHXJyjZqmJ4ZZVO9MbLX2VhZz7HZtWxxVTJhIhIyKew9/nY/YPM+K3UCw=="
+    "signature": "dC7rxVOWyAdqq/5WRQ9z9C7a/t4pVcdtWr6VQ7idyfEBVtIb8+pRH92WRIxDuLN8e87EpCwiLn6TDUzjsAMKBQ=="
   },
   {
     "fields": {
       "account": "agent-ops",
       "audience": "https://broker.example:8443",
       "createdAt": 1794480000,
+      "durationSeconds": 21600,
       "expiresAt": 1794480300,
       "hostId": "test-host",
       "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
@@ -35,16 +37,17 @@
         "198.51.100.0/24"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAG2h0dHBzOi8vYnJva2VyLmV4YW1wbGU6ODQ0MwAAAAp0ZXN0LWFnZW50AAAAAGr1l4AAAAAAavWYrAAAABJBcHByb3ZlIGNhZsOpIPCflJEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAICyzpBdc2IopXoX7WLTvVD6ptKvRfGlTxc4g6n2G1qr1AAAACXRlc3QtaG9zdAAAAAlhZ2VudC1vcHMAAAAdMTkyLjAuMi4xMC8zMiwxOTguNTEuMTAwLjAvMjQ=",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYyAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAG2h0dHBzOi8vYnJva2VyLmV4YW1wbGU6ODQ0MwAAAAp0ZXN0LWFnZW50AAAAAGr1l4AAAAAAavWYrAAAABJBcHByb3ZlIGNhZsOpIPCflJEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAICyzpBdc2IopXoX7WLTvVD6ptKvRfGlTxc4g6n2G1qr1AAAACXRlc3QtaG9zdAAAAAlhZ2VudC1vcHMAAAAdMTkyLjAuMi4xMC8zMiwxOTguNTEuMTAwLjAvMjQAAFRg",
     "name": "several-sources",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
-    "signature": "yR9xjoAKdRVqhAHtsIeAfDEWuBqOdI/uvuZ8A4/3yNSKABf6mxvCdAx/qJK/dfMMBCGbOXTnSJCO+2EAUJgiBw=="
+    "signature": "TQXbNVr9E1PeLYxHXtW2kucvPQbS+64TERUaBBm0vF0LJEAY2iMrKWrgk8q3q4GCfoiUtnSP00+Hc8ekqLnIBw=="
   },
   {
     "fields": {
       "account": "agent-ops",
       "audience": "https://broker.example",
       "createdAt": 1794480000,
+      "durationSeconds": 300,
       "expiresAt": 1794480300,
       "hostId": "test-host",
       "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
@@ -58,16 +61,17 @@
         "255.255.255.255/32"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAAAAAAMwAAAAtzc2gtZWQyNTUxOQAAACAss6QXXNiKKV6F+1i071Q+qbSr0XxpU8XOIOp9htaq9QAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAMzAuMC4wLjAvMCwxMC4wLjAuMC84LDEwLjEuMC4wLzE2LDI1NS4yNTUuMjU1LjI1NS8zMg==",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYyAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAFmh0dHBzOi8vYnJva2VyLmV4YW1wbGUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAAAAAAMwAAAAtzc2gtZWQyNTUxOQAAACAss6QXXNiKKV6F+1i071Q+qbSr0XxpU8XOIOp9htaq9QAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAMzAuMC4wLjAvMCwxMC4wLjAuMC84LDEwLjEuMC4wLzE2LDI1NS4yNTUuMjU1LjI1NS8zMgAAASw=",
     "name": "overlap",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
-    "signature": "rjpOrWuLcBZkCokk5jZRvEM4Xojz/6zTEFHKbjkEk367wnc/kQgQDMASkLTgLXiyfCSh8LSJB/buEdGW7IanDA=="
+    "signature": "PYyf2tbfkvtDtOcNnJDUOFfLvKVX2f1YD7FpbGaF8HAbD+1ebnuCOszkOMLQD73luSIqrH6CNQuegXVObVvECA=="
   },
   {
     "fields": {
       "account": "agent-ops",
       "audience": "offline",
       "createdAt": 1794480000,
+      "durationSeconds": 600,
       "expiresAt": 1794480300,
       "hostId": "test-host",
       "leafKey": "LLOkF1zYiilehftYtO9UPqm0q9F8aVPFziDqfYbWqvU=",
@@ -79,9 +83,9 @@
         "192.0.2.0/32"
       ]
     },
-    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYxAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAB29mZmxpbmUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAPTWFudWFsIGV4Y2hhbmdlAAAAMwAAAAtzc2gtZWQyNTUxOQAAACAss6QXXNiKKV6F+1i071Q+qbSr0XxpU8XOIOp9htaq9QAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAGTE5Mi4wLjIuMC8yNCwxOTIuMC4yLjAvMzI=",
+    "message": "AAAAF3JvZ2VyLnJlcXVlc3QtaW50ZW50LnYyAAAAIDAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmAAAAB29mZmxpbmUAAAAKdGVzdC1hZ2VudAAAAABq9ZeAAAAAAGr1mKwAAAAPTWFudWFsIGV4Y2hhbmdlAAAAMwAAAAtzc2gtZWQyNTUxOQAAACAss6QXXNiKKV6F+1i071Q+qbSr0XxpU8XOIOp9htaq9QAAAAl0ZXN0LWhvc3QAAAAJYWdlbnQtb3BzAAAAGTE5Mi4wLjIuMC8yNCwxOTIuMC4yLjAvMzIAAAJY",
     "name": "offline",
     "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPh6f49ez7IFflTp8O9adGewCNKywXQg7Zap0BdlrjC",
-    "signature": "iVwfAg5O6787pux2GdbjZXjBT9sGOh/Nw++kDq5g4LRq0ZPxhfuQUEUrhJSQ4gH1arP8MBVLAgh9hhAkphPJAA=="
+    "signature": "0yh1vCFck95/VDAG6N9GdH09H1dCPCE7HwhVt+zD0jZiSvHCmqot8lWf7ElWGJrBux4HXeZNuoCDLbu5SPqrAQ=="
   }
 ]

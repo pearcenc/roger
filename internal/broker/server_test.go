@@ -155,7 +155,7 @@ func (b *testBroker) register(t *testing.T) {
 func (b *testBroker) request(t *testing.T, id string) api.CertificateRequest {
 	t.Helper()
 	leaf := makeKey(t, false)
-	r := api.CertificateRequest{V: 1, RequestID: strings.Repeat(id, 32), RequesterID: "test-agent", CreatedAt: b.clock.Load(), ExpiresAt: b.clock.Load() + 300, Reason: "NEVER LOG REASON", PublicKey: string(ssh.MarshalAuthorizedKey(leaf.signer.PublicKey())), HostID: "test-host", Account: "agent", SourceAddresses: []string{"192.0.2.9/32"}}
+	r := api.CertificateRequest{V: 1, RequestID: strings.Repeat(id, 32), RequesterID: "test-agent", CreatedAt: b.clock.Load(), ExpiresAt: b.clock.Load() + 300, Reason: "NEVER LOG REASON", PublicKey: string(ssh.MarshalAuthorizedKey(leaf.signer.PublicKey())), HostID: "test-host", Account: "agent", SourceAddresses: []string{"192.0.2.9/32"}, DurationSeconds: wire.DefaultCertificateDurationSeconds}
 	intent, err := intents.Certificate(r, b.config.AdvertisedOrigin)
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func (b *testBroker) certificate(t *testing.T, r api.CertificateRequest, serial 
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert := &ssh.Certificate{Key: leaf, Serial: serial, CertType: ssh.UserCert, KeyId: "roger:" + r.RequestID, ValidPrincipals: []string{"test-host:agent"}, ValidAfter: b.clock.Load() - 60, ValidBefore: b.clock.Load() + 300, Permissions: ssh.Permissions{CriticalOptions: map[string]string{"source-address": "192.0.2.9/32"}, Extensions: map[string]string{"permit-pty": ""}}}
+	cert := &ssh.Certificate{Key: leaf, Serial: serial, CertType: ssh.UserCert, KeyId: "roger:" + r.RequestID, ValidPrincipals: []string{"test-host:agent"}, ValidAfter: b.clock.Load() - wire.CertificateBackdateSeconds, ValidBefore: b.clock.Load() + uint64(r.DurationSeconds), Permissions: ssh.Permissions{CriticalOptions: map[string]string{"source-address": "192.0.2.9/32"}, Extensions: map[string]string{"permit-pty": ""}}}
 	if err = cert.SignCert(rand.Reader, b.ca.signer); err != nil {
 		t.Fatal(err)
 	}

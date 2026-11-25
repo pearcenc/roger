@@ -104,12 +104,12 @@ def generated(producer='all'):
         mutations[name] = b''.join(edited)
 
     # Independently expected issuance prefixes: preserve the reference nonce,
-    # leaf, serial and options, but use Roger's 60-second backdate + 300-second
+    # leaf, serial and options, but use Roger's 60-second backdate + 1200-second
     # forward validity instead of ssh-keygen's reference 300-second window.
     for name in ['one-source', 'several-sources']:
         reference = parts(base64.b64decode((ROOT / ('certs/valid/' + name + '.pub')).read_text().split()[1]))
         after = struct.unpack('>Q', reference[7])[0]
-        reference[8] = struct.pack('>Q', after + 360)
+        reference[8] = struct.pack('>Q', after + 1260)
         emit('certs/prefix/' + name + '.bin', b''.join(reference[:13]))
 
     source = fields[9][4:]
@@ -157,17 +157,17 @@ def generated(producer='all'):
     # Both production codecs independently produce these messages and signatures.
     # No Python wire-message encoder supplies the expected result.
     inputs = []
-    for name, addresses, audience, reason in [
-        ('one-source', ['192.0.2.10/32'], 'https://broker.example', 'Rotate storage logs'),
-        ('several-sources', ['192.0.2.10/32', '198.51.100.0/24'], 'https://broker.example:8443', 'Approve café 🔑'),
-        ('overlap', ['0.0.0.0/0', '10.0.0.0/8', '10.1.0.0/16', '255.255.255.255/32'], 'https://broker.example', ''),
-        ('offline', ['192.0.2.0/24', '192.0.2.0/32'], 'offline', 'Manual exchange'),
+    for name, addresses, audience, reason, duration in [
+        ('one-source', ['192.0.2.10/32'], 'https://broker.example', 'Rotate storage logs', 1200),
+        ('several-sources', ['192.0.2.10/32', '198.51.100.0/24'], 'https://broker.example:8443', 'Approve café 🔑', 21600),
+        ('overlap', ['0.0.0.0/0', '10.0.0.0/8', '10.1.0.0/16', '255.255.255.255/32'], 'https://broker.example', '', 300),
+        ('offline', ['192.0.2.0/24', '192.0.2.0/32'], 'offline', 'Manual exchange', 600),
     ]:
         inputs.append({'name': name, 'fields': {
             'requestId': REQUEST_ID, 'audience': audience, 'requesterId': 'test-agent',
             'createdAt': 1794480000, 'expiresAt': 1794480300, 'reason': reason,
             'leafKey': base64.b64encode(leaf_blob[-32:]).decode(),
-            'hostId': 'test-host', 'account': 'agent-ops', 'sourceAddresses': addresses,
+            'hostId': 'test-host', 'account': 'agent-ops', 'sourceAddresses': addresses, 'durationSeconds': duration,
         }})
     emit('vectors/certificate-inputs.json', inputs)
     with tempfile.TemporaryDirectory(prefix='roger-message-vectors-') as temporary:

@@ -5,12 +5,12 @@ import Testing
 
 private let approvalFixtureRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-private func syntheticRequest(account: String = "agent", sources: [String] = ["192.0.2.8/32"], reason: String = "test", created: UInt64 = 1000, expires: UInt64 = 1300) throws -> (Data, Data) {
+private func syntheticRequest(account: String = "agent", sources: [String] = ["192.0.2.8/32"], reason: String = "test", created: UInt64 = 1000, expires: UInt64 = 1300, duration: UInt32 = 1200) throws -> (Data, Data) {
     let identity = Curve25519.Signing.PrivateKey()
     let leaf = try SSHPublicKey(ed25519: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
-    let fields = CertificateIntentFields(requestId: String(repeating: "a", count: 32), audience: "https://broker.example", requesterId: "test-agent", createdAt: created, expiresAt: expires, reason: reason, leafKey: leaf.rawRepresentation, hostId: "test-host", account: account, sourceAddresses: sources)
+    let fields = CertificateIntentFields(requestId: String(repeating: "a", count: 32), audience: "https://broker.example", requesterId: "test-agent", createdAt: created, expiresAt: expires, reason: reason, leafKey: leaf.rawRepresentation, hostId: "test-host", account: account, sourceAddresses: sources, durationSeconds: duration)
     let signature = try identity.signature(for: CertificateIntent(fields).message)
-    let body: [String: Any] = ["v": 1, "requestId": fields.requestId, "requesterId": fields.requesterId, "createdAt": created, "expiresAt": expires, "reason": reason, "publicKey": leaf.text, "hostId": fields.hostId, "account": account, "sourceAddresses": sources, "intentSignature": signature.base64EncodedString()]
+    let body: [String: Any] = ["v": 1, "requestId": fields.requestId, "requesterId": fields.requesterId, "createdAt": created, "expiresAt": expires, "reason": reason, "publicKey": leaf.text, "hostId": fields.hostId, "account": account, "sourceAddresses": sources, "durationSeconds": duration, "intentSignature": signature.base64EncodedString()]
     var policy = try JSONSerialization.jsonObject(with: Data(contentsOf: approvalFixtureRoot.appendingPathComponent("fixtures/policy/valid/populated.json"))) as! [String: Any]
     policy["requesters"] = [["id": "test-agent", "label": "Test Agent", "publicKey": try SSHPublicKey(ed25519: identity.publicKey.rawRepresentation).text]]
     return (try JSONSerialization.data(withJSONObject: body), try JSONSerialization.data(withJSONObject: policy))
@@ -32,13 +32,16 @@ private func syntheticRequest(account: String = "agent", sources: [String] = ["1
     let duplicate = Data("{\"v\":1,\"\\u0076\":1}".utf8)
     #expect(throws: (any Error).self) { try CertificateRequest.load(duplicate, audience: "https://broker.example") }
     #expect(throws: (any Error).self) { try CertificateRequest.load(Data(repeating: 32, count: 65537), audience: "https://broker.example") }
-    var object = try JSONSerialization.jsonObject(with: body) as! [String: Any]
-    for (key, value): (String, Any) in [("principal", "attacker"), ("recipientKey", "AA=="), ("v", 2), ("account", "root;id"), ("sourceAddresses", ["192.0.2.8/24"]), ("publicKey", "-----BEGIN OPENSSH PRIVATE KEY-----")] {
+    let object = try JSONSerialization.jsonObject(with: body) as! [String: Any]
+    for (key, value): (String, Any) in [("principal", "attacker"), ("recipientKey", "AA=="), ("v", 2), ("durationSeconds", NSNull()), ("durationSeconds", -1), ("durationSeconds", 0), ("durationSeconds", 299), ("durationSeconds", 21_601), ("durationSeconds", 300.5), ("account", "root;id"), ("sourceAddresses", ["192.0.2.8/24"]), ("publicKey", "-----BEGIN OPENSSH PRIVATE KEY-----")] {
         var changed = object; changed[key] = value
         #expect(throws: (any Error).self) { try CertificateRequest.load(JSONSerialization.data(withJSONObject: changed), audience: "https://broker.example") }
     }
-    object.removeValue(forKey: "account")
-    #expect(throws: (any Error).self) { try CertificateRequest.load(JSONSerialization.data(withJSONObject: object), audience: "https://broker.example") }
+    for key in ["account", "durationSeconds"] {
+        var changed = object
+        changed.removeValue(forKey: key)
+        #expect(throws: (any Error).self) { try CertificateRequest.load(JSONSerialization.data(withJSONObject: changed), audience: "https://broker.example") }
+    }
 }
 
 @Test func policyGuardrailsAndIntent() throws {
@@ -50,9 +53,12 @@ private func syntheticRequest(account: String = "agent", sources: [String] = ["1
     #expect(throws: ApprovalError.expired) { try CertificateReview(request: r, policy: p, audience: "https://broker.example", serverTime: 1001, now: 1300) }
     #expect(throws: ApprovalError.clockSkew) { try CertificateReview(request: r, policy: p, audience: "https://broker.example", serverTime: 1001, now: 909) }
     _ = try CertificateReview(request: r, policy: p, audience: "https://broker.example", serverTime: 910, now: 910)
-    var changed = try JSONSerialization.jsonObject(with: body) as! [String: Any]
-    changed["reason"] = "tampered"
-    #expect(throws: ApprovalError.unknownRequester) { try CertificateReview(request: CertificateRequest.load(JSONSerialization.data(withJSONObject: changed), audience: "https://broker.example"), policy: p, audience: "https://broker.example", serverTime: 1001, now: 1001) }
+    let object = try JSONSerialization.jsonObject(with: body) as! [String: Any]
+    for (key, value): (String, Any) in [("reason", "tampered"), ("durationSeconds", 21_600)] {
+        var changed = object
+        changed[key] = value
+        #expect(throws: ApprovalError.unknownRequester) { try CertificateReview(request: CertificateRequest.load(JSONSerialization.data(withJSONObject: changed), audience: "https://broker.example"), policy: p, audience: "https://broker.example", serverTime: 1001, now: 1001) }
+    }
     for (account, sources) in [("root", ["192.0.2.8/32"]), ("agent", ["0.0.0.0/0"])] {
         let (b, pd) = try syntheticRequest(account: account, sources: sources)
         #expect(throws: ApprovalError.policyRejected) { try CertificateReview(request: CertificateRequest.load(b, audience: "https://broker.example"), policy: PhonePolicy.load(pd), audience: "https://broker.example", serverTime: 1001, now: 1001) }
@@ -77,15 +83,16 @@ private actor TestSigner: P256MessageSigner {
         return try key.signature(for: message).derRepresentation
     }
 }
-@Test func resolvedSigningAndCancellation() async throws {
-    let (body, policy) = try syntheticRequest()
+@Test(arguments: [UInt32(300), 1200, 21_600])
+func resolvedSigningAndCancellation(duration: UInt32) async throws {
+    let (body, policy) = try syntheticRequest(duration: duration)
     let review = try CertificateReview(request: CertificateRequest.load(body, audience: "https://broker.example"), policy: PhonePolicy.load(policy), audience: "https://broker.example", serverTime: 1001, now: 1001)
     let signer = TestSigner()
     let first = try await review.approve(using: signer, now: 1001)
     let second = try await review.approve(using: signer, now: 1002)
     #expect(first.contents.serial != second.contents.serial)
     #expect(first.contents.nonce != second.contents.nonce)
-    #expect(first.contents.validAfter == 941 && first.contents.validBefore == 1301)
+    #expect(first.contents.validAfter == 941 && first.contents.validBefore == 1001 + UInt64(duration))
     #expect(first.contents.sources.values == ["192.0.2.8/32"])
     #expect(await signer.count == 2)
     do { _ = try await review.approve(using: signer, now: 1300); Issue.record("expired request signed") } catch {}

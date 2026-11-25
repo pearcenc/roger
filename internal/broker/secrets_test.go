@@ -219,7 +219,7 @@ func TestSecretRequestValidationAndGrants(t *testing.T) {
 			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, value)), 400)
 		}
 	}
-	for _, field := range []string{"publicKey", "account", "sourceAddresses"} {
+	for _, field := range []string{"publicKey", "account", "sourceAddresses", "durationSeconds"} {
 		value := make(map[string]any)
 		for k, v := range original {
 			value[k] = v
