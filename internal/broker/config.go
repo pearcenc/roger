@@ -15,7 +15,6 @@ import (
 
 	"github.com/joshpearce/roger/internal/api"
 	"github.com/joshpearce/roger/internal/apns"
-	"github.com/joshpearce/roger/internal/wire"
 )
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -23,16 +22,12 @@ var requestPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 var errInvalid = api.ErrInvalid
 
 type Config struct {
-	BrokerID         string     `json:"brokerId"`
-	AdvertisedOrigin string     `json:"advertisedOrigin"`
-	Listen           string     `json:"listen"`
-	StateDir         string     `json:"stateDir"`
-	Hosts            []api.Host `json:"hosts"`
+	BrokerID         string `json:"brokerId"`
+	AdvertisedOrigin string `json:"advertisedOrigin"`
+	Listen           string `json:"listen"`
+	StateDir         string `json:"stateDir"`
 	configDigest     string
-	Discovery        struct {
-		Enabled bool `json:"enabled"`
-	} `json:"discovery"`
-	Limits struct {
+	Limits           struct {
 		PendingPerRequester int `json:"pendingPerRequester"`
 		PendingTotal        int `json:"pendingTotal"`
 		CreatePerMinute     int `json:"createPerMinute"`
@@ -46,19 +41,6 @@ type Config struct {
 	Log struct {
 		Level string `json:"level"`
 	} `json:"log"`
-}
-type access struct {
-	Host     string    `json:"host"`
-	Accounts *[]string `json:"accounts,omitempty"`
-}
-type requester struct {
-	ID        string   `json:"id"`
-	PublicKey string   `json:"publicKey"`
-	Access    []access `json:"access"`
-}
-type Registry struct {
-	Hosts          map[string]api.Host
-	ManifestDigest string
 }
 
 func private(path string, directory bool) error {
@@ -141,69 +123,9 @@ func LoadConfig(path string) (Config, error) {
 		}
 	}
 	c.configDigest = digest(b)
-	if _, err := registryFromConfig(c); err != nil {
-		return c, err
-	}
 	return c, nil
 }
 func digest(b []byte) string {
 	hash := sha256.Sum256(b)
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(hash[:])
-}
-func accountAllowed(accounts *[]string, account string) bool {
-	if accounts == nil {
-		return true
-	}
-	for _, a := range *accounts {
-		if a == account {
-			return true
-		}
-	}
-	return false
-}
-func validateAccounts(accounts *[]string) error {
-	if accounts == nil {
-		return nil
-	}
-	seen := map[string]bool{}
-	for _, a := range *accounts {
-		if _, err := wire.ParseAccount(a); err != nil || seen[a] {
-			return errInvalid
-		}
-		seen[a] = true
-	}
-	return nil
-}
-func registryFromConfig(config Config) (Registry, error) {
-	registry := Registry{Hosts: map[string]api.Host{}, ManifestDigest: config.configDigest}
-	if config.Hosts == nil {
-		return registry, errors.New("hosts array is required")
-	}
-	for _, h := range config.Hosts {
-		if !idPattern.MatchString(h.ID) || registry.Hosts[h.ID].ID != "" {
-			return registry, errors.New("invalid or duplicate host in hosts")
-		}
-		switch h.Kind {
-		case "ssh":
-			if h.Address == "" || h.Address[0] == '-' || h.Port < 1 || h.Port > 65535 || validateAccounts(h.Accounts) != nil {
-				return registry, errors.New("invalid SSH host in hosts")
-			}
-		case "vault":
-			if h.Address != "" || h.Port != 0 || h.Accounts != nil {
-				return registry, errors.New("vault has SSH configuration")
-			}
-		default:
-			return registry, errors.New("invalid host kind")
-		}
-		for _, r := range h.Address {
-			if r <= 32 || r == 127 {
-				return registry, errors.New("invalid address in hosts")
-			}
-		}
-		if h.CAFingerprint != "" && !authFingerprint(h.CAFingerprint) {
-			return registry, errors.New("invalid caFingerprint in hosts")
-		}
-		registry.Hosts[h.ID] = h
-	}
-	return registry, nil
 }

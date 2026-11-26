@@ -68,6 +68,13 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 			_ = writer.Close()
 		}
 	}()
+	var existingVersion int
+	if err = writer.QueryRowContext(ctx, "PRAGMA user_version").Scan(&existingVersion); err != nil {
+		return nil, err
+	}
+	if existingVersion != 0 && existingVersion != 8 {
+		return nil, errors.New("incompatible database schema; start with an empty state directory")
+	}
 	if _, err = writer.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
 		return nil, err
 	}
@@ -80,12 +87,11 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return nil, err
 	}
-	if version > 7 {
-		return nil, errors.New("unsupported database schema")
+	if version != 0 && version != 8 {
+		return nil, errors.New("incompatible database schema; start with an empty state directory")
 	}
 	if version == 0 {
 		_, err = tx.ExecContext(ctx, `CREATE TABLE meta (broker_id TEXT NOT NULL);
-   CREATE TABLE setup_windows (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0, phone_id TEXT);
    CREATE TABLE phones (id TEXT PRIMARY KEY, transport_key BLOB NOT NULL, ca_fingerprint TEXT NOT NULL UNIQUE, ca_key BLOB NOT NULL, registration BLOB NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
    CREATE TABLE requests (id TEXT PRIMARY KEY, requester_id TEXT NOT NULL, host_id TEXT NOT NULL, phone_id TEXT NOT NULL REFERENCES phones(id), body BLOB NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','issued','denied','expired')), created INTEGER NOT NULL, expires INTEGER NOT NULL, decided INTEGER, decision BLOB);
    CREATE INDEX pending_phone ON requests(phone_id,state,created);
@@ -102,10 +108,10 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 	if version < 2 {
 		_, err = tx.ExecContext(ctx, `CREATE TABLE requester_enrollments (
           id TEXT PRIMARY KEY, label TEXT NOT NULL, public_key TEXT NOT NULL,
-          fingerprint TEXT NOT NULL UNIQUE, phone_id TEXT NOT NULL REFERENCES phones(id),
+          fingerprint TEXT NOT NULL UNIQUE,
           body BLOB NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','approved','denied')),
-          hosts BLOB NOT NULL, decision BLOB);
-          CREATE INDEX enrollment_phone ON requester_enrollments(phone_id,state);
+          decision BLOB, expires INTEGER NOT NULL);
+          CREATE INDEX enrollment_pending ON requester_enrollments(state,expires);
           PRAGMA user_version=2;`)
 		if err != nil {
 			return nil, err
@@ -162,17 +168,15 @@ func Open(ctx context.Context, directory, brokerID string) (*Store, error) {
 			return nil, err
 		}
 	}
-	if version < 6 {
-		_, err = tx.ExecContext(ctx, `CREATE TABLE metadata_catalogs (
-   host_id TEXT PRIMARY KEY, phone_id TEXT NOT NULL REFERENCES phones(id),
-   published INTEGER NOT NULL, digest TEXT NOT NULL, snapshot BLOB NOT NULL);
-   PRAGMA user_version=6;`)
-		if err != nil {
+	if version < 7 {
+		if _, err = tx.ExecContext(ctx, awsProposalMigration); err != nil {
 			return nil, err
 		}
 	}
-	if version < 7 {
-		if _, err = tx.ExecContext(ctx, awsProposalMigration); err != nil {
+	if version < 8 {
+		if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS revoked_requesters (
+			fingerprint TEXT PRIMARY KEY
+		); PRAGMA user_version=8;`); err != nil {
 			return nil, err
 		}
 	}

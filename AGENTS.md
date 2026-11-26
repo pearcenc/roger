@@ -6,7 +6,7 @@ Start with [README.md](README.md) for build/deployment orientation and
 
 ## Before editing
 
-Read relevant current specs under `docs/spec/`, inspect `git status` and recent
+Read relevant current contracts under `docs/design/` and `docs/reference/`, inspect `git status` and recent
 commits, and preserve unrelated or in-progress work. Check for an existing issue
 before opening another. Do not modify local deployment state or signing inputs
 as part of source cleanup or ordinary development.
@@ -20,7 +20,7 @@ Move deferred work and incomplete validation into issues. Keep acceptance
 criteria concrete and optional checks optional. Do not create parallel milestone
 status, dated handoffs, progress diaries or completion-report archives.
 
-Specs and architecture describe what the current code does. Update code, tests
+Design, reference and architecture documents describe what the current code does. Update code, tests
 and contracts together when behavior changes; preserve requirement IDs. State
 actual security/OS/runtime limitations. A software test is not a physical-device
 observation, and labeling a version never marks an unrun check as passed.

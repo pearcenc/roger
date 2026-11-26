@@ -30,9 +30,7 @@ All seven settings are documented in [local.config.example](local.config.example
 The generated `local.config`, downloaded profiles and `installed` identity record
 are ignored by Git. Environment variables override config values, including an
 explicitly empty `APNS_ENVIRONMENT` to omit push entitlements. `DEVICE_ID` must be
-the hardware UDID covered by the profile. `POLICY_FILE` defaults to the bundled
-empty policy, which enrolls no requesters or hosts. Replace it with your own
-policy as implementation proceeds; it never contains a 1Password token.
+the hardware UDID covered by the profile..
 
 For a 1Password vault, first retrieve its ID with
 `op vault get "infra" --format json | jq -r .id` (replace `infra` with your vault
@@ -42,7 +40,7 @@ setup and token-enrollment steps.
 
 `./build.sh` builds and signs without installing. Both modes compile an arm64
 iPhone release binary, render `Resources/Logo.svg` with native macOS tools,
-assemble the icon catalog and bundle, embed the exact policy bytes and profile,
+assemble the icon catalog and bundle, embed the pinned 1Password core and provisioning profile,
 and verify the signed entitlements. A vault policy causes the public SDK core
 to be read from `third_party/onepassword/`, digest-verified, and bundled with its
 license; without one, no core is bundled. A corrupt vendored or staged core fails

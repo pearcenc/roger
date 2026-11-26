@@ -4,21 +4,17 @@ import (
 	"bytes"
 	"errors"
 	"strconv"
+	"strings"
 
+	"github.com/joshpearce/roger/internal/sshcert"
+	"github.com/joshpearce/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
 
-func checkCertificate(body []byte, r request, leaf ssh.PublicKey, now uint64) (*ssh.Certificate, error) {
-	if len(body) > 8192 {
-		return nil, errInvalid
-	}
-	key, _, _, rest, err := ssh.ParseAuthorizedKey(body)
-	if err != nil || len(rest) != 0 {
-		return nil, errors.New("certificate cannot be parsed")
-	}
-	cert, ok := key.(*ssh.Certificate)
-	if !ok || cert.CertType != ssh.UserCert {
-		return nil, errors.New("not a user certificate")
+func verifyCertificate(body []byte, r request, leaf ssh.PublicKey, caFingerprint string) (*ssh.Certificate, error) {
+	cert, err := sshcert.ParseText(string(body))
+	if err != nil {
+		return nil, err
 	}
 	if !bytes.Equal(cert.Key.Marshal(), leaf.Marshal()) {
 		return nil, errors.New("certificate leaf does not match request")
@@ -26,10 +22,30 @@ func checkCertificate(body []byte, r request, leaf ssh.PublicKey, now uint64) (*
 	if cert.KeyId != "roger:"+r.RequestID {
 		return nil, errors.New("certificate request ID does not match")
 	}
+	if ssh.FingerprintSHA256(cert.SignatureKey) != caFingerprint {
+		return nil, errors.New("certificate CA does not match the paired phone")
+	}
+	if len(cert.ValidPrincipals) != 1 || cert.ValidPrincipals[0] != r.HostID+":"+r.Account ||
+		cert.CriticalOptions["source-address"] != strings.Join(r.SourceAddresses, ",") {
+		return nil, errors.New("certificate scope does not match request")
+	}
+	if !wire.ValidCertificateDuration(r.DurationSeconds) ||
+		cert.ValidBefore-cert.ValidAfter != uint64(r.DurationSeconds)+wire.CertificateBackdateSeconds ||
+		cert.ValidBefore-uint64(r.DurationSeconds) >= r.ExpiresAt ||
+		(cert.ValidBefore-uint64(r.DurationSeconds) < r.CreatedAt && r.CreatedAt-(cert.ValidBefore-uint64(r.DurationSeconds)) > 90) {
+		return nil, errors.New("certificate approval window does not match request")
+	}
+	return cert, nil
+}
+
+func checkCertificate(body []byte, r request, leaf ssh.PublicKey, caFingerprint string, now uint64) (*ssh.Certificate, error) {
+	cert, err := verifyCertificate(body, r, leaf, caFingerprint)
+	if err != nil {
+		return nil, err
+	}
 	if now < cert.ValidAfter || now >= cert.ValidBefore {
 		return nil, errors.New("certificate is outside its validity window")
 	}
-	// Deliberately no CA key or CA signature verification: sshd owns that trust.
 	return cert, nil
 }
 func sshArgs(h host, r request, keyFile, knownHosts string, command []string) []string {

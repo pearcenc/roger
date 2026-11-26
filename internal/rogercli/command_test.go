@@ -94,7 +94,7 @@ func TestChildArgumentsAndFlagPlacement(t *testing.T) {
 			t.Fatal(o, err)
 		}
 	}
-	o, err := parseSecretOptions(append([]string{"exec", "--name", "Item", "--env", "TOKEN=label,with,commas", "item", "--"}, child...), io.Discard)
+	o, err := parseSecretOptions(append([]string{"exec", "--vault", "test", "--name", "Item", "--env", "TOKEN=label,with,commas", "item", "--"}, child...), io.Discard)
 	if err != nil || len(o.bindings) != 1 || o.bindings[0].field != "label,with,commas" || !reflect.DeepEqual(o.command, child) {
 		t.Fatal(o, err)
 	}
@@ -135,12 +135,12 @@ func TestConfigAndIdentityGuidance(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	var out, stderr bytes.Buffer
-	if Run(t.Context(), []string{"hosts"}, &out, &stderr) != 1 || !strings.Contains(stderr.String(), filepath.Join(home, ".config", "roger", "roger.json")) || !strings.Contains(stderr.String(), "roger register --broker URL --name NAME") {
+	if Run(t.Context(), []string{"ssh", "test-host"}, &out, &stderr) != 1 || !strings.Contains(stderr.String(), filepath.Join(home, ".config", "roger", "roger.json")) || !strings.Contains(stderr.String(), "roger register --broker URL --name NAME") {
 		t.Fatal(&stderr)
 	}
 	path, _ := testConfig(t)
 	stderr.Reset()
-	if Run(t.Context(), []string{"hosts", "--config", path}, &out, &stderr) != 1 || !strings.Contains(stderr.String(), "roger identity init") {
+	if Run(t.Context(), []string{"ssh", "test-host", "--config", path}, &out, &stderr) != 1 || !strings.Contains(stderr.String(), "roger identity init") {
 		t.Fatal(&stderr)
 	}
 }
@@ -151,7 +151,7 @@ func TestRepeatableValuesStayWhole(t *testing.T) {
 	if err == nil || !reflect.DeepEqual(o.grants, []string{"first,second"}) {
 		t.Fatal("grant comma split or accepted", o.grants, err)
 	}
-	secret, err := parseSecretOptions([]string{"exec", "item", "--name", "Item", "--file", "FILE=label,with,commas", "--", "true"}, io.Discard)
+	secret, err := parseSecretOptions([]string{"exec", "item", "--vault", "test", "--name", "Item", "--file", "FILE=label,with,commas", "--", "true"}, io.Discard)
 	if err != nil || len(secret.bindings) != 1 || secret.bindings[0].field != "label,with,commas" || !secret.bindings[0].file {
 		t.Fatal(secret, err)
 	}

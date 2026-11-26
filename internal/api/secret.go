@@ -10,6 +10,7 @@ import (
 // SecretRequest carries only signed requester metadata, never a vault token or
 // plaintext. Nil item members mean a list; explicit nulls are invalid.
 type SecretRequest struct {
+	Operation       string  `json:"operation,omitempty"`
 	V               int     `json:"v"`
 	RequestID       string  `json:"requestId"`
 	RequesterID     string  `json:"requesterId"`
@@ -21,6 +22,18 @@ type SecretRequest struct {
 	ItemID          *string `json:"itemId,omitempty"`
 	ItemName        *string `json:"itemName,omitempty"`
 	IntentSignature []byte  `json:"intentSignature"`
+}
+
+const (
+	VaultListOperation = "vault-list"
+	VaultReadOperation = "vault-read"
+)
+
+func (r SecretRequest) ExpectedOperation() string {
+	if r.ItemID == nil {
+		return VaultListOperation
+	}
+	return VaultReadOperation
 }
 
 func (r *SecretRequest) UnmarshalJSON(data []byte) error {

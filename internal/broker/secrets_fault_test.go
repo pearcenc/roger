@@ -19,11 +19,11 @@ func TestSecretProcessFaultRecovery(t *testing.T) {
 			t.Run(action+"/"+point, func(t *testing.T) {
 				b := secretBroker(t)
 				r, _ := b.secret(t, "a", true)
-				requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+				requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 				cipher := bytes.Repeat([]byte{0x42}, 49)
 				value := base64.StdEncoding.EncodeToString(cipher)
 				body := encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})
-				target := "/v1/approvals/" + r.RequestID + "/result"
+				target := "/v2/approvals/" + r.RequestID + "/result"
 				request := b.signed(t, b.phone, "POST", target, body)
 				command := exec.Command(os.Args[0], "-test.run=^TestFaultChild$")
 				command.Env = append(os.Environ(), "ROGER_FAULT_CHILD=1", "ROGER_FAULT=result-"+action+"-"+point)
@@ -63,7 +63,7 @@ func TestSecretProcessFaultRecovery(t *testing.T) {
 					t.Fatal("retry reconstructed event")
 				}
 				b.clock.Store(r.ExpiresAt)
-				requireCode(t, b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID, nil), 200)
+				requireCode(t, b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID, nil), 200)
 				stored, err = b.store.getRequest(t.Context(), r.RequestID)
 				if err != nil || len(stored.Sealed) != 0 || stored.SealedDigest.String != digest(cipher) {
 					t.Fatal("fault artifact failed expiry", err)

@@ -47,10 +47,10 @@ exploration (#0015) remains deferred; preserve the observed loopback behavior an
 its documented browser-warning/MFA limitations.
 
 Start with AWS-003/007/008/009/010/011/012/020 in the
-[proposed contracts](../docs/spec/proposed/aws-roles-anywhere.md), the current
-[profile/trust contracts](../docs/spec/07-aws-intent.md),
-[SSO boundary and observations](../docs/spec/08-aws-sso-check.md), and
-[local key/generation contracts](../docs/spec/09-aws-local-keys.md).
+[proposed contracts](../docs/design/aws-roles-anywhere.md), the current
+[profile/trust contracts](../docs/reference/aws-requests.md),
+[SSO boundary and observations](../docs/design/aws-sso.md), and
+[local key/generation contracts](../docs/design/aws-keys.md).
 Relevant implementation starts at `Sources/AWSAuth/AuthorizationAttempt.swift`,
 `Sources/AWSAuth/OIDCCheck.swift`, `Sources/AWSAuth/LocalGeneration.swift`,
 `Sources/RogerCore/AWSGenerationArchive.swift`,

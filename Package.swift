@@ -17,7 +17,6 @@ let package = Package(
         .target(name: "RogerCore"),
         .target(name: "AWSAuth", dependencies: ["RogerCore"]),
         .target(name: "OnePasswordCore", dependencies: [.product(name: "WasmKit", package: "WasmKit")]),
-        .executableTarget(name: "RogerPolicyCheck", dependencies: ["RogerCore"]),
         .executableTarget(name: "Roger", dependencies: ["RogerCore", "OnePasswordCore", "AWSAuth"]),
         .testTarget(name: "RogerCoreTests", dependencies: ["RogerCore"]),
         .testTarget(name: "AWSAuthTests", dependencies: ["AWSAuth"]),

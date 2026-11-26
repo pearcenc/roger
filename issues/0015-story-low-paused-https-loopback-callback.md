@@ -48,7 +48,7 @@ cost and actual benefit need evidence before changing the phone's trust store.
   warning and supporting evidence.
 
 Current behavior and observations are in the
-[SSO specification](../docs/spec/08-aws-sso-check.md). Apple documents
+[SSO specification](../docs/design/aws-sso.md). Apple documents
 [manual certificate trust](https://support.apple.com/en-us/102390) and
 [local TLS identities/IP SANs](https://developer.apple.com/documentation/network/creating-an-identity-for-local-network-tls).
 [RFC 8252 section 8.3](https://www.rfc-editor.org/rfc/rfc8252.html#section-8.3)

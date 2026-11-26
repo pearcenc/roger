@@ -164,7 +164,7 @@ public actor AWSTrustLedger {
     }
     /// The profile replacement and handled ID commit together. No acknowledgment
     /// or retry can invoke replacement again, including through the paste path.
-    public func decideProposal(_ proposal: AWSProfileProposal, decision: String, policy: PhonePolicy,
+    public func decideProposal(_ proposal: AWSProfileProposal, decision: String, requesters: [RequesterIdentity],
                                origin: String, now: UInt64, expectedSequence: UInt64) async throws {
         if let old = try handled(proposal, origin: origin) {
             guard old.decision == decision else { throw AWSTrustError.staleReview }
@@ -172,7 +172,7 @@ public actor AWSTrustLedger {
         }
         try check(expectedSequence)
         guard ["accepted", "denied"].contains(decision) else { throw WireError.invalid }
-        let verified = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy, audience: origin, now: now)
+        let verified = try AWSVerifiedProfileProposal(proposal: proposal, requesters: requesters, audience: origin, now: now)
         var profiles = archive.profiles
         if decision == "accepted" {
             profiles.removeAll { $0.origin == origin && $0.profile.profileId == verified.profile.fields.profileId }

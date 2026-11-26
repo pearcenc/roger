@@ -3,16 +3,17 @@ import Foundation
 import Testing
 @testable import RogerCore
 
-private func secretFixture(item: Bool = true) throws -> (SecretReview, Curve25519.KeyAgreement.PrivateKey, Data, Data) {
+private func secretFixture(item: Bool = true) throws -> (SecretReview, Curve25519.KeyAgreement.PrivateKey, Data, [RequesterIdentity]) {
     let identity = Curve25519.Signing.PrivateKey()
     let recipient = Curve25519.KeyAgreement.PrivateKey()
     let fields = SecretIntentFields(requestId: String(repeating: "b", count: 32), audience: "https://broker.example", requesterId: "agent", createdAt: 1000, expiresAt: 1300, reason: "test", hostId: "vault", recipientKey: recipient.publicKey.rawRepresentation, itemId: item ? "item" : nil, itemName: item ? "Canary" : nil)
-    var body: [String: Any] = ["v": 1, "requestId": fields.requestId, "requesterId": fields.requesterId, "createdAt": 1000, "expiresAt": 1300, "reason": "test", "hostId": "vault", "recipientKey": fields.recipientKey.base64EncodedString(), "intentSignature": try identity.signature(for: SecretIntent(fields).message).base64EncodedString()]
+    var body: [String: Any] = ["v": 1, "operation": item ? "vault-read" : "vault-list", "requestId": fields.requestId, "requesterId": fields.requesterId, "createdAt": 1000, "expiresAt": 1300, "reason": "test", "hostId": "vault", "recipientKey": fields.recipientKey.base64EncodedString(), "intentSignature": try identity.signature(for: SecretIntent(fields).message).base64EncodedString()]
     if item { body["itemId"] = "item"; body["itemName"] = "Canary" }
     let data = try JSONSerialization.data(withJSONObject: body)
-    let policyData = try JSONSerialization.data(withJSONObject: ["v": 1, "requesters": [["id": "agent", "label": "Agent", "publicKey": try SSHPublicKey(ed25519: identity.publicKey.rawRepresentation).text]], "hosts": [["id": "vault", "name": "Vault", "kind": "vault", "vaultId": "vault-id", "requesters": [["id": "agent"]]]]])
-    let review = try SecretReview(request: StrictJSON.decode(SecretRequest.self, from: data), policy: PhonePolicy.load(policyData), audience: fields.audience, serverTime: 1001, now: 1001)
-    return (review, recipient, data, policyData)
+    let requesters = [RequesterIdentity(id: "agent", label: "Agent", publicKey: try SSHPublicKey(ed25519: identity.publicKey.rawRepresentation).text)]
+    let credential = VaultCredentialReference(entry: try VaultEntry(id: "vault", name: "Vault", vaultID: "vault-id"), generation: UUID())
+    let review = try SecretReview(request: StrictJSON.decode(SecretRequest.self, from: data), requesters: requesters, credential: credential, audience: fields.audience, serverTime: 1001, now: 1001)
+    return (review, recipient, data, requesters)
 }
 private actor SecretDisk: SecretDecisionStorage {
     var archive = SecretArchive()
@@ -51,28 +52,28 @@ private actor SecretReader: VaultReading {
     }
     object["reason"] = "tampered"
     let changed = try StrictJSON.decode(SecretRequest.self, from: JSONSerialization.data(withJSONObject: object))
-    #expect(throws: ApprovalError.unknownRequester) { try SecretReview(request: changed, policy: PhonePolicy.load(policy), audience: review.audience, serverTime: 1001, now: 1001) }
-    #expect(throws: (any Error).self) { try SecretReview(request: review.request, policy: PhonePolicy.load(policy), audience: "https://other.example", serverTime: 1001, now: 1001) }
-    #expect(throws: ApprovalError.clockSkew) { try SecretReview(request: review.request, policy: PhonePolicy.load(policy), audience: review.audience, serverTime: 1, now: 1001) }
+    #expect(throws: ApprovalError.unknownRequester) { try SecretReview(request: changed, requesters: policy, credential: review.credential, audience: review.audience, serverTime: 1001, now: 1001) }
+    #expect(throws: (any Error).self) { try SecretReview(request: review.request, requesters: policy, credential: review.credential, audience: "https://other.example", serverTime: 1001, now: 1001) }
+    #expect(throws: ApprovalError.clockSkew) { try SecretReview(request: review.request, requesters: policy, credential: review.credential, audience: review.audience, serverTime: 1, now: 1001) }
 }
 @Test func secretApprovalSealsOnceRetriesAndDeletesCiphertext() async throws {
     let (review, key, _, _) = try secretFixture()
     let disk = SecretDisk(); let reader = SecretReader()
     let ledger = try SecretLedger(archive: .init(), storage: disk)
-    let record = try await ledger.approve(review, reader: reader, digest: "policy", clock: { 1001 })
+    let record = try await ledger.approve(review, reader: reader, clock: { 1001 })
     let sealed = try #require(record.sealedResult)
     let plaintext = try SealedSecret.open(sealed, request: review.request.fields(audience: review.audience), privateKey: key)
     #expect(String(decoding: plaintext, as: UTF8.self).contains("ROGER-CANARY-SECRET"))
     let archive = await disk.archive
     #expect(!String(decoding: try JSONEncoder().encode(archive), as: UTF8.self).contains("ROGER-CANARY-SECRET"))
-    let retried = try await ledger.approve(review, reader: reader, digest: "policy", clock: { 1002 })
+    let retried = try await ledger.approve(review, reader: reader, clock: { 1002 })
     #expect(retried.sealedResult == sealed)
     #expect(await reader.reads == 1)
     let restarted = try SecretLedger(archive: archive, storage: disk)
     #expect(try await restarted.pending(audience: review.audience, now: 1002).first?.sealedResult == sealed)
     try await restarted.delivered(record.id, outcome: .acknowledged)
     #expect(await restarted.record(record.id)?.sealedResult == nil)
-    #expect(await restarted.record(record.id)?.sealedDigest == PhonePolicy.digest(sealed))
+    #expect(await restarted.record(record.id)?.sealedDigest == RogerCore.digest(sealed))
     try await ledger.expire(1300)
     #expect(await ledger.record(record.id)?.sealedResult == nil)
 }
@@ -80,10 +81,10 @@ private actor SecretReader: VaultReading {
     let (review, _, _, _) = try secretFixture()
     let disk = SecretDisk(); await disk.fail(2)
     let reader = SecretReader(); let ledger = try SecretLedger(archive: .init(), storage: disk)
-    await #expect(throws: (any Error).self) { try await ledger.approve(review, reader: reader, digest: "p", clock: { 1001 }) }
+    await #expect(throws: (any Error).self) { try await ledger.approve(review, reader: reader, clock: { 1001 }) }
     #expect(await ledger.record(review.request.id)?.sealedResult != nil)
     #expect(await disk.archive.records.first?.decision == nil)
-    let recovered = try await ledger.approve(review, reader: reader, digest: "p", clock: { 1002 })
+    let recovered = try await ledger.approve(review, reader: reader, clock: { 1002 })
     #expect(recovered.sealedResult != nil)
     #expect(await reader.reads == 1)
 }
@@ -93,31 +94,31 @@ private actor SecretReader: VaultReading {
         let ledger = try SecretLedger(archive: .init(), storage: SecretDisk())
         let reader = SecretReader(failure: failure)
         if failure == .notFound {
-            let record = try await ledger.approve(review, reader: reader, digest: "p", clock: { 1001 })
+            let record = try await ledger.approve(review, reader: reader, clock: { 1001 })
             #expect(record.denialCode == "item_not_found" && record.sealedResult == nil)
         } else {
-            await #expect(throws: failure) { try await ledger.approve(review, reader: reader, digest: "p", clock: { 1001 }) }
+            await #expect(throws: failure) { try await ledger.approve(review, reader: reader, clock: { 1001 }) }
             #expect(await ledger.record(review.request.id)?.decision == nil)
         }
     }
     let ledger = try SecretLedger(archive: .init(), storage: SecretDisk())
     let reader = SecretReader(name: "Renamed")
-    let record = try await ledger.approve(review, reader: reader, digest: "p", clock: { 1001 })
+    let record = try await ledger.approve(review, reader: reader, clock: { 1001 })
     #expect(record.denialCode == "name_mismatch" && record.sealedResult == nil)
     let denied = try SecretLedger(archive: .init(), storage: SecretDisk())
-    _ = try await denied.deny(review.request, audience: review.audience, digest: "p", note: "No", now: 1001)
-    await #expect(throws: ApprovalError.alreadyDecided) { try await denied.deny(review.request, audience: review.audience, digest: "p", note: "", now: 1002) }
+    _ = try await denied.deny(review.request, audience: review.audience, note: "No", now: 1001)
+    await #expect(throws: ApprovalError.alreadyDecided) { try await denied.deny(review.request, audience: review.audience, note: "", now: 1002) }
     #expect(await reader.reads == 1)
 }
 @Test func secretListAndRetiredRequests() async throws {
     let (review, key, _, _) = try secretFixture(item: false)
     let ledger = try SecretLedger(archive: .init(), storage: SecretDisk())
     let reader = SecretReader()
-    let record = try await ledger.approve(review, reader: reader, digest: "p", clock: { 1001 })
+    let record = try await ledger.approve(review, reader: reader, clock: { 1001 })
     let plaintext = try SealedSecret.open(#require(record.sealedResult), request: review.request.fields(audience: review.audience), privateKey: key)
     #expect(!String(decoding: plaintext, as: UTF8.self).contains("credential"))
     try await ledger.delete(record.id)
-    await #expect(throws: ApprovalError.alreadyDecided) { try await ledger.approve(review, reader: reader, digest: "p", clock: { 1002 }) }
+    await #expect(throws: ApprovalError.alreadyDecided) { try await ledger.approve(review, reader: reader, clock: { 1002 }) }
     #expect(await reader.reads == 1)
 }
 
@@ -146,7 +147,7 @@ private struct ExpiringReader: VaultReading {
         let clock = ApprovalClock()
         let reader = ExpiringReader(clock: clock, reader: SecretReader())
         await #expect(throws: ApprovalError.expired) {
-            try await ledger.approve(review, reader: reader, digest: "p", clock: { clock.now() })
+            try await ledger.approve(review, reader: reader, clock: { clock.now() })
         }
         let record = await ledger.record(review.request.id)
         #expect(record?.decision == nil && record?.sealedResult == nil)
@@ -159,25 +160,30 @@ private struct ExpiringReader: VaultReading {
     let disk = SecretDisk(); await disk.fail(1)
     let reader = SecretReader()
     let ledger = try SecretLedger(archive: .init(), storage: disk)
-    await #expect(throws: (any Error).self) { try await ledger.approve(review, reader: reader, digest: "p", clock: { 1001 }) }
+    await #expect(throws: (any Error).self) { try await ledger.approve(review, reader: reader, clock: { 1001 }) }
     #expect(await reader.reads == 0)
     let missing = SecretReader(failure: .notFound)
-    await #expect(throws: SecretReadFailure.notFound) { try await ledger.approve(review, reader: missing, digest: "p", clock: { 1001 }) }
+    await #expect(throws: SecretReadFailure.notFound) { try await ledger.approve(review, reader: missing, clock: { 1001 }) }
     #expect(await ledger.record(review.request.id)?.decision == nil)
-    let record = try await ledger.approve(review, reader: reader, digest: "p", clock: { 1002 })
+    let record = try await ledger.approve(review, reader: reader, clock: { 1002 })
     #expect(record.sealedResult != nil)
     #expect(await reader.reads == 1)
 }
-@Test func phoneEnrollmentCanExplicitlyGrantVaultAccess() throws {
-    let (_, _, _, data) = try secretFixture()
-    let key = try SSHPublicKey(ed25519: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
-    let enrollment = try StrictJSON.decode(RequesterEnrollment.self, from: JSONSerialization.data(withJSONObject: [
-        "v": 1, "id": "secret-test", "label": "Secret test", "publicKey": key.text,
-        "fingerprint": key.fingerprint, "state": "pending", "hosts": [String](),
-    ]))
-    let trust = try RequesterTrust(origin: "https://broker.example", enrollment: enrollment, decision: "approved", hosts: ["vault"])
-    let p = try PhonePolicy.load(data).enrolling([trust], origin: "https://broker.example")
-    #expect(p.hosts.first?.requesters.contains(where: { $0.id == "secret-test" }) == true)
-    let other = try PhonePolicy.load(data).enrolling([trust], origin: "https://other.example")
-    #expect(!other.requesters.contains(where: { $0.id == "secret-test" }))
+@Test func registeredRequesterCanReviewCredentialsButCannotReuseStaleReview() throws {
+    let (review, _, _, requesters) = try secretFixture()
+    let id = review.request.hostId
+    let alternate = VaultCredentialReference(entry: try VaultEntry(id: id, name: "Different Vault", vaultID: "different"), generation: UUID())
+    let next = try SecretReview(request: review.request, requesters: requesters, credential: alternate,
+        audience: review.audience, serverTime: 1001, now: 1001)
+    #expect(!next.matchesAuthorization(of: review))
+    let replacedToken = VaultCredentialReference(entry: review.credential.entry, generation: UUID())
+    let afterRotation = try SecretReview(request: review.request, requesters: requesters, credential: replacedToken,
+        audience: review.audience, serverTime: 1001, now: 1001)
+    #expect(!afterRotation.matchesAuthorization(of: review))
+    #expect(review.matchesAuthorization(of: review))
+    #expect(next.requesterFingerprint == review.requesterFingerprint)
+    #expect(throws: ApprovalError.unknownRequester) {
+        try SecretReview(request: review.request, requesters: [], credential: alternate,
+            audience: review.audience, serverTime: 1001, now: 1001)
+    }
 }

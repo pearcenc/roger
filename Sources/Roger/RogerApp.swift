@@ -234,7 +234,6 @@ struct RogerBrand: View {
 struct EnrollmentView: View {
     @Bindable var model: AppModel
     let enrollment: RequesterEnrollment
-    @State private var hosts: Set<String> = []
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -242,28 +241,15 @@ struct EnrollmentView: View {
                 PlainValue(title: "Requested name", value: enrollment.label)
                 PlainValue(title: "Requester ID", value: enrollment.id)
                 PlainValue(title: "Identity fingerprint", value: enrollment.fingerprint)
-                Text("This name was supplied by the requester. Register it only if you recognize the agent you are setting up.")
-                Text("Choose which SSH hosts and 1Password vaults this requester may ask to access. Every SSH or 1Password read request still needs your biometric approval.")
-                ForEach(["ssh", "vault"], id: \.self) { kind in
-                    let entries = model.policy?.hosts.filter { $0.kind == kind } ?? []
-                    if !entries.isEmpty {
-                        Text(kind == "vault" ? "Allowed 1Password vaults" : "Allowed SSH hosts").font(.headline)
-                        ForEach(entries, id: \.id) { host in
-                            Toggle(isOn: Binding(get: { hosts.contains(host.id) }, set: { value in
-                                if value { hosts.insert(host.id) } else { hosts.remove(host.id) }
-                            })) {
-                                Text(DisplayText.sanitize(host.name == host.id ? host.name : host.name + " (" + host.id + ")"))
-                            }.disabled(model.busy)
-                        }
-                    }
-                }
+                Text("Compare the fingerprint with the output of roger register on the requester. The requester supplied the name.")
+                Text("Registration lets this requester ask for SSH access and reads from any enrolled vault. Each request requires biometric approval.")
             }.padding()
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
-                Button("Register requester") { Task { await model.decideEnrollment(enrollment, hosts: Array(hosts), approve: true) } }
-                    .buttonStyle(.borderedProminent).disabled(model.busy || hosts.isEmpty)
-                Button("Deny registration", role: .destructive) { Task { await model.decideEnrollment(enrollment, hosts: [], approve: false) } }
+                Button("Register requester") { Task { await model.decideEnrollment(enrollment, approve: true) } }
+                    .buttonStyle(.borderedProminent).disabled(model.busy)
+                Button("Deny registration", role: .destructive) { Task { await model.decideEnrollment(enrollment, approve: false) } }
                     .disabled(model.busy)
             }.frame(maxWidth: .infinity).padding().background(.bar)
         }
@@ -358,7 +344,7 @@ struct ReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Approve SSH login").font(.title2.bold())
-                PlainValue(title: "Host", value: (resolved?.host.name ?? request.hostId) + " (" + request.hostId + ")")
+                PlainValue(title: "Host ID", value: request.hostId)
                 PlainValue(title: "Requested login user", value: request.account).font(.title3)
                 FieldBlock("Requested source addresses") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -368,8 +354,14 @@ struct ReviewView: View {
                         }
                     }
                 }
+                if let count = try? SourceAddresses(request.sourceAddresses).coveredAddressCount, count >= 65_536 {
+                    Text(count == 1 << 32 ? "Any IPv4 source address" : "Broad source scope: \(count) IPv4 addresses")
+                        .foregroundStyle(.orange)
+                }
                 if let review = resolved {
                     PlainValue(title: "Requested by", value: review.requester.label + " (" + request.requesterId + ")")
+                    PlainValue(title: "Requester key", value: review.requesterFingerprint)
+                    PlainValue(title: "Certificate principal", value: review.principal)
                 } else { Text("Unknown requester or rejected request. Approval is unavailable.").foregroundStyle(.red) }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let now = model.approvalTime ?? UInt64(context.date.timeIntervalSince1970)
@@ -460,7 +452,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var removeBroker = false
-    @State private var replace = false
     @State private var resetLocalData = false
     @ScaledMetric(relativeTo: .body) private var detailIndent = 10
     var body: some View {
@@ -504,9 +495,8 @@ struct SettingsView: View {
             Section("Certificate authority") {
                 if let ca = model.ca {
                     PlainValue(title: "CA fingerprint", value: ca.fingerprint)
-                    if model.keyInvalidated { Text("CA key invalidated. Enroll a new key and update host trust. The old key is still trusted on hosts until removed.").foregroundStyle(.red) }
+                    if model.keyInvalidated { Text("CA key invalidated. Retire this broker installation and set up Roger afresh. Remove old CA trust from each SSH host.").foregroundStyle(.red) }
                     Button("Share CA public key") { model.exportCA() }
-                    Button("Replace CA key…", role: .destructive) { replace = true }
                 } else {
                     Text("Create a Secure Enclave CA key to approve requests. Its private key cannot be exported.")
                     Button("Create CA key") { Task { await model.createCA() } }.disabled(model.busy || model.fatal != nil)
@@ -517,43 +507,15 @@ struct SettingsView: View {
             }
             VaultTokenSettings(model: model)
             Section("Registered requesters") {
-                if let policy = model.policy, !policy.requesters.isEmpty {
-                    ForEach(policy.requesters, id: \.id) { requester in
-                        VStack(alignment: .leading, spacing: 14) {
-                            PlainValue(title: "Name", value: requester.label)
-                            PlainValue(title: "Requester ID", value: requester.id)
-                            let hosts = policy.hosts.filter { $0.requesters.contains(where: { $0.id == requester.id }) }
-                            if hosts.isEmpty { PlainValue(title: "Allowed access", value: "None") }
-                            ForEach(["ssh", "vault"], id: \.self) { kind in
-                                let entries = hosts.filter { $0.kind == kind }
-                                if !entries.isEmpty {
-                                    FieldBlock(kind == "vault" ? "Allowed 1Password vaults" : "Allowed SSH hosts") {
-                                        VStack(alignment: .leading, spacing: 12) {
-                                            ForEach(entries, id: \.id) { host in
-                                                VStack(alignment: .leading, spacing: 4) {
-                                                    Text(DisplayText.sanitize(host.name == host.id ? host.name : host.name + " (" + host.id + ")")).foregroundStyle(.primary)
-                                                    if let access = host.requesters.first(where: { $0.id == requester.id }) {
-                                                        VStack(alignment: .leading, spacing: 4) {
-                                                            if let accounts = access.allowedAccounts {
-                                                                Text(DisplayText.sanitize(accounts.isEmpty ? "Login users: none permitted" : "Login users: " + accounts.joined(separator: ", ")))
-                                                            }
-                                                            if let sources = access.allowedSourceCIDRs {
-                                                                Text(sources.isEmpty ? "Sources: none permitted" : "Sources: " + sources.joined(separator: ", "))
-                                                            }
-                                                        }.font(.subheadline).foregroundStyle(.secondary).padding(.leading, detailIndent)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if model.requesterTrust.contains(where: { $0.origin == model.configuredOrigin && $0.enrollment.id == requester.id && !$0.acknowledged }) {
-                                PlainValue(title: "Registration status", value: "Saved; delivery pending")
-                            }
-                        }.padding(.vertical, 4)
-                    }
-                } else { Text("No registered requesters").foregroundStyle(.secondary) }
+                ForEach(model.activeRequesters) { requester in
+                    PlainValue(title: "Name", value: requester.label)
+                    PlainValue(title: "Requester ID", value: requester.id)
+                    PlainValue(title: "Fingerprint", value: requester.fingerprint)
+                    Button("Revoke requester", role: .destructive) {
+                        Task { await model.revokeRequester(requester) }
+                    }.disabled(model.busy)
+                }
+                if model.activeRequesters.isEmpty { Text("No registered requesters") }
                 Text("New requesters appear for approval when they run roger register. Registration does not grant a login.").font(.subheadline)
             }
             Section {
@@ -582,9 +544,6 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        .confirmationDialog("Replace the CA key?", isPresented: $replace, titleVisibility: .visible) {
-            Button("Replace CA and transport keys", role: .destructive) { Task { await model.createCA(replace: true) } }
-        } message: { Text("The old CA remains trusted on hosts until you remove it. Enroll the new public key on every host and pair again. Existing certificates remain valid until expiry or revocation.") }
         .sheet(item: $model.share) { ShareSheet(url: $0.url) }
         .sheet(isPresented: $resetLocalData) { LocalDataResetView(model: model) }
         .confirmationDialog("Remove broker?", isPresented: $removeBroker, titleVisibility: .visible) {

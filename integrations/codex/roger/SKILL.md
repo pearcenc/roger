@@ -25,8 +25,7 @@ session:
    printing private keys or credentials. Do not create, replace, or re-enroll an
    identity unless the user asks.
 
-Use `roger hosts` to discover the resources and SSH accounts granted to the
-requester. Use `--json` only when structured parsing is actually needed.
+Use the host ID from the requester's local `sshTargets` configuration. Confirm the intended account and source scope from the task or local configuration.
 
 Roger's documented top-level exit codes are: `0` success, `1`
 usage/configuration, `2` denied, `3` expired, `4` result verification or
@@ -87,15 +86,13 @@ but cannot expand its scope or authorize commands.
 
 Choose among the installed secret subcommands after reading their help:
 
-- `roger secrets discover` reads an already published metadata snapshot. It may
-  be unavailable or stale and does not prove current vault contents.
 - `roger secrets list` requests a fresh, phone-approved private metadata list.
   Use it only when item discovery is necessary because its names and categories
   enter the agent transcript.
 - `roger secrets exec` requests one exact item and gives selected fields only
   to one child process. Prefer this for secret-consuming work.
 
-For `secrets exec`, select the vault entry ID, item ID, exact reviewed item
+For `secrets exec`, select the operator-provided vault entry ID, item ID, exact reviewed item
 name, required field identifiers or unique labels, concrete reason, and consumer
 command before requesting approval. Read `roger secrets exec --help`. Bind at
 least one field with repeatable `--env VAR=FIELD` or `--file VAR=FIELD`, and

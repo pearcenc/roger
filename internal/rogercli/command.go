@@ -25,21 +25,6 @@ func validRequestText(s string) bool {
 	return true
 }
 
-func discoverCommand(vault *string) *cobra.Command {
-	c := &cobra.Command{Use: "discover", Short: "Read the last published vault metadata snapshot", Example: "roger secrets discover --vault infra", ValidArgsFunction: cobra.NoFileCompletions}
-	c.Flags().StringVar(vault, "vault", "", "vault entry ID")
-	c.Args = func(cmd *cobra.Command, args []string) error {
-		if err := cobra.NoArgs(cmd, args); err != nil {
-			return err
-		}
-		if *vault != "" && !idPattern.MatchString(*vault) {
-			return errors.New("invalid --vault")
-		}
-		return nil
-	}
-	return c
-}
-
 func newCommand(out, stderr io.Writer) *cobra.Command {
 	root := cli.Root("roger", "Request access with fresh phone approval", out, stderr)
 	root.Long = "Roger requests SSH access, private vault releases and AWS credentials. SSH certificates may be reused within their approved login window; other access requests need fresh phone approval.\n\nExit codes: 0 success; 1 usage/configuration; 2 denied; 3 expired; 4 result check failed; 5 broker/network. SSH and exec commands preserve child exit statuses."
@@ -84,7 +69,6 @@ func (e *commandEnvironment) addSetup(root *cobra.Command) {
 	register.Flags().StringVar(&registration.origin, "broker", "", "HTTPS broker origin for first registration")
 	register.Flags().StringVar(&registration.label, "name", "", "requester name shown on the phone")
 	register.Flags().StringVar(&registration.id, "id", "", "requester ID (generated when omitted)")
-	register.Flags().StringVar(&registration.ca, "ca", "", "CA fingerprint selecting a phone")
 	register.PreRunE = func(_ *cobra.Command, _ []string) error {
 		if registration.origin != "" {
 			if err := validateBrokerOrigin(registration.origin); err != nil {
@@ -122,21 +106,6 @@ func (e *commandEnvironment) addSetup(root *cobra.Command) {
 }
 
 func (e *commandEnvironment) addSSH(root *cobra.Command) {
-	var hostsJSON bool
-	hosts := &cobra.Command{Use: "hosts", Short: "List available hosts and vault entries", Example: "roger hosts", Args: cobra.NoArgs, GroupID: "ssh", ValidArgsFunction: cobra.NoFileCompletions}
-	hosts.Flags().BoolVar(&hostsJSON, "json", false, "write the signed-in discovery response as JSON")
-	hosts.RunE = func(cmd *cobra.Command, _ []string) error {
-		c, runtime, err := e.load(true)
-		if err != nil {
-			return err
-		}
-		args := []string{"hosts"}
-		if hostsJSON {
-			args = append(args, "--json")
-		}
-		return cli.Exit(online(cmd.Context(), c, runtime, args, e.out, e.stderr))
-	}
-	root.AddCommand(hosts)
 	var acquisition requestOptions
 	acquire := acquireCommand(&acquisition)
 	acquire.GroupID = "ssh"
@@ -193,17 +162,11 @@ func (e *commandEnvironment) addSSH(root *cobra.Command) {
 }
 
 func (e *commandEnvironment) secrets() *cobra.Command {
-	secrets := cli.Group("secrets", "Discover and request private vault items")
+	secrets := cli.Group("secrets", "Request private vault items")
 	secrets.GroupID = "secrets"
-	for _, name := range []string{"list", "exec", "discover"} {
+	for _, name := range []string{"list", "exec"} {
 		var options secretOptions
-		var vault string
-		var c *cobra.Command
-		if name == "discover" {
-			c = discoverCommand(&vault)
-		} else {
-			c = secretCommand(name, &options)
-		}
+		c := secretCommand(name, &options)
 		c.RunE = func(cmd *cobra.Command, _ []string) error {
 			config, runtime, err := e.load(true)
 			if err != nil {
@@ -212,9 +175,6 @@ func (e *commandEnvironment) secrets() *cobra.Command {
 			client, err := newBrokerClient(config)
 			if err != nil {
 				return err
-			}
-			if name == "discover" {
-				return cli.Exit(discoverCatalog(cmd.Context(), vault, e.out, e.stderr, client))
 			}
 			return cli.Exit(secretRequest(cmd.Context(), config, runtime, options, e.out, e.stderr, client))
 		}

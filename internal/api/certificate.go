@@ -7,7 +7,10 @@ import (
 	"log/slog"
 )
 
+const SSHOperation = "ssh"
+
 type CertificateRequest struct {
+	Operation       string   `json:"operation,omitempty"`
 	V               int      `json:"v"`
 	RequestID       string   `json:"requestId"`
 	RequesterID     string   `json:"requesterId"`

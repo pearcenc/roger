@@ -22,8 +22,6 @@ enum VaultConnectionStatus {
     private let logger = Logger(subsystem: "Roger", category: "approval")
     var loaded = false
     private var loading = false
-    var policy: PhonePolicy?
-    var digest = ""
     var ca: SSHPublicKey?
     var keyInvalidated = false
     var pending: [CertificateRequest] = []
@@ -51,8 +49,10 @@ enum VaultConnectionStatus {
     var awsProposals: [AWSProfileProposal] = []
     var localDataResetMessage: String?
     var requesterTrust: [RequesterTrust] = []
+    var activeRequesters: [RequesterEnrollment] {
+        RequesterRegistry.active(requesterTrust, origin: configuredOrigin)
+    }
     private var trustURL: URL?
-    private var bundledPolicy: PhonePolicy?
     var history: [HistoryRecord] = []
     var message: String?
     var fatal: String?
@@ -79,9 +79,6 @@ enum VaultConnectionStatus {
     var tokenMessage: String?
     var tokenStorageReady = false
     var vaultConnectionStatus: [String: VaultConnectionStatus] = [:]
-    var vaultCatalogStatus: [String: VaultCatalogStatus] = [:]
-    var vaultCatalogMessage: [String: String] = [:]
-    var catalogChecking = Set<String>()
     private var tokens: TokenStore?
     private var keys: KeyStore?
     private var localDataResetter: RogerLocalDataResetter?
@@ -138,22 +135,19 @@ enum VaultConnectionStatus {
             }
             loadStage = "loading phone signing keys"
             let keys = try KeyStore(directory: directory)
-            loadStage = "loading bundled phone policy"
-            guard let url = Bundle.main.url(forResource: "policy", withExtension: "json") else { throw KeyFailure(message: "Bundled policy is missing.") }
-            let data = try Data(contentsOf: url)
-            policy = try PhonePolicy.load(data); bundledPolicy = policy; digest = PhonePolicy.digest(data)
-            if let policy {
-                do {
-                    let tokens = try TokenStore(policy: policy)
-                    try await tokens.load()
-                    self.tokens = tokens; tokenStorageReady = true
-                    tokenStates = await tokens.states()
-                } catch { tokenMessage = "1Password token storage is unavailable. SSH approvals are still available." }
-            }
+            do {
+                let tokens = try TokenStore()
+                try await tokens.load()
+                self.tokens = tokens; tokenStorageReady = true
+                tokenStates = await tokens.states()
+            } catch { tokenMessage = "1Password token storage is unavailable. SSH approvals are still available." }
             trustURL = directory.appendingPathComponent("requester-trust.json")
             loadStage = "loading requester trust"
             if fm.fileExists(atPath: trustURL!.path) {
-                requesterTrust = try JSONDecoder().decode([RequesterTrust].self, from: Data(contentsOf: trustURL!))
+                let data = try Data(contentsOf: trustURL!)
+                let saved = try JSONDecoder().decode([RequesterTrust].self, from: data)
+                try RequesterRegistry.validate(saved)
+                requesterTrust = saved
             }
             self.store = store; self.keys = keys
             loadStage = "loading the phone CA and local history"
@@ -161,11 +155,9 @@ enum VaultConnectionStatus {
             exportDirectory = directory.appendingPathComponent("PublicCA", isDirectory: true)
             try fm.createDirectory(at: exportDirectory!, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
             if let origin = UserDefaults.standard.string(forKey: "brokerOrigin") {
-                loadStage = "rebuilding broker requester policy"
                 brokerURLInput = origin; configuredOrigin = origin
                 hasBrokerRegistration = ca.map { $0.fingerprint == UserDefaults.standard.string(forKey: "registeredBrokerCA") } ?? false
                 client = try BrokerClient(origin: origin, keys: keys)
-                try rebuildPolicy(origin: origin)
                 connection = "Configured; checking registration"
                 await checkConnection()
             }
@@ -177,10 +169,8 @@ enum VaultConnectionStatus {
         loaded = true
     }
     func vaultReader(entryID: String) throws -> OnePasswordVaultReader {
-        guard let tokens, policy?.hosts.contains(where: { $0.id == entryID && $0.kind == "vault" }) == true else {
-            throw TokenFailure.policy
-        }
-        return OnePasswordVaultReader(store: tokens, entryID: entryID)
+        guard let tokens, let state = tokenStates[entryID], !state.invalidated else { throw TokenFailure.invalidated }
+        return OnePasswordVaultReader(store: tokens, credential: state.credential)
     }
     func refreshTokens() async {
         if let tokens { tokenStates = await tokens.states() }
@@ -188,8 +178,7 @@ enum VaultConnectionStatus {
     }
     func testVaultConnection(entryID: String) async {
         guard !busy, tokenStorageReady, tokenStates[entryID]?.invalidated == false,
-              let host = policy?.hosts.first(where: { $0.id == entryID && $0.kind == "vault" }),
-              let vaultID = host.vaultId else { return }
+              let vaultID = tokenStates[entryID]?.credential.entry.vaultID else { return }
         busy = true
         vaultConnectionStatus[entryID] = .testing
         defer { busy = false }
@@ -225,13 +214,13 @@ enum VaultConnectionStatus {
         do { return try await tokens.beginReplacement(entryID: entryID) }
         catch { tokenMessage = (error as? TokenFailure)?.rawValue ?? "Replacement approval failed."; return nil }
     }
-    func enrollToken(_ token: String, entryID: String, replacementPermit: UUID?) async -> Bool {
+    func enrollToken(_ token: String, entry: VaultEntry, replacementPermit: UUID?) async -> Bool {
         guard !busy, let tokens else { return false }
         busy = true; tokenMessage = nil
-        vaultConnectionStatus[entryID] = nil
+        vaultConnectionStatus[entry.id] = nil
         defer { busy = false }
         do {
-            try await tokens.enroll(token, entryID: entryID, replacementPermit: replacementPermit)
+            try await tokens.enroll(token, entry: entry, replacementPermit: replacementPermit)
             tokenStates = await tokens.states()
             return true
         } catch {
@@ -307,9 +296,7 @@ enum VaultConnectionStatus {
         do {
             let client = try BrokerClient(origin: brokerURLInput, keys: keys)
             queueStatus = .checking
-            try rebuildPolicy(origin: brokerURLInput)
             pending = []; pendingSecrets = []; secretMessages = [:]; enrollments = []; selected = nil
-            vaultCatalogStatus = [:]; vaultCatalogMessage = [:]
             self.client = client; configuredOrigin = brokerURLInput
             UserDefaults.standard.set(brokerURLInput, forKey: "brokerOrigin")
             _ = try await client.register(ca: ca)
@@ -333,7 +320,6 @@ enum VaultConnectionStatus {
     }
     private func clearBrokerState() {
         pushUploadTask?.cancel(); pushUploadTask = nil
-        vaultCatalogStatus = [:]; vaultCatalogMessage = [:]
         awsProposals = []; client = nil; configuredOrigin = nil; brokerURLInput = ""
         registered = false; hasBrokerRegistration = false
         pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil
@@ -342,7 +328,6 @@ enum VaultConnectionStatus {
         queueStatus = .checking
         UserDefaults.standard.removeObject(forKey: "brokerOrigin")
         UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
-        do { try rebuildPolicy(origin: "") } catch { fatal = explain(error) }
     }
 
     func eraseAllLocalData() async -> Bool {
@@ -373,7 +358,7 @@ enum VaultConnectionStatus {
     private func resetRuntimeForReload() {
         pushUploadTask?.cancel(); pushUploadTask = nil
         loaded = false; loading = false
-        policy = nil; bundledPolicy = nil; digest = ""; ca = nil; keyInvalidated = false
+        ca = nil; keyInvalidated = false
         pending = []; pendingSecrets = []; secretMessages = [:]; secretRejectionNotice = nil
         secretHistory = []; secretStore = nil; pendingAWS = []; awsReleaseMessages = [:]
         awsReleaseHistory = []; awsReleaseStore = nil; selected = nil; enrollments = []
@@ -387,7 +372,7 @@ enum VaultConnectionStatus {
         pushSetup = PushSetup(); notificationOpenCount = 0; deviceToken = nil; uploadingPushToken = false
         notificationPermission = "Not requested"; notificationsAllowed = false; notificationsDenied = false
         serverTime = nil; tokenStates = [:]; tokenMessage = nil; tokenStorageReady = false
-        vaultConnectionStatus = [:]; vaultCatalogStatus = [:]; vaultCatalogMessage = [:]; catalogChecking = []
+        vaultConnectionStatus = [:]
         tokens = nil; keys = nil; localDataResetter = nil; applicationDirectory = nil
         client = nil; exportDirectory = nil; refreshing = false
     }
@@ -409,47 +394,69 @@ enum VaultConnectionStatus {
             pushSetup.brokerConfigured = nil
         }
     }
-    private func rebuildPolicy(origin: String) throws {
-        guard let bundledPolicy else { throw ApprovalError.policyRejected }
-        policy = try bundledPolicy.enrolling(requesterTrust, origin: origin)
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        digest = PhonePolicy.digest(try encoder.encode(policy!))
-    }
     private func saveTrust(_ values: [RequesterTrust]) throws {
         guard let trustURL else { throw ApprovalError.invalidRequest }
+        try RequesterRegistry.validate(values)
         try JSONEncoder().encode(values).write(to: trustURL, options: [.atomic, .completeFileProtection])
         requesterTrust = values
     }
-    func decideEnrollment(_ enrollment: RequesterEnrollment, hosts: [String], approve: Bool) async {
-        guard !busy, let origin = configuredOrigin, let bundledPolicy,
+    func decideEnrollment(_ enrollment: RequesterEnrollment, approve: Bool) async {
+        guard !busy, let origin = configuredOrigin,
+              enrollment.expiresAt > now,
               !requesterTrust.contains(where: { $0.origin == origin && $0.enrollment.id == enrollment.id }) else { return }
         busy = true; defer { busy = false }
         do {
-            let trust = try RequesterTrust(origin: origin, enrollment: enrollment, decision: approve ? "approved" : "denied", hosts: approve ? hosts.sorted() : [])
+            let trust = try RequesterTrust(origin: origin, enrollment: enrollment, decision: approve ? "approved" : "denied")
             let values = requesterTrust + [trust]
-            _ = try bundledPolicy.enrolling(values, origin: origin)
             // Local approval must be durable before the broker receives the grant.
-            try saveTrust(values); try rebuildPolicy(origin: origin)
+            try saveTrust(values)
             await deliverEnrollment(trust)
         } catch { message = explain(error) }
     }
     private func deliverEnrollment(_ trust: RequesterTrust) async {
         guard let client, trust.origin == configuredOrigin else { return }
         do {
-            let result = try await client.enroll(trust)
-            guard result.id == trust.enrollment.id, result.publicKey == trust.enrollment.publicKey,
-                  result.fingerprint == trust.enrollment.fingerprint, result.label == trust.enrollment.label,
-                  result.state == trust.decision, result.hosts == trust.hosts else { throw ApprovalError.invalidRequest }
+            if trust.revoked == true {
+                try await client.revokeRequester(trust.enrollment)
+            } else {
+                let result = try await client.enroll(trust)
+                guard result.id == trust.enrollment.id, result.publicKey == trust.enrollment.publicKey,
+                      result.fingerprint == trust.enrollment.fingerprint, result.label == trust.enrollment.label,
+                      result.state == trust.decision, result.expiresAt == trust.enrollment.expiresAt else { throw ApprovalError.invalidRequest }
+            }
             var values = requesterTrust
-            guard let index = values.firstIndex(where: { $0.origin == trust.origin && $0.enrollment.id == trust.enrollment.id }) else { throw ApprovalError.invalidRequest }
+            guard let index = values.firstIndex(where: {
+                $0.origin == trust.origin && $0.enrollment == trust.enrollment && $0.revoked == trust.revoked
+            }) else { return }
             values[index].acknowledged = true; try saveTrust(values)
             enrollments.removeAll { $0.id == trust.enrollment.id }
-            message = trust.decision == "approved" ? "Requester registered. Each SSH or 1Password read request still needs your approval." : "Requester enrollment denied."
+            if trust.revoked == true { message = "Requester revoked." }
+            else { message = trust.isActive ? "Requester registered. Each access request still needs your approval." : "Requester enrollment denied." }
+        } catch let failure as BrokerFailure where failure.code == "enrollment_expired" && trust.revoked != true {
+            let values = requesterTrust.filter {
+                $0.origin != trust.origin || $0.enrollment != trust.enrollment || $0.revoked != trust.revoked
+            }
+            do {
+                try saveTrust(values)
+                message = "Requester proposal expired before the broker accepted the decision. Review a fresh proposal."
+            } catch { message = explain(error) }
         } catch { message = "Enrollment decision saved. Delivery will retry without changing your decision." }
     }
+    func revokeRequester(_ requester: RequesterEnrollment) async {
+        guard !busy, let origin = configuredOrigin,
+              let index = requesterTrust.firstIndex(where: { $0.origin == origin && $0.enrollment == requester && $0.isActive })
+        else { return }
+        busy = true; defer { busy = false }
+        do {
+            var values = requesterTrust
+            values[index].revoke()
+            try saveTrust(values)
+            await deliverEnrollment(values[index])
+        } catch { message = explain(error) }
+    }
     func review(_ request: CertificateRequest) throws -> CertificateReview {
-        guard let policy, let origin = configuredOrigin, let serverTime else { throw ApprovalError.policyRejected }
-        return try CertificateReview(request: request, policy: policy, audience: origin, serverTime: serverTime, now: now)
+        guard let origin = configuredOrigin, let serverTime else { throw ApprovalError.policyRejected }
+        return try CertificateReview(request: request, requesters: activeRequesters.map(\.identity), audience: origin, serverTime: serverTime, now: now)
     }
     private func schedulePushTokenUpload() {
         guard !uploadingPushToken else { return }
@@ -522,11 +529,11 @@ enum VaultConnectionStatus {
                     }
                     busy = true
                     do {
-                        try await store.deny(request, digest: digest, note: "", now: now, audience: origin, code: code)
+                        try await store.deny(request, note: "", now: now, audience: origin, code: code)
                         if let record = try await store.record(request.requestId) { await deliver(record) }
                         busy = false
                     } catch { busy = false; throw error }
-                    message = "Request rejected by local policy or intent validation."
+                    message = "Request rejected by local intent validation."
                 }
             }
             let awsResponse = try await client.pendingAWS()
@@ -569,7 +576,7 @@ enum VaultConnectionStatus {
         do {
             let review = try review(request)
             let signer = try await keys.signer()
-            let record = try await store.approve(review, signer: signer, digest: digest, now: approvalTime!)
+            let record = try await store.approve(review, signer: signer, now: approvalTime!)
             logger.info("certificate_stored request_id=\(request.requestId, privacy: .public)")
             history = await store.all()
             message = "Certificate signed and stored. Sending to broker."
@@ -584,7 +591,7 @@ enum VaultConnectionStatus {
         guard !busy, let store, let origin = configuredOrigin else { return }
         busy = true; defer { busy = false }
         do {
-            try await store.deny(request, digest: digest, note: note, now: now, audience: origin)
+            try await store.deny(request, note: note, now: now, audience: origin)
             history = await store.all()
             if let record = try await store.record(request.requestId) { await deliver(record) }
         } catch {
@@ -654,10 +661,10 @@ enum VaultConnectionStatus {
             !pendingSecrets.contains(where: { $0.id == selected }) &&
             !pendingAWS.contains(where: { $0.requestId == selected }) { self.selected = nil }
     }
-    func createCA(replace: Bool = false) async {
+    func createCA() async {
         guard !busy, let keys else { return }
         busy = true; defer { busy = false }
-        do { ca = try await (replace ? keys.replaceCA() : keys.createCA()); keyInvalidated = await keys.isInvalidated(); registered = false
+        do { ca = try await keys.createCA(); keyInvalidated = await keys.isInvalidated(); registered = false
             hasBrokerRegistration = false
             UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
         }
@@ -682,7 +689,7 @@ enum VaultConnectionStatus {
         if let error = error as? ApprovalError {
             switch error {
             case .unknownRequester: return "Unknown requester or invalid intent signature. Approval refused."
-            case .policyRejected: return "Policy rejected this host, requester, account, or source range."
+            case .policyRejected: return "The configured authority for this request is unavailable or changed."
             case .expired: return "Request expired. Nothing was issued."
             case .clockSkew: return "Clock check failed. Check phone and broker time."
             case .alreadyDecided: return "This request already has a final decision."
@@ -691,8 +698,8 @@ enum VaultConnectionStatus {
         }
         if let error = error as? BrokerFailure {
             switch error.code {
-            case "forbidden": return "Broker refused access. Open a pairing window for registration, and check host routing."
-            case "unauthenticated": return "Broker no longer accepts this phone registration. Register again through a setup window."
+            case "forbidden": return "Broker refused access. Check the broker origin and whether this installation already has a phone."
+            case "unauthenticated": return "Broker does not recognize this phone. Check the configured origin. A lost phone requires a fresh broker installation."
             case "invalid_origin": return "Enter an HTTPS origin with no path, query, or credentials."
             default: return "Broker response failed validation or refused the operation."
             }

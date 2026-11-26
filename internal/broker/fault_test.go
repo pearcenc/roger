@@ -37,11 +37,7 @@ func TestFaultChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := registryFromConfig(input.Config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := New(input.Config, registry, store, os.Stdout)
+	s, err := New(input.Config, store, os.Stdout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +68,7 @@ func TestResultProcessFaultRecovery(t *testing.T) {
 					b := setupBroker(t)
 					b.register(t)
 					request := b.request(t, "a")
-					requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, request)), 201)
+					requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, request)), 201)
 					d := api.Decision{V: 1, Decision: decision}
 					event := "request.denied"
 					if decision == "approved" {
@@ -85,7 +81,7 @@ func TestResultProcessFaultRecovery(t *testing.T) {
 						d.DenialReason = &note
 					}
 					body := encoded(t, d)
-					target := "/v1/approvals/" + request.RequestID + "/result"
+					target := "/v2/approvals/" + request.RequestID + "/result"
 					req := b.signed(t, b.phone, "POST", target, body)
 					command := exec.Command(os.Args[0], "-test.run=^TestFaultChild$")
 					command.Env = append(os.Environ(), "ROGER_FAULT_CHILD=1", "ROGER_FAULT=result-"+action+"-"+point)
@@ -117,7 +113,7 @@ func TestResultProcessFaultRecovery(t *testing.T) {
 						t.Fatal(err)
 					}
 					b.logs.Reset()
-					b.server, err = New(b.config, b.server.registry, b.store, &b.logs)
+					b.server, err = New(b.config, b.store, &b.logs)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -125,7 +121,7 @@ func TestResultProcessFaultRecovery(t *testing.T) {
 					for range 2 {
 						requireCode(t, b.call(t, b.phone, "POST", target, body), 200)
 					}
-					response := b.call(t, b.requester, "GET", "/v1/requests/"+request.RequestID, nil)
+					response := b.call(t, b.requester, "GET", "/v2/requests/"+request.RequestID, nil)
 					requireCode(t, response, 200)
 					var state api.State
 					if err := api.Decode(response.Body.Bytes(), &state); err != nil {

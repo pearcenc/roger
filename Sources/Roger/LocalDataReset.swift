@@ -98,10 +98,10 @@ struct LocalDataResetView: View {
             Form {
                 Section("Factory-reset Roger") {
                     Text("This deletes all Roger data owned by this app on this iPhone: device keys, wrapped 1Password tokens, AWS configuration, approval history, requester trust, broker settings, and exported files.")
-                    Text("The bundled phone policy and iOS notification permission remain. The operation cannot be undone.")
+                    Text("iOS notification permission remains. The operation cannot be undone.")
                 }
                 Section("Remote access is separate") {
-                    Text("This does not remove SSH host trust, revoke this phone at the broker, delete 1Password service accounts, disable AWS trust anchors, or revoke credentials and sessions already issued.")
+                    Text("This does not remove SSH host trust, retire the broker installation, delete 1Password service accounts, disable AWS trust anchors, or revoke credentials and sessions already issued.")
                     Text("None of that external cleanup is required before erasing this iPhone's Roger data.")
                 }
                 if completed {

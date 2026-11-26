@@ -27,6 +27,18 @@ public struct SourceAddresses: Sendable {
         }
         self.values = values
     }
+    /// Count the union so overlaps and adjacent networks do not hide the scope.
+    public var coveredAddressCount: UInt64 {
+        var covered: UInt64 = 0
+        var end: UInt64 = 0
+        for value in values {
+            guard let (address, bits) = try? Self.network(value) else { continue }
+            let start = UInt64(address)
+            let limit = start + (1 << (32 - bits))
+            if limit > end { covered += limit - max(start, end); end = limit }
+        }
+        return covered
+    }
     static func network(_ value: String) throws -> (UInt32, Int) {
         let parts = value.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let bits = decimal(parts[1]), bits <= 32 else { throw WireError.invalid }

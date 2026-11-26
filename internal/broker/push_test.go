@@ -19,7 +19,6 @@ import (
 
 	"github.com/joshpearce/roger/internal/api"
 	"github.com/joshpearce/roger/internal/apns"
-	"golang.org/x/crypto/ssh"
 )
 
 type fakePush struct {
@@ -44,21 +43,21 @@ func setupPush(t *testing.T) (*testBroker, *fakePush, api.CertificateRequest) {
 	b.register(t)
 	fake := &fakePush{}
 	b.server.pushSender = fake
-	requireCode(t, b.call(t, b.phone, "PUT", "/v1/phones/me/push-token", pushBody(t, "abcdef123456")), 200)
+	requireCode(t, b.call(t, b.phone, "PUT", "/v2/phones/me/push-token", pushBody(t, "abcdef123456")), 200)
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	return b, fake, r
 }
 func TestPushTokenRegistrationAndPrivacy(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	var me api.Phone
-	response := b.call(t, b.phone, "GET", "/v1/phones/me", nil)
+	response := b.call(t, b.phone, "GET", "/v2/phones/me", nil)
 	if err := json.Unmarshal(response.Body.Bytes(), &me); err != nil || me.PushConfigured == nil || *me.PushConfigured {
 		t.Fatal("disabled broker not reported", err)
 	}
 	for _, token := range []string{"abcdef123456", "1234567890AB"} {
-		requireCode(t, b.call(t, b.phone, "PUT", "/v1/phones/me/push-token", pushBody(t, token)), 200)
+		requireCode(t, b.call(t, b.phone, "PUT", "/v2/phones/me/push-token", pushBody(t, token)), 200)
 		var stored string
 		if err := b.store.read.QueryRowContext(t.Context(), "SELECT token FROM push_tokens").Scan(&stored); err != nil || stored != strings.ToLower(token) {
 			t.Fatal("token not replaced", err)
@@ -72,22 +71,18 @@ func TestPushTokenRegistrationAndPrivacy(t *testing.T) {
 	if err := b.store.read.QueryRowContext(t.Context(), "SELECT count(*) FROM push_tokens").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
-	requireCode(t, b.call(t, b.requester, "PUT", "/v1/phones/me/push-token", pushBody(t, "ab")), 403)
+	requireCode(t, b.call(t, b.requester, "PUT", "/v2/phones/me/push-token", pushBody(t, "ab")), 403)
 	for _, body := range [][]byte{pushBody(t, ""), pushBody(t, "not-hex"), []byte(`{"v":1,"token":"ab","environment":"development","topic":"com.example"}`), []byte(`{"v":1,"token":"ab","environment":"sandbox","topic":"com.example","extra":true}`)} {
-		requireCode(t, b.call(t, b.phone, "PUT", "/v1/phones/me/push-token", body), 400)
+		requireCode(t, b.call(t, b.phone, "PUT", "/v2/phones/me/push-token", body), 400)
 	}
-	id := ssh.FingerprintSHA256(b.phone.signer.PublicKey())
-	if _, _, err := b.store.revokePhone(t.Context(), id, b.clock.Load()); err != nil {
-		t.Fatal(err)
-	}
-	requireCode(t, b.call(t, b.phone, "PUT", "/v1/phones/me/push-token", pushBody(t, "ab")), 401)
+
 }
 func TestPushScheduledOnlyAfterCommitAndCollapsedDurably(t *testing.T) {
 	b, fake, r := setupPush(t)
 	if len(b.server.pushQueue) != 1 || len(fake.calls) != 0 {
 		t.Fatal("push sent in handler instead of scheduled after commit")
 	}
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 200)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 200)
 	if len(b.server.pushQueue) != 1 {
 		t.Fatal("idempotent retry scheduled another push")
 	}
@@ -104,7 +99,7 @@ func TestPushScheduledOnlyAfterCommitAndCollapsedDurably(t *testing.T) {
 	}
 	restartBroker(t, b)
 	next := b.request(t, "b")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, next)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, next)), 201)
 	b.server.sendPush(t.Context(), <-b.server.pushQueue)
 	if len(fake.calls) != 1 {
 		t.Fatal("collapse window lost on restart")
@@ -118,7 +113,7 @@ func TestPushScheduledOnlyAfterCommitAndCollapsedDurably(t *testing.T) {
 	if _, err := b.store.write.ExecContext(t.Context(), `CREATE TRIGGER refuse_request BEFORE INSERT ON requests BEGIN SELECT RAISE(ABORT,'simulated storage failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, b.request(t, "c"))), 500)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, b.request(t, "c"))), 500)
 	if len(b.server.pushQueue) != 0 {
 		t.Fatal("rolled-back work scheduled a push")
 	}
@@ -150,7 +145,7 @@ func TestPushRetryBoundsAndDeadline(t *testing.T) {
 				if err != nil || stored.State != "pending" {
 					t.Fatal("push failure changed the approval state", err)
 				}
-				requireCode(t, b.call(t, b.phone, "GET", "/v1/approvals", nil), 200)
+				requireCode(t, b.call(t, b.phone, "GET", "/v2/approvals", nil), 200)
 			})
 		})
 	}
@@ -161,7 +156,7 @@ func TestPushInvalidationDoesNotClobberReplacement(t *testing.T) {
 			b, fake, r := setupPush(t)
 			fake.send = func(context.Context, apns.Notification) apns.Outcome {
 				if replace {
-					requireCode(t, b.call(t, b.phone, "PUT", "/v1/phones/me/push-token", pushBody(t, "eeee123456")), 200)
+					requireCode(t, b.call(t, b.phone, "PUT", "/v2/phones/me/push-token", pushBody(t, "eeee123456")), 200)
 				}
 				return apns.Outcome{Code: "invalid_token", Invalid: true}
 			}
@@ -176,23 +171,19 @@ func TestPushInvalidationDoesNotClobberReplacement(t *testing.T) {
 		})
 	}
 }
-func TestPushStopsForRevocationDecisionOrTokenReplacement(t *testing.T) {
-	for _, action := range []string{"revoke", "deny", "replace"} {
+func TestPushStopsForDecisionOrTokenReplacement(t *testing.T) {
+	for _, action := range []string{"deny", "replace"} {
 		t.Run(action, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				b, fake, r := setupPush(t)
 				fake.send = func(context.Context, apns.Notification) apns.Outcome {
 					switch action {
-					case "revoke":
-						if _, _, err := b.store.revokePhone(t.Context(), ssh.FingerprintSHA256(b.phone.signer.PublicKey()), b.clock.Load()); err != nil {
-							t.Fatal(err)
-						}
 					case "deny":
 						code := "user_denied"
 						note := "CANARY PRIVATE NOTE"
-						requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code, DenialReason: &note})), 200)
+						requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code, DenialReason: &note})), 200)
 					case "replace":
-						requireCode(t, b.call(t, b.phone, "PUT", "/v1/phones/me/push-token", pushBody(t, "eeee123456")), 200)
+						requireCode(t, b.call(t, b.phone, "PUT", "/v2/phones/me/push-token", pushBody(t, "eeee123456")), 200)
 					}
 					return apns.Outcome{Code: "unavailable", Retryable: true}
 				}
@@ -264,7 +255,7 @@ func TestAPNsStartupPrivateKeyAndReadOnce(t *testing.T) {
 	if code := Run(t.Context(), []string{"config", "validate", "--config", configPath}, &out, &diagnostic); code != 0 || out.Len() != 0 {
 		t.Fatal(code, &diagnostic)
 	}
-	s, err := New(config, b.server.registry, b.store, &b.logs)
+	s, err := New(config, b.store, &b.logs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,19 +267,19 @@ func TestAPNsStartupPrivateKeyAndReadOnce(t *testing.T) {
 	s.now = b.clock.Load
 	b.server = s
 	b.register(t)
-	response := b.call(t, b.phone, "GET", "/v1/phones/me", nil)
+	response := b.call(t, b.phone, "GET", "/v2/phones/me", nil)
 	var me api.Phone
 	if err = json.Unmarshal(response.Body.Bytes(), &me); err != nil || me.PushConfigured == nil || !*me.PushConfigured {
 		t.Fatal("configured broker not reported", err)
 	}
 	// New startup refuses the removed key, while the already-started client keeps it in memory.
-	if _, err = New(config, b.server.registry, b.store, &b.logs); err == nil {
+	if _, err = New(config, b.store, &b.logs); err == nil {
 		t.Fatal("missing key accepted")
 	}
 	if err = os.WriteFile(path, []byte("CANARY PRIVATE KEY"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = New(config, b.server.registry, b.store, &b.logs); err == nil || strings.Contains(err.Error(), "CANARY") {
+	if _, err = New(config, b.store, &b.logs); err == nil || strings.Contains(err.Error(), "CANARY") {
 		t.Fatal("unsafe key accepted/disclosed")
 	}
 	if strings.Contains(b.logs.String(), "CANARY") {
@@ -314,14 +305,14 @@ func TestForegroundApprovalsNeverRequirePushSetup(t *testing.T) {
 				b.server.pushSender = fake
 			}
 			if mode == "rejected" {
-				requireCode(t, b.call(t, b.phone, "PUT", "/v1/phones/me/push-token", pushBody(t, "ab12")), 200)
+				requireCode(t, b.call(t, b.phone, "PUT", "/v2/phones/me/push-token", pushBody(t, "ab12")), 200)
 			}
 			request := b.request(t, "f")
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, request)), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, request)), 201)
 			if mode != "disabled" {
 				b.server.sendPush(t.Context(), <-b.server.pushQueue)
 			}
-			response := b.call(t, b.phone, "GET", "/v1/approvals", nil)
+			response := b.call(t, b.phone, "GET", "/v2/approvals", nil)
 			requireCode(t, response, 200)
 			var queue api.Approvals
 			if err := json.Unmarshal(response.Body.Bytes(), &queue); err != nil || len(queue.Approvals) != 1 || queue.Approvals[0].RequestID != request.RequestID {

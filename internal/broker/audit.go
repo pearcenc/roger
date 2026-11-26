@@ -15,8 +15,6 @@ type auditFields struct {
 	ApproverFingerprint, CAFingerprint, LeafFingerprint, RequesterFingerprint string
 	ItemID, SealedDigest, Serial, DenialCode, ConfigDigest                    string
 	Suppressed                                                                *uint64
-	CatalogDigest                                                             string
-	ItemCount                                                                 *uint64
 }
 
 func auditAttrs(details ...auditFields) []slog.Attr {
@@ -27,7 +25,6 @@ func auditAttrs(details ...auditFields) []slog.Attr {
 			{"approverFingerprint", f.ApproverFingerprint}, {"caFingerprint", f.CAFingerprint},
 			{"leafFingerprint", f.LeafFingerprint}, {"requesterFingerprint", f.RequesterFingerprint},
 			{"itemId", f.ItemID}, {"sealedResultDigest", f.SealedDigest}, {"serial", f.Serial}, {"denialCode", f.DenialCode}, {"configDigest", f.ConfigDigest},
-			{"catalogDigest", f.CatalogDigest},
 		} {
 			// Stable IDs and fingerprints are far smaller than this bound. Even an
 			// accidental unvalidated caller cannot allocate an unbounded log record.
@@ -41,9 +38,6 @@ func auditAttrs(details ...auditFields) []slog.Attr {
 		}
 		if f.Suppressed != nil {
 			attrs = append(attrs, slog.Uint64("suppressed", *f.Suppressed))
-		}
-		if f.ItemCount != nil {
-			attrs = append(attrs, slog.Uint64("itemCount", *f.ItemCount))
 		}
 	}
 	return attrs
@@ -118,7 +112,7 @@ func (s *Server) auditRejection(r *http.Request, observed *auditResponse) {
 		c = observed.caller
 	}
 	f := auditFields{RequesterID: c.RequesterID, ApproverFingerprint: c.PhoneID}
-	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/approvals/"), "/result")
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v2/approvals/"), "/result")
 	if requestPattern.MatchString(id) {
 		f.RequestID = id
 	}
@@ -126,13 +120,13 @@ func (s *Server) auditRejection(r *http.Request, observed *auditResponse) {
 	switch {
 	case status == 401:
 		event = "auth.failed"
-	case r.Method == "POST" && r.URL.Path == "/v1/phones":
+	case r.Method == "POST" && r.URL.Path == "/v2/phones":
 		event = "phone.registration.rejected"
 	case status == 429:
 		event = "ratelimit.rejected"
 	case status == 403:
 		event = "authz.denied"
-	case strings.HasPrefix(r.URL.Path, "/v1/approvals/") && strings.HasSuffix(r.URL.Path, "/result"):
+	case strings.HasPrefix(r.URL.Path, "/v2/approvals/") && strings.HasSuffix(r.URL.Path, "/result"):
 		if status == 409 {
 			event = "request.result.conflict"
 		} else if status == 400 {

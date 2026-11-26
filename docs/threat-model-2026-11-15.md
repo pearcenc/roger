@@ -5,7 +5,7 @@
 | Date | 2026-11-15 |
 | Status | Current, bounded architectural assessment with a complementary static implementation review. It is not a penetration test, deployment audit, runtime test or physical-device observation. |
 | Repository revision | `0e9bf79` (`Establish Roger 0.1 with metadata discovery and project cleanup`); the worktree was clean when this report was generated |
-| Document scope | [README](../README.md), [architecture](architecture.md), and [specification 00–06](spec/00-overview.md), checked against selected Swift app, Go broker and Go requester paths |
+| Document scope | [README](../README.md), [architecture](architecture.md), and [specification 00–06](https://github.com/joshpearce/roger/blob/0e9bf79/docs/spec/00-overview.md), checked against selected Swift app, Go broker and Go requester paths |
 | Source of record | `tm` project `a02a160a-d4a8-41ec-b867-b4048b8fae2e`, project revision 830, model revision 1067, architectural assessment 3, hunt 8, source snapshot 1/generation 1 |
 | Diagram | [Current `tm` data-flow diagram](threat-model-2026-11-15-dfd.png), exported from model revision 1067 |
 | Supersedes | The preliminary 2026-11-13 specification-only report. Its report-specific T-numbers are not reused here; current threats are identified by their stable `tm` IDs. |
@@ -288,7 +288,7 @@ A captured valid catalog PUT or DELETE can be replayed during the 90-second sign
 request window, restoring or removing metadata after a newer mutation. TLS and
 current-phone routing limit who can replay but do not order valid mutations. Bind
 catalog changes to a generation, previous digest or one-use mutation identity.
-Issue [#0011](../issues/0011-bug-med-new-catalog-mutation-replay.md) tracks the
+Issue [#0011](https://github.com/joshpearce/roger/blob/47ae036/issues/0011-bug-med-new-catalog-mutation-replay.md) tracks the
 confirmed implementation defect.
 
 #### tm 259 — Suspension delays deletion of phone-retained ciphertext

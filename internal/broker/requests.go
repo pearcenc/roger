@@ -6,55 +6,18 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/joshpearce/roger/internal/intents"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/intents"
 	"github.com/joshpearce/roger/internal/wire"
 )
 
 func uintText(value uint64) string { return strconv.FormatUint(value, 10) }
-func (s *Server) allowed(c caller, hostID, account string) bool {
-	h, ok := s.registry.Hosts[hostID]
-	if !ok || !accountAllowed(h.Accounts, account) {
-		return false
-	}
-	for _, a := range c.Requester.Access {
-		if a.Host == hostID {
-			if h.Kind == "vault" {
-				return a.Accounts == nil
-			}
-			return accountAllowed(a.Accounts, account)
-		}
-	}
-	return false
-}
-func (s *Server) hosts(w http.ResponseWriter, r *http.Request) {
-	c := identity(r)
-	if c.RequesterID == "" {
-		problem(w, 403, "forbidden", "")
-		return
-	}
-	response := api.Hosts{V: 1, ManifestDigest: s.registry.ManifestDigest, Hosts: []api.Host{}}
-	for _, access := range c.Requester.Access {
-		if c.Enrollment != nil && !s.dynamicHostAllowed(r.Context(), c, access.Host) {
-			continue
-		}
-		h := s.registry.Hosts[access.Host]
-		h.CAFingerprint = ""
-		if access.Accounts != nil {
-			h.Accounts = access.Accounts
-		}
-		response.Hosts = append(response.Hosts, h)
-	}
-	sort.Slice(response.Hosts, func(i, j int) bool { return response.Hosts[i].ID < response.Hosts[j].ID })
-	s.audit(r.Context(), "catalog.hosts.listed", "listed", auditFields{RequesterID: c.RequesterID})
-	writeJSON(w, 200, response)
-}
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	c := identity(r)
 	if c.RequesterID == "" {
@@ -67,7 +30,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		decodeProblem(w, err)
 		return
 	}
-	key, keyErr := parseKey(c.Requester.PublicKey)
+	key, keyErr := parseKey(c.Enrollment.PublicKey)
 	if keyErr != nil || request.RequesterID != c.RequesterID || key == nil || !wire.VerifyApplicationSignature(key.Marshal(), message, signature) {
 		problem(w, 400, "bad_request", "")
 		return
@@ -79,10 +42,10 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	existing, lookupErr := s.store.getRequest(r.Context(), request.RequestID)
 	if lookupErr == nil {
 		if !bytes.Equal(existing.Body, body) {
-			problem(w, 409, "conflict", existing.State)
+			problem(w, 409, "conflict", "")
 			return
 		}
-		writeJSON(w, 200, s.stateResponse(existing))
+		s.writeRequesterState(w, r, 200, existing)
 		return
 	}
 	if !errors.Is(lookupErr, sql.ErrNoRows) {
@@ -94,14 +57,17 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "bad_request", "")
 		return
 	}
-	if !s.allowed(c, request.HostID, request.Account) || (c.Enrollment != nil && !s.dynamicHostAllowed(r.Context(), c, request.HostID)) {
-		problem(w, 403, "forbidden", "")
-		return
-	}
 	created := false
 	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
+		active, err := requesterActive(r.Context(), tx, c.RequesterID, c.Enrollment.Fingerprint)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return errForbidden
+		}
 		var existing []byte
-		err := tx.QueryRowContext(r.Context(), "SELECT body FROM requests WHERE id=?", request.RequestID).Scan(&existing)
+		err = tx.QueryRowContext(r.Context(), "SELECT body FROM requests WHERE id=?", request.RequestID).Scan(&existing)
 		if err == nil {
 			if !bytes.Equal(existing, body) {
 				return errConflict
@@ -111,17 +77,13 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		// Recheck routing inside the writer transaction so revocation cannot
-		// leave new pending work behind after its cleanup commits.
-		phone, err := routedPhone(r.Context(), tx, s.registry.Hosts[request.HostID].CAFingerprint)
+		// The paired phone is the only destination for every enrollment.
+		phone, err := routedPhone(r.Context(), tx)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errForbidden
 		}
 		if err != nil {
 			return err
-		}
-		if c.Enrollment != nil && phone != c.Enrollment.PhoneID {
-			return errForbidden
 		}
 		var pending, total, rate int
 		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM requests WHERE requester_id=? AND state='pending' AND expires>?", c.RequesterID, now).Scan(&pending); err != nil {
@@ -168,39 +130,45 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		s.audit(r.Context(), "request.created", "created", auditFields{RequestID: request.RequestID, RequesterID: request.RequesterID, HostID: request.HostID, ItemID: itemID})
 		s.schedulePush(request.RequestID)
 	}
-	writeJSON(w, status, s.stateResponse(stored))
+	s.writeRequesterState(w, r, status, stored)
 }
 
 // The common fields used for queue management, after kind-specific decoding.
 type requestMetadata struct {
-	RequestID, RequesterID, HostID, Account string
-	CreatedAt, ExpiresAt                    uint64
+	RequestID, RequesterID, HostID, Operation string
+	CreatedAt, ExpiresAt                      uint64
 }
 
-// Choose the domain from local configuration, then strictly decode that schema.
+// The operation selects the strict schema and its signature domain.
 func (s *Server) requestIntent(body []byte) (requestMetadata, []byte, []byte, string, error) {
 	var header struct {
-		HostID string `json:"hostId"`
+		Operation string `json:"operation"`
 	}
 	if json.Unmarshal(body, &header) != nil {
 		return requestMetadata{}, nil, nil, "", errInvalid
 	}
-	if s.registry.Hosts[header.HostID].Kind == "vault" {
+	if header.Operation == api.VaultListOperation || header.Operation == api.VaultReadOperation {
 		var r api.SecretRequest
 		if err := api.DecodeV1(body, &r); err != nil {
 			return requestMetadata{}, nil, nil, "", err
+		}
+		if r.Operation != r.ExpectedOperation() {
+			return requestMetadata{}, nil, nil, "", errInvalid
 		}
 		intent, err := intents.Secret(r, s.config.AdvertisedOrigin)
 		if err != nil {
 			return requestMetadata{}, nil, nil, "", err
 		}
 		common := requestMetadata{RequestID: r.RequestID, RequesterID: r.RequesterID,
-			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, HostID: r.HostID}
+			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, HostID: r.HostID, Operation: r.Operation}
 		item := ""
 		if r.ItemID != nil {
 			item = *r.ItemID
 		}
 		return common, intent.Message(), r.IntentSignature, item, nil
+	}
+	if header.Operation != api.SSHOperation {
+		return requestMetadata{}, nil, nil, "", errInvalid
 	}
 	var r api.CertificateRequest
 	if err := api.DecodeV1(body, &r); err != nil {
@@ -211,7 +179,7 @@ func (s *Server) requestIntent(body []byte) (requestMetadata, []byte, []byte, st
 		return requestMetadata{}, nil, nil, "", err
 	}
 	common := requestMetadata{RequestID: r.RequestID, RequesterID: r.RequesterID, HostID: r.HostID,
-		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Account: r.Account}
+		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Operation: r.Operation}
 	return common, intent.Message(), r.IntentSignature, "", nil
 }
 
@@ -236,6 +204,24 @@ func (s *Server) stateResponse(r storedRequest) api.State {
 	}
 	return response
 }
+func (s *Server) writeRequesterState(w http.ResponseWriter, r *http.Request, status int, stored storedRequest) {
+	c := identity(r)
+	if c.Enrollment == nil || stored.RequesterID != c.RequesterID {
+		problem(w, 404, "not_found", "")
+		return
+	}
+	active, err := requesterActive(r.Context(), s.store.read, c.RequesterID, c.Enrollment.Fingerprint)
+	if err != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	if !active {
+		problem(w, 403, "enrollment_required", "")
+		return
+	}
+	writeJSON(w, status, s.stateResponse(stored))
+}
+
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 	c := identity(r)
 	id := r.PathValue("id")
@@ -295,7 +281,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if stored.State != "pending" || wait == 0 {
-			writeJSON(w, 200, s.stateResponse(stored))
+			s.writeRequesterState(w, r, 200, stored)
 			return
 		}
 		select {
@@ -328,11 +314,6 @@ func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	response := api.Approvals{V: 1, ServerTime: s.now(), Approvals: []api.ApprovalSummary{}}
-	type candidate struct {
-		entry api.ApprovalSummary
-		host  string
-	}
-	var candidates []candidate
 	for rows.Next() {
 		var entry api.ApprovalSummary
 		var host string
@@ -340,21 +321,11 @@ func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 			problem(w, 500, "internal", "")
 			return
 		}
-		candidates = append(candidates, candidate{entry: entry, host: host})
+		response.Approvals = append(response.Approvals, entry)
 	}
 	if rows.Err() != nil {
 		problem(w, 500, "internal", "")
 		return
-	}
-	// Release the queue cursor before resolving routes through the read pool.
-	if err := rows.Close(); err != nil {
-		problem(w, 500, "internal", "")
-		return
-	}
-	for _, candidate := range candidates {
-		if s.hostRoutedTo(r.Context(), candidate.host, c.PhoneID) {
-			response.Approvals = append(response.Approvals, candidate.entry)
-		}
 	}
 	writeJSON(w, 200, response)
 }
@@ -382,7 +353,7 @@ func (s *Server) approval(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "internal", "")
 		return
 	}
-	if stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
+	if stored.PhoneID != c.PhoneID || strings.HasPrefix(stored.HostID, awsTargetPrefix) {
 		problem(w, 404, "not_found", "")
 		return
 	}

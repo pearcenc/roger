@@ -183,12 +183,12 @@ func TestCertificateSurvivesLogOutputFailure(t *testing.T) {
 			b := setupBroker(t)
 			b.register(t)
 			r := b.request(t, "a")
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 			var diagnostics bytes.Buffer
 			release := make(chan struct{})
 			var once sync.Once
 			t.Cleanup(func() { once.Do(func() { close(release) }) })
-			server, err := newServer(b.config, b.server.registry, b.store, writerFunc(func(p []byte) (int, error) {
+			server, err := newServer(b.config, b.store, writerFunc(func(p []byte) (int, error) {
 				if scenario == "blocked" {
 					<-release
 					return len(p), nil
@@ -202,16 +202,16 @@ func TestCertificateSurvivesLogOutputFailure(t *testing.T) {
 			b.server = server
 			cert := b.certificate(t, r, 42)
 			decision := encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &cert})
-			requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
+			requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", decision), 200)
 			// Restart with healthy output while the original sink remains blocked.
 			restartBroker(t, b)
-			b.server, err = New(b.config, server.registry, b.store, &b.logs)
+			b.server, err = New(b.config, b.store, &b.logs)
 			if err != nil {
 				t.Fatal(err)
 			}
 			b.server.now = b.clock.Load
-			requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", decision), 200)
-			response := b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID, nil)
+			requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", decision), 200)
+			response := b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID, nil)
 			requireCode(t, response, 200)
 			var state api.State
 			if err := api.Decode(response.Body.Bytes(), &state); err != nil || state.State != "issued" || state.Certificate != cert || state.Serial != "42" {
@@ -262,7 +262,7 @@ func TestConcurrentLoggingDoesNotQueueWriteWaits(t *testing.T) {
 func TestConcurrentAuditLinesRemainOrdered(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
-		s, err := newServer(Config{BrokerID: "test"}, Registry{}, nil, &stdout, &stderr)
+		s, err := newServer(Config{BrokerID: "test"}, nil, &stdout, &stderr)
 		if err != nil {
 			t.Fatal(err)
 		}

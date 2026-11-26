@@ -92,13 +92,9 @@ def main():
             port = int(run(['docker', 'port', name, '22/tcp'], capture_output=True).stdout.strip().rsplit(':', 1)[1])
             key = run(['docker', 'exec', name, 'cat', '/etc/ssh/ssh_host_ed25519_key.pub'], capture_output=True).stdout.split()
             (directory / 'known_hosts').write_text(f'test-host {key[0]} {key[1]}\n')
-            hosts = [{'id': 'test-host', 'name': 'Test host', 'kind': 'ssh',
-                'address': '127.0.0.1', 'port': port, 'accounts': ['agent']}]
-            write_json(directory / 'policy.json', {'v': 1, 'requesters': [],
-                'hosts': [{'id': 'test-host', 'name': 'Test host', 'kind': 'ssh', 'requesters': []}]})
             config = directory / 'broker.json'
             write_json(config, {'brokerId': name, 'advertisedOrigin': origin, 'listen': f'127.0.0.1:{local_port}',
-                'stateDir': str(directory / 'state'), 'hosts': hosts,
+                'stateDir': str(directory / 'state'),
                 'limits': {'pendingPerRequester': 5, 'pendingTotal': 100, 'createPerMinute': 20}, 'apns': {'enabled': False}, 'log': {'level': 'info'}})
             broker_log = (ROOT / 'build/online-interop-broker.log').open('w'); logs.append(broker_log)
             broker = subprocess.Popen([ROOT / 'build/roger-broker', 'serve', '--config', config], cwd=ROOT, stdout=broker_log, stderr=subprocess.STDOUT)
@@ -125,7 +121,8 @@ def main():
                 raise RuntimeError('dynamic requester registration failed')
             # Source configuration is supplied by the operator after enrollment.
             requester_config = json.loads(roger_config.read_text())
-            requester_config['sourceAddresses'] = {'test-host': [source]}
+            requester_config['knownHostsFile'] = str(directory / 'known_hosts')
+            requester_config['sshTargets'] = {'test-host': {'address': '127.0.0.1', 'port': port, 'sourceAddresses': [source]}}
             write_json(roger_config, requester_config)
             try:
                 result = run([*roger, 'ssh', 'test-host', '--account', 'agent', '--reason', 'Authenticated online interop', '--', 'id', '-un'], capture_output=True)
@@ -140,15 +137,14 @@ def main():
             with sqlite3.connect(f'file:{directory}/state/roger.db?mode=ro', uri=True) as database:
                 closed, default = database.execute('SELECT bootstrap_closed,default_phone_id FROM meta').fetchone()
                 ca = database.execute('SELECT ca_fingerprint FROM phones WHERE id=?', (default,)).fetchone()
-                windows = database.execute('SELECT count(*) FROM setup_windows').fetchone()[0]
-                if closed != 1 or ca != (fingerprint,) or windows != 0:
+                if closed != 1 or ca != (fingerprint,):
                     raise RuntimeError('automatic bootstrap/default routing did not persist')
             exported = run([ROOT / 'build/roger-broker', 'phone', 'list', '--config', config], capture_output=True)
-            if 'Default route: true' not in exported.stderr or fingerprint not in exported.stderr:
+            if fingerprint not in exported.stderr:
                 raise RuntimeError('local administration did not report the default CA')
-            if list((directory / 'runtime').iterdir()):
-                raise RuntimeError('requester retained a temporary leaf key')
-            print('PASS: automatic first-phone pairing (no setup window) -> durable default routing (no host CA fingerprint) -> dynamic roger register -> durable phone trust -> real roger -> authenticated Tailscale HTTPS -> durable broker -> independently verified Swift intent/policy -> automatic certificate return -> pinned real SSH login -> leaf cleanup; lost-acknowledgment recovery reused the same certificate with one signature. No physical phone used.')
+            if not list((directory / 'runtime').glob('*/identity-cert.pub')):
+                raise RuntimeError('requester did not retain the validated certificate for reuse')
+            print('PASS: automatic first-phone pairing (no setup window) -> durable single-phone pairing -> dynamic roger register -> durable phone trust -> real roger -> authenticated Tailscale HTTPS -> durable broker -> independently verified Swift intent/registry -> automatic certificate return -> pinned real SSH login -> bounded certificate reuse; lost-acknowledgment recovery reused the same certificate with one signature. No physical phone used.')
         finally:
             stop(phone); stop(broker)
             for stream in logs:

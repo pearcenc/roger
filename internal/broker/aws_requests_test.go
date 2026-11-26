@@ -29,15 +29,15 @@ func TestAWSRequestSealedDeliveryAndIsolation(t *testing.T) {
 	b.register(t)
 	r := b.awsRequest(t, "a")
 	body := encoded(t, r)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/aws/requests", body), 201)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/aws/requests", body), 200)
-	requireCode(t, b.call(t, b.requester, "GET", "/v1/aws/approvals", nil), 403)
-	queue := b.call(t, b.phone, "GET", "/v1/aws/approvals", nil)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/aws/requests", body), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/aws/requests", body), 200)
+	requireCode(t, b.call(t, b.requester, "GET", "/v2/aws/approvals", nil), 403)
+	queue := b.call(t, b.phone, "GET", "/v2/aws/approvals", nil)
 	requireCode(t, queue, 200)
 	if !strings.Contains(queue.Body.String(), r.RequestID) {
 		t.Fatal("missing AWS request")
 	}
-	approval := b.call(t, b.phone, "GET", "/v1/aws/approvals/"+r.RequestID, nil)
+	approval := b.call(t, b.phone, "GET", "/v2/aws/approvals/"+r.RequestID, nil)
 	requireCode(t, approval, 200)
 	var value api.AWSApproval
 	if err := api.DecodeV1(approval.Body.Bytes(), &value); err != nil || value.Request.Reason != r.Reason {
@@ -46,9 +46,9 @@ func TestAWSRequestSealedDeliveryAndIsolation(t *testing.T) {
 	sealed := bytes.Repeat([]byte{9}, 49)
 	text := base64.StdEncoding.EncodeToString(sealed)
 	decision := encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &text})
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/aws/approvals/"+r.RequestID+"/result", decision), 200)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/aws/approvals/"+r.RequestID+"/result", decision), 200)
-	status := b.call(t, b.requester, "GET", "/v1/aws/requests/"+r.RequestID, nil)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/aws/approvals/"+r.RequestID+"/result", decision), 200)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/aws/approvals/"+r.RequestID+"/result", decision), 200)
+	status := b.call(t, b.requester, "GET", "/v2/aws/requests/"+r.RequestID, nil)
 	requireCode(t, status, 200)
 	var state api.State
 	if err := api.DecodeV1(status.Body.Bytes(), &state); err != nil || state.State != "released" || state.SealedResult != text {
@@ -73,24 +73,24 @@ func TestAWSRequestRejectsForgeryRevocationAndInvalidDecisions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := b.awsRequest(t, test.id)
 			test.mutate(&r)
-			if response := b.call(t, b.requester, "POST", "/v1/aws/requests", encoded(t, r)); response.Code < 400 {
+			if response := b.call(t, b.requester, "POST", "/v2/aws/requests", encoded(t, r)); response.Code < 400 {
 				t.Fatal("forgery accepted")
 			}
 		})
 	}
 	r := b.awsRequest(t, "f")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/aws/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/aws/requests", encoded(t, r)), 201)
 	for _, invalid := range []string{
 		`{"v":1,"decision":"approved"}`,
 		`{"v":1,"decision":"approved","sealedResult":"AA=="}`,
 		`{"v":1,"decision":"denied","denialCode":"item_not_found"}`,
 		`{"v":1,"decision":"denied","denialCode":null}`,
 	} {
-		requireCode(t, b.call(t, b.phone, "POST", "/v1/aws/approvals/"+r.RequestID+"/result", []byte(invalid)), 400)
+		requireCode(t, b.call(t, b.phone, "POST", "/v2/aws/approvals/"+r.RequestID+"/result", []byte(invalid)), 400)
 	}
 	if _, err := b.store.write.ExecContext(t.Context(), "UPDATE phones SET revoked=1"); err != nil {
 		t.Fatal(err)
 	}
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/aws/requests", encoded(t, b.awsRequest(t, "e"))), 403)
-	requireCode(t, b.call(t, b.phone, "GET", "/v1/aws/approvals", nil), 401)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/aws/requests", encoded(t, b.awsRequest(t, "e"))), 403)
+	requireCode(t, b.call(t, b.phone, "GET", "/v2/aws/approvals", nil), 401)
 }

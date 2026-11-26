@@ -14,17 +14,15 @@ private func proposalVector() throws -> ProposalVector {
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("fixtures/vectors/aws-proposal-go.json")
     return try JSONDecoder().decode(ProposalVector.self, from: Data(contentsOf: root))
 }
-private func proposalPolicy(_ v: ProposalVector, key: String? = nil, author: String? = nil) throws -> PhonePolicy {
-    try PhonePolicy.load(JSONSerialization.data(withJSONObject: ["v": 1, "hosts": [], "requesters": [
-        ["id": author ?? v.proposal.authorId, "label": "Trusted author", "publicKey": key ?? v.publicKey],
-    ]]))
+private func proposalRequesters(_ v: ProposalVector, key: String? = nil, author: String? = nil) -> [RequesterIdentity] {
+    [.init(id: author ?? v.proposal.authorId, label: "Trusted author", publicKey: key ?? v.publicKey)]
 }
 @Test func awsProfileProposalVerifiesGoSignatureWithoutAcceptingTrust() throws {
     let v = try proposalVector()
     let data = try JSONEncoder().encode(v.proposal)
     let proposal = try AWSProfileProposal.load(data, audience: v.audience)
     #expect(try proposal.message(audience: v.audience) == v.message)
-    let verified = try AWSVerifiedProfileProposal(proposal: proposal, policy: proposalPolicy(v),
+    let verified = try AWSVerifiedProfileProposal(proposal: proposal, requesters: proposalRequesters(v),
                                                  audience: v.audience, now: proposal.createdAt)
     #expect(try verified.authorFingerprint == SSHPublicKey(text: v.publicKey).fingerprint)
     #expect(try verified.profile.revision == AWSProfile(proposal.profile).revision)
@@ -52,7 +50,7 @@ private func proposalPolicy(_ v: ProposalVector, key: String? = nil, author: Str
         var changed = object; changed[field] = value
         let proposal = try AWSProfileProposal.load(JSONSerialization.data(withJSONObject: changed), audience: v.audience)
         #expect(throws: ApprovalError.unknownRequester) {
-            try AWSVerifiedProfileProposal(proposal: proposal, policy: proposalPolicy(v),
+            try AWSVerifiedProfileProposal(proposal: proposal, requesters: proposalRequesters(v),
                                            audience: v.audience, now: v.proposal.createdAt)
         }
     }
@@ -61,29 +59,29 @@ private func proposalPolicy(_ v: ProposalVector, key: String? = nil, author: Str
     changed["profile"] = profile
     let tampered = try AWSProfileProposal.load(JSONSerialization.data(withJSONObject: changed), audience: v.audience)
     #expect(throws: ApprovalError.unknownRequester) {
-        try AWSVerifiedProfileProposal(proposal: tampered, policy: proposalPolicy(v), audience: v.audience, now: v.proposal.createdAt)
+        try AWSVerifiedProfileProposal(proposal: tampered, requesters: proposalRequesters(v), audience: v.audience, now: v.proposal.createdAt)
     }
-    for policy in [try proposalPolicy(v, author: "other"),
-                   try proposalPolicy(v, key: SSHPublicKey(ed25519: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation).text)] {
+    for policy in [try proposalRequesters(v, author: "other"),
+                   try proposalRequesters(v, key: SSHPublicKey(ed25519: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation).text)] {
         #expect(throws: ApprovalError.unknownRequester) {
-            try AWSVerifiedProfileProposal(proposal: v.proposal, policy: policy, audience: v.audience, now: v.proposal.createdAt)
+            try AWSVerifiedProfileProposal(proposal: v.proposal, requesters: policy, audience: v.audience, now: v.proposal.createdAt)
         }
     }
     #expect(throws: ApprovalError.unknownRequester) {
-        try AWSVerifiedProfileProposal(proposal: v.proposal, policy: proposalPolicy(v),
+        try AWSVerifiedProfileProposal(proposal: v.proposal, requesters: proposalRequesters(v),
                                        audience: "https://other.example", now: v.proposal.createdAt)
     }
 }
 @Test func awsProfileProposalFreshnessAndRequestedGrants() throws {
     let v = try proposalVector()
-    let policy = try proposalPolicy(v)
+    let policy = proposalRequesters(v)
     #expect(throws: ApprovalError.expired) {
-        try AWSVerifiedProfileProposal(proposal: v.proposal, policy: policy, audience: v.audience, now: v.proposal.expiresAt)
+        try AWSVerifiedProfileProposal(proposal: v.proposal, requesters: policy, audience: v.audience, now: v.proposal.expiresAt)
     }
     #expect(throws: ApprovalError.clockSkew) {
-        try AWSVerifiedProfileProposal(proposal: v.proposal, policy: policy, audience: v.audience, now: v.proposal.createdAt - 91)
+        try AWSVerifiedProfileProposal(proposal: v.proposal, requesters: policy, audience: v.audience, now: v.proposal.createdAt - 91)
     }
-    _ = try AWSVerifiedProfileProposal(proposal: v.proposal, policy: policy, audience: v.audience, now: v.proposal.createdAt - 90)
+    _ = try AWSVerifiedProfileProposal(proposal: v.proposal, requesters: policy, audience: v.audience, now: v.proposal.createdAt - 90)
     // Authentic authors cannot silently create trust for unknown requester IDs.
     var body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(v.proposal)) as? [String: Any])
     body["requestedGrants"] = ["unknown"]
@@ -92,7 +90,7 @@ private func proposalPolicy(_ v: ProposalVector, key: String? = nil, author: Str
     body["intentSignature"] = try key.signature(for: unsigned.message(audience: v.audience)).base64EncodedString()
     let signed = try AWSProfileProposal.load(JSONSerialization.data(withJSONObject: body), audience: v.audience)
     #expect(throws: ApprovalError.policyRejected) {
-        try AWSVerifiedProfileProposal(proposal: signed, policy: policy, audience: v.audience, now: v.proposal.createdAt)
+        try AWSVerifiedProfileProposal(proposal: signed, requesters: policy, audience: v.audience, now: v.proposal.createdAt)
     }
 }
 @Test func awsProfileProposalStrictBoundaryNeverFallsBackToManualImport() throws {
@@ -139,10 +137,10 @@ private actor ProposalDisk: AWSTrustStorage {
     func load() throws -> AWSTrustArchive { try AWSTrustArchive.load(bytes!) }
 }
 @Test func awsProfileProposalAtomicDecisionSurvivesLostAcknowledgmentAndNewGrants() async throws {
-    let v = try proposalVector(), policy = try proposalPolicy(v)
+    let v = try proposalVector(), policy = try proposalRequesters(v)
     let disk = ProposalDisk()
     let ledger = try AWSTrustLedger(archive: .init(), storage: disk)
-    try await ledger.decideProposal(v.proposal, decision: "accepted", policy: policy,
+    try await ledger.decideProposal(v.proposal, decision: "accepted", requesters: policy,
                                    origin: v.audience, now: v.proposal.createdAt, expectedSequence: 0)
     let profile = try AWSProfile(v.proposal.profile)
     let grant = try AWSGrantedRequester(requesterId: v.proposal.authorId, publicKey: SSHPublicKey(text: v.publicKey))
@@ -150,13 +148,13 @@ private actor ProposalDisk: AWSTrustStorage {
                            origin: v.audience, expectedSequence: 1)
     let restored = try AWSTrustLedger(archive: await disk.load(), storage: disk)
     // A stale sequence and expired proposal cannot turn retry into another mutation.
-    try await restored.decideProposal(v.proposal, decision: "accepted", policy: policy,
+    try await restored.decideProposal(v.proposal, decision: "accepted", requesters: policy,
                                      origin: v.audience, now: v.proposal.expiresAt, expectedSequence: 0)
     #expect(await restored.snapshot().sequence == 2)
     #expect(await restored.snapshot().profiles.first?.grants.count == 1)
     #expect(try await restored.handled(v.proposal, origin: v.audience)?.decision == "accepted")
     await #expect(throws: AWSTrustError.staleReview) {
-        try await restored.decideProposal(v.proposal, decision: "denied", policy: policy,
+        try await restored.decideProposal(v.proposal, decision: "denied", requesters: policy,
                                          origin: v.audience, now: v.proposal.createdAt, expectedSequence: 2)
     }
     var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(v.proposal)) as? [String: Any])
@@ -165,11 +163,11 @@ private actor ProposalDisk: AWSTrustStorage {
     await #expect(throws: AWSTrustError.staleReview) { try await restored.handled(changed, origin: v.audience) }
 }
 @Test func awsProfileProposalUncertainSaveRetriesDecisionAndProfileTogether() async throws {
-    let v = try proposalVector(), policy = try proposalPolicy(v)
+    let v = try proposalVector(), policy = try proposalRequesters(v)
     let disk = ProposalDisk(); await disk.failing(true)
     let ledger = try AWSTrustLedger(archive: .init(), storage: disk)
     await #expect(throws: AWSTrustError.storageUnavailable) {
-        try await ledger.decideProposal(v.proposal, decision: "accepted", policy: policy,
+        try await ledger.decideProposal(v.proposal, decision: "accepted", requesters: policy,
                                        origin: v.audience, now: v.proposal.createdAt, expectedSequence: 0)
     }
     #expect(await ledger.snapshot().profiles.isEmpty)
@@ -182,10 +180,10 @@ private actor ProposalDisk: AWSTrustStorage {
     #expect(await disk.bytes == original)
     let empty = try AWSTrustLedger(archive: .init(), storage: ProposalDisk())
     await #expect(throws: ApprovalError.expired) {
-        try await empty.decideProposal(v.proposal, decision: "accepted", policy: policy,
+        try await empty.decideProposal(v.proposal, decision: "accepted", requesters: policy,
                                       origin: v.audience, now: v.proposal.expiresAt, expectedSequence: 0)
     }
-    try await empty.decideProposal(v.proposal, decision: "denied", policy: policy,
+    try await empty.decideProposal(v.proposal, decision: "denied", requesters: policy,
                                   origin: v.audience, now: v.proposal.createdAt, expectedSequence: 0)
     #expect(await empty.snapshot().profiles.isEmpty)
     #expect(try await empty.handled(v.proposal, origin: v.audience)?.decision == "denied")

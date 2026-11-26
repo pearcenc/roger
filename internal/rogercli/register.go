@@ -16,11 +16,11 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-type registerOptions struct{ origin, label, id, ca string }
+type registerOptions struct{ origin, label, id string }
 
 func registerRequester(ctx context.Context, path string, options registerOptions, out, stderr io.Writer) int {
 	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return 1 }
-	origin, label, id, ca := options.origin, options.label, options.id, options.ca
+	origin, label, id := options.origin, options.label, options.id
 	c, err := loadConfig(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if origin == "" {
@@ -39,7 +39,7 @@ func registerRequester(ctx context.Context, path string, options registerOptions
 				return fail(err)
 			}
 		}
-		c = config{BrokerURL: origin, RequesterID: id, IdentityFile: filepath.Join(filepath.Dir(path), "identity"), KnownHostsFile: filepath.Join(filepath.Dir(path), "known_hosts"), Label: label, EnrollmentCA: ca}
+		c = config{BrokerURL: origin, RequesterID: id, IdentityFile: filepath.Join(filepath.Dir(path), "identity"), KnownHostsFile: filepath.Join(filepath.Dir(path), "known_hosts"), Label: label}
 		if !idPattern.MatchString(id) || len(label) == 0 || len(label) > 256 {
 			return fail(errInvalid)
 		}
@@ -68,7 +68,7 @@ func registerRequester(ctx context.Context, path string, options registerOptions
 	} else if err != nil {
 		return fail(err)
 	}
-	if origin != "" && origin != c.BrokerURL || id != "" && id != c.RequesterID || label != "" && c.Label != "" && label != c.Label || ca != "" && c.EnrollmentCA != "" && ca != c.EnrollmentCA {
+	if origin != "" && origin != c.BrokerURL || id != "" && id != c.RequesterID || label != "" && c.Label != "" && label != c.Label {
 		return fail(errors.New("registration options differ from existing config; use a separate --config for a new identity"))
 	}
 	if label == "" {
@@ -77,19 +77,16 @@ func registerRequester(ctx context.Context, path string, options registerOptions
 	if label == "" {
 		label = c.RequesterID
 	}
-	if ca == "" {
-		ca = c.EnrollmentCA
-	}
 	client, err := newBrokerClient(c)
 	if err != nil {
 		return fail(err)
 	}
-	body, err := json.Marshal(api.RequesterRegistration{V: 1, ID: c.RequesterID, Label: label, PublicKey: string(ssh.MarshalAuthorizedKey(client.signer.PublicKey())), CAFingerprint: ca})
+	body, err := json.Marshal(api.RequesterRegistration{V: 1, ID: c.RequesterID, Label: label, PublicKey: string(ssh.MarshalAuthorizedKey(client.signer.PublicKey()))})
 	if err != nil {
 		return fail(err)
 	}
 	var state api.Enrollment
-	if err = client.call(ctx, "POST", "/v1/requesters", body, &state); err != nil {
+	if err = client.call(ctx, "POST", "/v2/requesters", body, &state); err != nil {
 		return fail(err)
 	}
 	_, _ = fmt.Fprintf(stderr, "Requester: %s\nKey: %s\nWaiting for phone enrollment approval…\n", c.RequesterID, ssh.FingerprintSHA256(client.signer.PublicKey()))
@@ -103,7 +100,7 @@ func registerRequester(ctx context.Context, path string, options registerOptions
 		}
 		switch state.State {
 		case "approved":
-			_, err = fmt.Fprintf(out, "Registered %s. Allowed hosts: %v\n", state.ID, state.Hosts)
+			_, err = fmt.Fprintf(out, "Registered %s.\n", state.ID)
 			if err != nil {
 				return fail(err)
 			}
@@ -122,7 +119,7 @@ func registerRequester(ctx context.Context, path string, options registerOptions
 			return fail(errors.New("enrollment still pending; rerun register to resume"))
 		case <-tick.C:
 		}
-		if err = client.call(ctx, "GET", "/v1/requesters/me", nil, &state); err != nil {
+		if err = client.call(ctx, "GET", "/v2/requesters/me", nil, &state); err != nil {
 			if !registrationRetryable(err) {
 				return fail(err)
 			}

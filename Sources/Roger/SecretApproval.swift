@@ -24,13 +24,18 @@ struct ApprovalVaultReader: VaultReading {
 
 extension AppModel {
     func secretReview(_ request: SecretRequest) throws -> SecretReview {
-        guard let policy, let origin = configuredOrigin, let serverTime else { throw ApprovalError.policyRejected }
-        return try SecretReview(request: request, policy: policy, audience: origin, serverTime: serverTime, now: now)
+        guard let origin = configuredOrigin, let serverTime,
+              let state = tokenStates[request.hostId], !state.invalidated else { throw ApprovalError.policyRejected }
+        return try SecretReview(request: request, requesters: activeRequesters.map(\.identity), credential: state.credential, audience: origin, serverTime: serverTime, now: now)
     }
     func secretRecord(_ id: String) -> SecretHistoryRecord? { secretHistory.first { $0.id == id } }
     func receiveSecret(_ request: SecretRequest, origin: String) async {
         guard let secretStore else { return }
-        do { _ = try secretReview(request); pendingSecrets.append(request) }
+        do {
+            guard let serverTime, abs(Double(now) - Double(serverTime)) <= 90 else { throw ApprovalError.clockSkew }
+            _ = try request.verifyRequester(activeRequesters.map(\.identity), audience: origin, now: now)
+            pendingSecrets.append(request)
+        }
         catch {
             let code: String
             switch error as? ApprovalError {
@@ -40,21 +45,23 @@ extension AppModel {
             }
             busy = true; defer { busy = false }
             do {
-                let record = try await secretStore.deny(request, audience: origin, digest: digest, note: "", now: now, code: code)
+                let record = try await secretStore.deny(request, audience: origin, note: "", now: now, code: code)
                 await deliverSecret(record)
             } catch { secretMessages[request.id] = "Secret request rejected; decision delivery is pending." }
         }
         secretHistory = await secretStore.all()
     }
-    func approveSecret(_ request: SecretRequest) async {
+    func approveSecret(_ shown: SecretReview) async {
         guard !busy, let secretStore else { return }
         busy = true; approvalTime = now
         defer { busy = false; approvalTime = nil }
+        let request = shown.request
         do {
             let review = try secretReview(request)
+            guard review.matchesAuthorization(of: shown) else { throw TokenFailure.staleReview }
             secretMessages[request.id] = "Authorizing and reading 1Password…"
             let reader = ApprovalVaultReader(reader: try vaultReader(entryID: request.hostId))
-            let record = try await secretStore.approve(review, reader: reader, digest: digest)
+            let record = try await secretStore.approve(review, reader: reader)
             secretHistory = await secretStore.all()
             await deliverSecret(record)
             if record.denialCode == "name_mismatch" {
@@ -76,7 +83,7 @@ extension AppModel {
         guard !busy, let secretStore, let origin = configuredOrigin else { return }
         busy = true; defer { busy = false }
         do {
-            let record = try await secretStore.deny(request, audience: origin, digest: digest, note: note, now: now)
+            let record = try await secretStore.deny(request, audience: origin, note: note, now: now)
             await deliverSecret(record)
         } catch { secretMessages[request.id] = explain(error) }
         secretHistory = await secretStore.all()

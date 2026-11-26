@@ -9,14 +9,9 @@ struct BrokerFailure: Error, Sendable {
 struct PhoneRegistration: Codable, Sendable { let v: Int; let deviceLabel: String; let transportKey: String; let caKey: String }
 struct PhoneRegistrationResult: Decodable, Sendable { let v: Int; let phoneId: String; let caFingerprint: String; let serverTime: UInt64?; let pushConfigured: Bool? }
 struct PendingEnrollments: Decodable, Sendable { let v: Int; let enrollments: [RequesterEnrollment] }
-struct VaultCatalogStatus: Decodable, Sendable {
-    let v: Int
-    let hostId: String
-    let enabled: Bool
-    let publishedAt: UInt64?
-    let digest: String?
-}
-struct EnrollmentResult: Encodable { let v = 1; let decision: String; let hosts: [String] }
+private struct RevocationBody: Encodable { let v = 1; let fingerprint: String }
+private struct RevocationReceipt: Decodable { let v: Int }
+struct EnrollmentResult: Encodable { let v = 1; let decision: String; let fingerprint: String; let expiresAt: UInt64 }
 struct PendingApprovals: Decodable, Sendable {
     let v: Int
     let serverTime: UInt64
@@ -87,7 +82,7 @@ actor BrokerClient {
         session = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }
     private func call<T: Decodable & Sendable>(_ type: T.Type, method: String, path: String, body: Data = Data(), allowed: Set<String>) async throws -> T {
-        guard path.hasPrefix("/v1/"), let url = URL(string: origin + path) else { throw BrokerFailure(code: "invalid_target", state: nil) }
+        guard path.hasPrefix("/v2/"), let url = URL(string: origin + path) else { throw BrokerFailure(code: "invalid_target", state: nil) }
         let key = try await keys.transportPublicKey()
         let timestamp = UInt64(Date().timeIntervalSince1970)
         let message = try HTTPAuthMessage(.init(audience: origin, key: key.fingerprint, method: method, target: path, ts: timestamp, body: body))
@@ -116,40 +111,23 @@ actor BrokerClient {
         let transport = try await keys.transportPublicKey()
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let body = try encoder.encode(PhoneRegistration(v: 1, deviceLabel: "Roger iPhone", transportKey: transport.text, caKey: ca.text))
-        let result = try await call(PhoneRegistrationResult.self, method: "POST", path: "/v1/phones", body: body, allowed: ["v", "phoneId", "caFingerprint"])
+        let result = try await call(PhoneRegistrationResult.self, method: "POST", path: "/v2/phones", body: body, allowed: ["v", "phoneId", "caFingerprint"])
         guard result.v == 1, result.phoneId == transport.fingerprint, result.caFingerprint == ca.fingerprint else { throw BrokerFailure(code: "registration_mismatch", state: nil) }
         return result
     }
     func me() async throws -> PhoneRegistrationResult {
-        try await call(PhoneRegistrationResult.self, method: "GET", path: "/v1/phones/me", allowed: ["v", "phoneId", "caFingerprint", "serverTime", "pushConfigured"])
-    }
-    func catalogStatus(entryID: String, method: String = "GET", publication: Data = Data()) async throws -> VaultCatalogStatus {
-        guard entryID.wholeMatch(of: /[a-z0-9][a-z0-9._-]{0,62}/) != nil,
-              ["GET", "PUT"].contains(method) else { throw ApprovalError.invalidRequest }
-        let path = "/v1/catalogs/" + entryID + (method == "GET" ? "/status" : "")
-        let result = try await call(VaultCatalogStatus.self, method: method, path: path, body: publication,
-            allowed: ["v", "hostId", "enabled", "publishedAt", "digest"])
-        guard result.v == 1, result.hostId == entryID,
-              result.publishedAt.map({ $0 > 0 && $0 <= UInt64(Int64.max) }) ?? true,
-              (result.publishedAt == nil) == (result.digest == nil),
-              result.digest.map({ $0.wholeMatch(of: /SHA256:[A-Za-z0-9+\/]{43}/) != nil }) ?? true else {
-            throw BrokerFailure(code: "invalid_response", state: nil)
-        }
-        if method == "PUT", !result.enabled || result.publishedAt == nil {
-            throw BrokerFailure(code: "invalid_response", state: nil)
-        }
-        return result
+        try await call(PhoneRegistrationResult.self, method: "GET", path: "/v2/phones/me", allowed: ["v", "phoneId", "caFingerprint", "serverTime", "pushConfigured"])
     }
     func uploadPushToken(_ token: String, environment: String, topic: String) async throws {
         struct Token: Encodable { let v = 1; let token: String; let environment: String; let topic: String }
         struct Acknowledgment: Decodable, Sendable { let v: Int }
-        let response = try await call(Acknowledgment.self, method: "PUT", path: "/v1/phones/me/push-token",
+        let response = try await call(Acknowledgment.self, method: "PUT", path: "/v2/phones/me/push-token",
             body: JSONEncoder().encode(Token(token: token, environment: environment, topic: topic)), allowed: ["v"])
         guard response.v == 1 else { throw BrokerFailure(code: "invalid_response", state: nil) }
     }
     func awsProposals() async throws -> [String] {
         struct Queue: Decodable, Sendable { let v: Int; let proposals: [String] }
-        let result = try await call(Queue.self, method: "GET", path: "/v1/aws/profile-proposals", allowed: ["v", "proposals"])
+        let result = try await call(Queue.self, method: "GET", path: "/v2/aws/profile-proposals", allowed: ["v", "proposals"])
         guard result.v == 1, result.proposals.count <= 50,
               Set(result.proposals).count == result.proposals.count,
               result.proposals.allSatisfy({ $0.wholeMatch(of: /[0-9a-f]{32}/) != nil }) else { throw ApprovalError.invalidRequest }
@@ -157,7 +135,7 @@ actor BrokerClient {
     }
     func awsProposal(_ id: String) async throws -> AWSBrokerProposalState {
         guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw ApprovalError.invalidRequest }
-        let result = try await call(AWSBrokerProposalState.self, method: "GET", path: "/v1/aws/profile-proposals/" + id,
+        let result = try await call(AWSBrokerProposalState.self, method: "GET", path: "/v2/aws/profile-proposals/" + id,
                                     allowed: ["v", "proposalId", "state", "expiresAt", "proposal"])
         guard result.v == 1, result.proposalId == id, let proposal = result.proposal,
               proposal.proposalId == id, proposal.expiresAt == result.expiresAt,
@@ -168,33 +146,39 @@ actor BrokerClient {
         struct Decision: Encodable { let v = 1; let decision: String }
         let id = record.proposal.proposalId
         let result = try await call(AWSBrokerProposalState.self, method: "POST",
-            path: "/v1/aws/profile-proposals/" + id + "/decision",
+            path: "/v2/aws/profile-proposals/" + id + "/decision",
             body: JSONEncoder().encode(Decision(decision: record.decision)),
             allowed: ["v", "proposalId", "state", "expiresAt"])
         guard result.v == 1, result.proposalId == id, result.state == record.decision,
               result.expiresAt == record.proposal.expiresAt else { throw ApprovalError.invalidRequest }
     }
     func enrollments() async throws -> [RequesterEnrollment] {
-        let result = try await call(PendingEnrollments.self, method: "GET", path: "/v1/enrollments", allowed: ["v", "enrollments"])
+        let result = try await call(PendingEnrollments.self, method: "GET", path: "/v2/enrollments", allowed: ["v", "enrollments"])
         guard result.v == 1, result.enrollments.count <= 50,
               Set(result.enrollments.map(\.id)).count == result.enrollments.count,
-              result.enrollments.allSatisfy({ $0.state == "pending" }) else { throw ApprovalError.invalidRequest }
+              result.enrollments.allSatisfy({ $0.state == "pending" && $0.expiresAt > 0 }) else { throw ApprovalError.invalidRequest }
         return result.enrollments
     }
     func enroll(_ trust: RequesterTrust) async throws -> RequesterEnrollment {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let body = try encoder.encode(EnrollmentResult(decision: trust.decision, hosts: trust.hosts))
-        return try await call(RequesterEnrollment.self, method: "POST", path: "/v1/enrollments/" + trust.enrollment.id + "/result",
-            body: body, allowed: ["v", "id", "label", "publicKey", "fingerprint", "state", "hosts"])
+        let body = try encoder.encode(EnrollmentResult(decision: trust.decision, fingerprint: trust.enrollment.fingerprint, expiresAt: trust.enrollment.expiresAt))
+        return try await call(RequesterEnrollment.self, method: "POST", path: "/v2/enrollments/" + trust.enrollment.id + "/result",
+            body: body, allowed: ["v", "id", "label", "publicKey", "fingerprint", "state", "expiresAt"])
+    }
+    func revokeRequester(_ enrollment: RequesterEnrollment) async throws {
+        let receipt = try await call(RevocationReceipt.self, method: "POST",
+            path: "/v2/enrollments/" + enrollment.id + "/revoke",
+            body: JSONEncoder().encode(RevocationBody(fingerprint: enrollment.fingerprint)), allowed: ["v"])
+        guard receipt.v == 1 else { throw ApprovalError.invalidRequest }
     }
     func pending() async throws -> PendingApprovals {
-        let result = try await call(PendingApprovals.self, method: "GET", path: "/v1/approvals", allowed: ["v", "serverTime", "approvals"])
+        let result = try await call(PendingApprovals.self, method: "GET", path: "/v2/approvals", allowed: ["v", "serverTime", "approvals"])
         guard result.v == 1, result.approvals.count <= 50 else { throw BrokerFailure(code: "invalid_response", state: nil) }
         for summary in result.approvals { guard summary.requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw BrokerFailure(code: "invalid_response", state: nil) } }
         return result
     }
     func pendingAWS() async throws -> PendingApprovals {
-        let result = try await call(PendingApprovals.self, method: "GET", path: "/v1/aws/approvals", allowed: ["v", "serverTime", "approvals"])
+        let result = try await call(PendingApprovals.self, method: "GET", path: "/v2/aws/approvals", allowed: ["v", "serverTime", "approvals"])
         guard result.v == 1, result.approvals.count <= 50,
               result.approvals.allSatisfy({ $0.requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil })
         else { throw BrokerFailure(code: "invalid_response", state: nil) }
@@ -202,35 +186,35 @@ actor BrokerClient {
     }
     func awsRequest(_ id: String) async throws -> PendingAWSApproval {
         guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw ApprovalError.invalidRequest }
-        let result = try await call(PendingAWSApproval.self, method: "GET", path: "/v1/aws/approvals/" + id,
+        let result = try await call(PendingAWSApproval.self, method: "GET", path: "/v2/aws/approvals/" + id,
                                     allowed: ["v", "serverTime", "state", "request"])
         guard result.v == 1, result.request.requestId == id, result.state == "pending" else { throw BrokerFailure(code: "invalid_response", state: nil) }
         return result
     }
     func request(_ id: String) async throws -> PendingApproval {
         guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw ApprovalError.invalidRequest }
-        let result = try await call(PendingApproval.self, method: "GET", path: "/v1/approvals/" + id, allowed: ["v", "serverTime", "state", "request"])
+        let result = try await call(PendingApproval.self, method: "GET", path: "/v2/approvals/" + id, allowed: ["v", "serverTime", "state", "request"])
         guard result.v == 1, result.request.requestId == id else { throw BrokerFailure(code: "invalid_response", state: nil) }
         return result
     }
     func submit(_ record: HistoryRecord) async throws -> BrokerRequestState {
         let decision = BrokerDecision(decision: record.certificate == nil ? "denied" : "approved", certificate: record.certificate,
             denialCode: record.denialCode, denialReason: record.denialReason)
-        return try await call(BrokerRequestState.self, method: "POST", path: "/v1/approvals/" + record.id + "/result",
+        return try await call(BrokerRequestState.self, method: "POST", path: "/v2/approvals/" + record.id + "/result",
             body: JSONEncoder().encode(decision), allowed: ["v", "requestId", "state", "createdAt", "expiresAt", "decidedAt", "certificate", "caFingerprint", "serial", "denialCode", "denialReason"])
     }
     func submit(_ record: SecretHistoryRecord) async throws -> BrokerRequestState {
         guard let decision = record.decision else { throw ApprovalError.invalidRequest }
         let body = BrokerDecision(decision: decision, certificate: nil, sealedResult: record.sealedResult?.base64EncodedString(),
                                   denialCode: record.denialCode, denialReason: record.denialReason)
-        return try await call(BrokerRequestState.self, method: "POST", path: "/v1/approvals/" + record.id + "/result",
+        return try await call(BrokerRequestState.self, method: "POST", path: "/v2/approvals/" + record.id + "/result",
             body: JSONEncoder().encode(body), allowed: ["v", "requestId", "state", "createdAt", "expiresAt", "decidedAt", "sealedResult", "denialCode", "denialReason"])
     }
     func submit(_ record: AWSReleaseRecord) async throws -> BrokerRequestState {
         guard let decision = record.decision else { throw ApprovalError.invalidRequest }
         let body = BrokerDecision(decision: decision, certificate: nil, sealedResult: record.sealedResult?.base64EncodedString(),
                                   denialCode: record.denialCode, denialReason: record.denialReason)
-        return try await call(BrokerRequestState.self, method: "POST", path: "/v1/aws/approvals/" + record.id + "/result",
+        return try await call(BrokerRequestState.self, method: "POST", path: "/v2/aws/approvals/" + record.id + "/result",
             body: JSONEncoder().encode(body), allowed: ["v", "requestId", "state", "createdAt", "expiresAt", "decidedAt", "sealedResult", "denialCode", "denialReason"])
     }
 }

@@ -53,23 +53,25 @@ func parseSecretOptions(args []string, stderr io.Writer) (secretOptions, error) 
 	return o, err
 }
 func secretsWithClient(ctx context.Context, c config, root string, args []string, out, stderr io.Writer, client *brokerClient) int {
-	if len(args) > 0 && args[0] == "discover" {
-		var vault string
-		cmd := discoverCommand(&vault)
-		cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-		cmd.SetArgs(args[1:])
-		cmd.SetOut(io.Discard)
-		cmd.SetErr(io.Discard)
-		if err := cmd.ExecuteContext(ctx); err != nil {
-			_, _ = fmt.Fprintln(stderr, "roger:", err)
-			return 1
-		}
-		return discoverCatalog(ctx, vault, out, stderr, client)
-	}
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
 	o, err := parseSecretOptions(args, stderr)
 	if err != nil {
 		return fail(1, err)
 	}
 	return secretRequest(ctx, c, root, o, out, stderr, client)
+}
+
+func onlineWithClient(ctx context.Context, c config, root string, args []string, out, stderr io.Writer, client *brokerClient) int {
+	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
+	var options requestOptions
+	cmd := requestCommand(args[0], &options)
+	cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
+	cmd.SetArgs(args[1:])
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	if err := cmd.ExecuteContext(ctx); err != nil {
+		return fail(1, err)
+	}
+	hostID := cmd.Flags().Arg(0)
+	return onlineRequest(ctx, c, root, args[0], hostID, options, out, stderr, client)
 }

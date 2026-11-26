@@ -11,7 +11,7 @@ public struct HistoryRecord: Codable, Identifiable, Sendable {
     public let audience: String?
     public let decision: String
     public let decidedAt: UInt64
-    public let policyDigest: String
+    public let intentDigest: String?
     public let caFingerprint: String?
     public let serial: String?
     public let certificate: String?
@@ -23,7 +23,7 @@ public struct HistoryRecord: Codable, Identifiable, Sendable {
     public let denialCode: String?
     public let denialReason: String?
     enum CodingKeys: String, CodingKey {
-        case request, offline, audience, decision, decidedAt, policyDigest, caFingerprint,
+        case request, offline, audience, decision, decidedAt, intentDigest, caFingerprint,
              serial, certificate, validBefore, delivery, deliveryStatus, denialCode, denialReason
     }
     public var needsDelivery: Bool {
@@ -112,7 +112,7 @@ public actor ApprovalLedger {
         for index in records.indices { records[index].isDurable = true }
         unsaved = false
     }
-    public func approve(_ review: CertificateReview, signer: any P256MessageSigner, digest: String, now: UInt64) async throws -> HistoryRecord {
+    public func approve(_ review: CertificateReview, signer: any P256MessageSigner, now: UInt64) async throws -> HistoryRecord {
         guard !busy else { throw ApprovalError.alreadyDecided }
         busy = true; defer { busy = false }
         guard !retired.contains(review.request.requestId) else { throw ApprovalError.alreadyDecided }
@@ -124,14 +124,14 @@ public actor ApprovalLedger {
         }
         let cert = try await review.approve(using: signer, now: now)
         let record = HistoryRecord(request: review.request, offline: false, audience: review.audience, decision: "signed", decidedAt: now,
-            policyDigest: digest, caFingerprint: cert.contents.caKey.fingerprint, serial: String(cert.contents.serial),
+            intentDigest: try RogerCore.digest(review.request.intent(audience: review.audience).message), caFingerprint: cert.contents.caKey.fingerprint, serial: String(cert.contents.serial),
             certificate: cert.text, validBefore: cert.contents.validBefore, delivery: "Signed and stored; awaiting broker acknowledgment", deliveryStatus: .pending, isDurable: false,
             denialCode: nil, denialReason: nil)
         records.append(record); unsaved = true
         try await flush()
         return records.last!
     }
-    public func deny(_ request: CertificateRequest, digest: String, note: String, now: UInt64, audience: String? = nil, code: String = "user_denied") async throws {
+    public func deny(_ request: CertificateRequest, note: String, now: UInt64, audience: String? = nil, code: String = "user_denied") async throws {
         guard !busy else { throw ApprovalError.alreadyDecided }
         busy = true; defer { busy = false }
         guard !retired.contains(request.requestId), !records.contains(where: { $0.id == request.requestId }) else {
@@ -142,7 +142,7 @@ public actor ApprovalLedger {
         guard note.utf8.count <= 4096 else { throw ApprovalError.invalidRequest }
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
         records.append(HistoryRecord(request: request, offline: false, audience: audience, decision: "denied", decidedAt: now,
-            policyDigest: digest, caFingerprint: nil, serial: nil, certificate: nil, validBefore: nil,
+            intentDigest: audience.flatMap { origin in (try? request.intent(audience: origin)).map { RogerCore.digest($0.message) } }, caFingerprint: nil, serial: nil, certificate: nil, validBefore: nil,
             delivery: "Denial recorded; awaiting broker acknowledgment", deliveryStatus: .pending, isDurable: false, denialCode: code, denialReason: note))
         unsaved = true; try await flush()
     }

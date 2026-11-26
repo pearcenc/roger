@@ -6,4 +6,3 @@ DEV_IDENTITY='CERTIFICATE_SHA1'             # security find-identity SHA-1 or ex
 PROVISIONING_PROFILE='/absolute/path/development.mobileprovision'
 DEVICE_ID='YOUR_DEVICE_UDID'                # devicectl ID; required for --install
 APNS_ENVIRONMENT='development'              # development, production, or empty to disable
-POLICY_FILE='/absolute/path/to/policy.json' # no token; empty scaffold policy is provided

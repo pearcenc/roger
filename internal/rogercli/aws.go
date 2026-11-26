@@ -207,7 +207,7 @@ func awsProposalOnline(ctx context.Context, configPath, command, value string, o
 		return fail(errors.New("invalid proposal ID"))
 	}
 	var state api.AWSProposalState
-	if err := client.call(ctx, "GET", "/v1/aws/profile-proposals/"+value, nil, &state); err != nil {
+	if err := client.call(ctx, "GET", "/v2/aws/profile-proposals/"+value, nil, &state); err != nil {
 		return fail(err)
 	}
 	return printAWSProposalState(state, value, out, stderr)
@@ -216,7 +216,7 @@ func submitAWSProposal(ctx context.Context, client *brokerClient, p api.AWSProfi
 	body, err := json.Marshal(p)
 	var state api.AWSProposalState
 	if err == nil {
-		err = client.call(ctx, "POST", "/v1/aws/profile-proposals", body, &state)
+		err = client.call(ctx, "POST", "/v2/aws/profile-proposals", body, &state)
 	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "roger: proposal %s submission unconfirmed: %v; check aws profile-status --id %s before creating another proposal\n", p.ProposalID, err, p.ProposalID)

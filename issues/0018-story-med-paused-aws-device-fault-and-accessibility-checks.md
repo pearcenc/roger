@@ -11,7 +11,7 @@ attributes and scoped synthetic cleanup were observed. These results do not cove
 missing or invalidated hardware keys, independent inspection of all key attributes,
 transport/vault identity comparison, or text expansion after accessibility/layout
 changes. Synthetic software tests cover missing-key logic, not actual iPhone key
-failure. The [current observations](../docs/spec/09-aws-local-keys.md#observed-device-behavior)
+failure. The [current observations](../docs/design/aws-keys.md#observed-device-behavior)
 state the exact boundary; no AWS enrollment or release was tested.
 
 ## Why it matters

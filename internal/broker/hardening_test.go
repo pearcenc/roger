@@ -93,28 +93,28 @@ func TestRequiredAuditFamiliesAndCorrelation(t *testing.T) {
 	}
 	otherPhone, otherCA := makeKey(t, true), makeKey(t, true)
 	registration := api.Registration{V: 1, DeviceLabel: "PRIVATE DEVICE LABEL", TransportKey: string(ssh.MarshalAuthorizedKey(otherPhone.signer.PublicKey())), CAKey: string(ssh.MarshalAuthorizedKey(otherCA.signer.PublicKey()))}
-	requireCode(t, b.call(t, otherPhone, "POST", "/v1/phones", encoded(t, registration)), 403)
+	requireCode(t, b.call(t, otherPhone, "POST", "/v2/phones", encoded(t, registration)), 403)
 	if events := auditEvents(t, b.logs.String(), "phone.registration.rejected"); len(events) != 1 || events[0]["approverFingerprint"] != ssh.FingerprintSHA256(otherPhone.signer.PublicKey()) {
 		t.Fatal(events)
 	}
 	for range 10 {
-		req := httptest.NewRequest("GET", "https://broker.test/v1/hosts", nil)
+		req := httptest.NewRequest("GET", "https://broker.test/v2/authority", nil)
 		b.server.ServeHTTP(httptest.NewRecorder(), req)
 	}
 	if got := len(auditEvents(t, b.logs.String(), "auth.failed")); got != 1 {
 		t.Fatal(got)
 	}
-	requireCode(t, b.call(t, b.requester, "GET", "/v1/approvals", nil), 403)
-	requireCode(t, b.call(t, b.phone, "GET", "/v1/hosts", nil), 403)
+	requireCode(t, b.call(t, b.requester, "GET", "/v2/approvals", nil), 403)
+	requireCode(t, b.call(t, b.phone, "GET", "/v2/authority", nil), 403)
 	if got := len(auditEvents(t, b.logs.String(), "authz.denied")); got != 2 {
 		t.Fatal(got)
 	}
 	b.server.config.Limits.PendingPerRequester = 1
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	other := b.request(t, "b")
 	for range 10 {
-		resp := b.call(t, b.requester, "POST", "/v1/requests", encoded(t, other))
+		resp := b.call(t, b.requester, "POST", "/v2/requests", encoded(t, other))
 		requireCode(t, resp, 429)
 		if resp.Header().Get("Retry-After") == "" {
 			t.Fatal("missing retry bound")
@@ -123,7 +123,7 @@ func TestRequiredAuditFamiliesAndCorrelation(t *testing.T) {
 	if got := len(auditEvents(t, b.logs.String(), "ratelimit.rejected")); got != 1 {
 		t.Fatal(got)
 	}
-	target := "/v1/approvals/" + r.RequestID + "/result"
+	target := "/v2/approvals/" + r.RequestID + "/result"
 	requireCode(t, b.call(t, b.phone, "POST", target, []byte(`{"v":1}`)), 400)
 	invalid := auditEvents(t, b.logs.String(), "request.result.invalid")
 	if len(invalid) != 1 || invalid[0]["requestId"] != r.RequestID {
@@ -145,10 +145,10 @@ func TestRequiredAuditFamiliesAndCorrelation(t *testing.T) {
 	code := "user_denied"
 	note := "CANARY 秘密\nsecond line"
 	requireCode(t, b.call(t, b.phone, "POST", target, encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code, DenialReason: &note})), 409)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, other)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, other)), 201)
 	b.clock.Store(other.ExpiresAt)
 	for range 2 {
-		requireCode(t, b.call(t, b.requester, "GET", "/v1/requests/"+other.RequestID, nil), 200)
+		requireCode(t, b.call(t, b.requester, "GET", "/v2/requests/"+other.RequestID, nil), 200)
 	}
 	if got := len(auditEvents(t, b.logs.String(), "request.expired")); got != 1 {
 		t.Fatal(got)
@@ -222,7 +222,7 @@ func TestResultResponsibilityBoundaryAndRejections(t *testing.T) {
 				}
 				r.IntentSignature = b.requester.raw(t, intent.Message())
 			}
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 			text := b.certificate(t, r, 12)
 			pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(text))
 			if err != nil {
@@ -259,7 +259,7 @@ func TestResultResponsibilityBoundaryAndRejections(t *testing.T) {
 			if scenario == "principal-and-source" || scenario == "six-hours" {
 				want = 200
 			}
-			requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &text})), want)
+			requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &text})), want)
 			state, err := b.store.getRequest(t.Context(), r.RequestID)
 			if err != nil {
 				t.Fatal(err)
@@ -293,7 +293,7 @@ func TestDenialNoteBoundariesAndExpiry(t *testing.T) {
 		b := setupBroker(t)
 		b.register(t)
 		r := b.request(t, "a")
-		requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+		requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 		cert := b.certificate(t, r, 9)
 		d := api.Decision{V: 1, Decision: decision}
 		if decision == "approved" {
@@ -303,7 +303,7 @@ func TestDenialNoteBoundariesAndExpiry(t *testing.T) {
 			d.DenialReason = ptr("expired review\n拒否")
 		}
 		b.clock.Store(r.ExpiresAt)
-		resp := b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, d))
+		resp := b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, d))
 		requireCode(t, resp, 409)
 		if !strings.Contains(resp.Body.String(), `"state":"expired"`) {
 			t.Fatal(resp.Body.String())
@@ -329,16 +329,16 @@ func TestHealthCacheQueryAndRoleBoundaries(t *testing.T) {
 		body           []byte
 		status         int
 	}{
-		{b.phone, "GET", "/v1/hosts", nil, 403}, {b.phone, "POST", "/v1/requests", nil, 403},
-		{b.requester, "GET", "/v1/phones/me", nil, 403}, {b.requester, "GET", "/v1/approvals", nil, 403},
-		{b.requester, "GET", "/v1/enrollments", nil, 403},
-		{b.requester, "GET", "/v1/requests/" + strings.Repeat("a", 32) + "?wait=31", nil, 400},
-		{b.requester, "GET", "/v1/requests/" + strings.Repeat("a", 32) + "?wait=1&wait=2", nil, 400},
-		{b.requester, "GET", "/v1/requests/" + strings.Repeat("a", 32) + "?token=secret", nil, 400},
+		{b.phone, "GET", "/v2/authority", nil, 403}, {b.phone, "POST", "/v2/requests", nil, 403},
+		{b.requester, "GET", "/v2/phones/me", nil, 403}, {b.requester, "GET", "/v2/approvals", nil, 403},
+		{b.requester, "GET", "/v2/enrollments", nil, 403},
+		{b.requester, "GET", "/v2/requests/" + strings.Repeat("a", 32) + "?wait=31", nil, 400},
+		{b.requester, "GET", "/v2/requests/" + strings.Repeat("a", 32) + "?wait=1&wait=2", nil, 400},
+		{b.requester, "GET", "/v2/requests/" + strings.Repeat("a", 32) + "?token=secret", nil, 400},
 		{b.requester, "GET", "/not-a-route", nil, 404},
-		{b.requester, "GET", "/v1/requests/" + strings.Repeat("a", 32) + "?wait=0;token=secret", nil, 400},
-		{b.requester, "GET", "/v1/hosts?token=secret", nil, 400},
-		{b.phone, "GET", "/v1/phones/me?Authorization=secret", nil, 400},
+		{b.requester, "GET", "/v2/requests/" + strings.Repeat("a", 32) + "?wait=0;token=secret", nil, 400},
+		{b.requester, "GET", "/v2/authority?token=secret", nil, 400},
+		{b.phone, "GET", "/v2/phones/me?Authorization=secret", nil, 400},
 	} {
 		resp := b.call(t, tc.key, tc.method, tc.target, tc.body)
 		requireCode(t, resp, tc.status)
@@ -367,9 +367,9 @@ func TestLongPollCancelAndDenialDelivery(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	ctx, cancel := context.WithCancel(t.Context())
-	req := b.signed(t, b.requester, "GET", "/v1/requests/"+r.RequestID+"?wait=30", nil).WithContext(ctx)
+	req := b.signed(t, b.requester, "GET", "/v2/requests/"+r.RequestID+"?wait=30", nil).WithContext(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); b.server.ServeHTTP(httptest.NewRecorder(), req) }()
 	cancel()
@@ -379,11 +379,11 @@ func TestLongPollCancelAndDenialDelivery(t *testing.T) {
 		t.Fatal("cancelled long poll stuck")
 	}
 	result := make(chan *httptest.ResponseRecorder, 1)
-	go func() { result <- b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID+"?wait=30", nil) }()
+	go func() { result <- b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID+"?wait=30", nil) }()
 	note := "CANARY\n拒否"
 	code := "user_denied"
 	body := encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code, DenialReason: &note})
-	target := "/v1/approvals/" + r.RequestID + "/result"
+	target := "/v2/approvals/" + r.RequestID + "/result"
 	requireCode(t, b.call(t, b.phone, "POST", target, body), 200)
 	select {
 	case resp := <-result:
@@ -418,21 +418,21 @@ func TestPendingAndCreationRateBounds(t *testing.T) {
 				b.server.config.Limits.CreatePerMinute = 1
 			}
 			first := b.request(t, "a")
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, first)), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, first)), 201)
 			if limit == "rate" {
 				code := "user_denied"
-				requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+first.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code})), 200)
+				requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+first.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code})), 200)
 			}
 			second := b.request(t, "b")
-			resp := b.call(t, b.requester, "POST", "/v1/requests", encoded(t, second))
+			resp := b.call(t, b.requester, "POST", "/v2/requests", encoded(t, second))
 			requireCode(t, resp, 429)
 			if resp.Header().Get("Retry-After") != "5" {
 				t.Fatal(resp.Header())
 			}
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, first)), 200)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, first)), 200)
 			b.clock.Store(first.ExpiresAt)
 			second = b.request(t, "b")
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, second)), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, second)), 201)
 		})
 	}
 }
@@ -441,12 +441,12 @@ func TestRequestOwnershipAndProxyHeaders(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	other := makeKey(t, false)
 	registration := api.RequesterRegistration{V: 1, ID: "other-agent", Label: "Other", PublicKey: string(ssh.MarshalAuthorizedKey(other.signer.PublicKey()))}
-	requireCode(t, b.call(t, other, "POST", "/v1/requesters", encoded(t, registration)), 200)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/enrollments/other-agent/result", encoded(t, api.EnrollmentDecision{V: 1, Decision: "approved", Hosts: []string{"test-host"}})), 200)
-	req := b.signed(t, other, "GET", "/v1/requests/"+r.RequestID, nil)
+	requireCode(t, b.call(t, other, "POST", "/v2/requesters", encoded(t, registration)), 200)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/enrollments/other-agent/result", encoded(t, api.EnrollmentDecision{V: 1, ExpiresAt: b.clock.Load() + enrollmentLifetime, Fingerprint: ssh.FingerprintSHA256(other.signer.PublicKey()), Decision: "approved"})), 200)
+	req := b.signed(t, other, "GET", "/v2/requests/"+r.RequestID, nil)
 	req.Header.Set("X-Forwarded-For", "198.51.100.123")
 	req.Header.Set("Forwarded", "for=198.51.100.123")
 	req.Header.Set("X-Requester-Id", r.RequesterID)
@@ -455,8 +455,8 @@ func TestRequestOwnershipAndProxyHeaders(t *testing.T) {
 	requireCode(t, resp, 404)
 	note := "PRIVATE OWNER NOTE"
 	code := "user_denied"
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code, DenialReason: &note})), 200)
-	requireCode(t, b.call(t, other, "GET", "/v1/requests/"+r.RequestID+"?wait=30", nil), 404)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code, DenialReason: &note})), 200)
+	requireCode(t, b.call(t, other, "GET", "/v2/requests/"+r.RequestID+"?wait=30", nil), 404)
 	if strings.Contains(b.logs.String(), note) || strings.Contains(b.logs.String(), "198.51.100.123") || strings.Contains(resp.Body.String(), note) {
 		t.Fatal("owner or proxy data leaked")
 	}
@@ -474,7 +474,7 @@ func TestStoreModesMigrationsAndPragmas(t *testing.T) {
 		if err := db.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&foreign); err != nil || foreign != 1 {
 			t.Fatal(err, foreign)
 		}
-		if err := db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 7 {
+		if err := db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 8 {
 			t.Fatal(err, version)
 		}
 	}
@@ -525,11 +525,11 @@ func TestDenialCodesWithoutNote(t *testing.T) {
 			b := setupBroker(t)
 			b.register(t)
 			r := b.request(t, "a")
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 			body := encoded(t, api.Decision{V: 1, Decision: "denied", DenialCode: &code})
-			target := "/v1/approvals/" + r.RequestID + "/result"
+			target := "/v2/approvals/" + r.RequestID + "/result"
 			requireCode(t, b.call(t, b.phone, "POST", target, body), 200)
-			resp := b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID, nil)
+			resp := b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID, nil)
 			requireCode(t, resp, 200)
 			if strings.Contains(resp.Body.String(), "denialReason") {
 				t.Fatal("absent note serialized")
@@ -548,14 +548,14 @@ func TestResultCommitEmissionOrderAndRollback(t *testing.T) {
 			b := setupBroker(t)
 			b.register(t)
 			r := b.request(t, "a")
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 			if rollback {
 				if _, err := b.store.write.ExecContext(t.Context(), `CREATE TRIGGER refuse_artifact BEFORE INSERT ON artifacts BEGIN SELECT RAISE(ABORT,'PRIVATE STORAGE ERROR'); END`); err != nil {
 					t.Fatal(err)
 				}
 			}
 			var attempts atomic.Int32
-			server, err := newServer(b.config, b.server.registry, b.store, writerFunc(func(line []byte) (int, error) {
+			server, err := newServer(b.config, b.store, writerFunc(func(line []byte) (int, error) {
 				if bytes.Contains(line, []byte(`"event":"ssh.certificate.stored"`)) {
 					stored, err := b.store.getRequest(t.Context(), r.RequestID)
 					if err != nil || stored.State != "issued" || !stored.Certificate.Valid {
@@ -571,7 +571,7 @@ func TestResultCommitEmissionOrderAndRollback(t *testing.T) {
 			server.now = b.clock.Load
 			b.server = server
 			cert := b.certificate(t, r, 42)
-			resp := b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &cert}))
+			resp := b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &cert}))
 			if rollback {
 				requireCode(t, resp, 500)
 				if attempts.Load() != 0 {
@@ -603,7 +603,7 @@ func TestAuthenticationSkewAndDuplicateHeader(t *testing.T) {
 	}
 	for _, delta := range []int64{-91, -90, 0, 90, 91} {
 		b.clock.Store(uint64(1000 + delta))
-		req := b.signed(t, b.requester, "GET", "/v1/hosts", nil)
+		req := b.signed(t, b.requester, "GET", "/v2/authority", nil)
 		b.clock.Store(1000)
 		resp := httptest.NewRecorder()
 		b.server.ServeHTTP(resp, req)
@@ -613,7 +613,7 @@ func TestAuthenticationSkewAndDuplicateHeader(t *testing.T) {
 		}
 		requireCode(t, resp, want)
 	}
-	req := b.signed(t, b.requester, "GET", "/v1/hosts", nil)
+	req := b.signed(t, b.requester, "GET", "/v2/authority", nil)
 	req.Header.Add("Authorization", req.Header.Get("Authorization"))
 	resp := httptest.NewRecorder()
 	b.server.ServeHTTP(resp, req)
@@ -627,9 +627,9 @@ func TestLongPollDeadlineAndWaiterCleanup(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	start := time.Now()
-	resp := b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID+"?wait=1", nil)
+	resp := b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID+"?wait=1", nil)
 	elapsed := time.Since(start)
 	requireCode(t, resp, 200)
 	if elapsed < time.Second || elapsed > 3*time.Second {
@@ -643,7 +643,7 @@ func TestLongPollDeadlineAndWaiterCleanup(t *testing.T) {
 }
 
 func TestCreationValidationMatrix(t *testing.T) {
-	for _, scenario := range []string{"requester", "expired", "future", "old", "lifetime", "host", "account", "source", "leaf", "signature", "duration-under-limit", "duration-over-limit", "duration-tampered", "account-restriction", "unrouted"} {
+	for _, scenario := range []string{"requester", "expired", "future", "old", "lifetime", "host", "account", "source", "leaf", "signature", "duration-under-limit", "duration-over-limit", "duration-tampered"} {
 		t.Run(scenario, func(t *testing.T) {
 			b := setupBroker(t)
 			b.register(t)
@@ -664,7 +664,7 @@ func TestCreationValidationMatrix(t *testing.T) {
 				r.ExpiresAt = 1301
 			case "host":
 				r.HostID = "other"
-				want = 403
+				want = 201
 			case "account":
 				r.Account = "bad account"
 			case "duration-under-limit":
@@ -679,26 +679,21 @@ func TestCreationValidationMatrix(t *testing.T) {
 				r.PublicKey = string(ssh.MarshalAuthorizedKey(b.ca.signer.PublicKey()))
 			case "signature":
 				r.IntentSignature[0] ^= 1
-			case "account-restriction":
-				h := b.server.registry.Hosts[r.HostID]
-				h.Accounts = &[]string{}
-				b.server.registry.Hosts[r.HostID] = h
-				want = 403
-			case "unrouted":
-				h := b.server.registry.Hosts[r.HostID]
-				h.CAFingerprint = ssh.FingerprintSHA256(makeKey(t, true).signer.PublicKey())
-				b.server.registry.Hosts[r.HostID] = h
-				want = 403
+
 			}
 			if scenario != "signature" && scenario != "duration-tampered" {
 				if intent, err := intents.Certificate(r, b.config.AdvertisedOrigin); err == nil {
 					r.IntentSignature = b.requester.raw(t, intent.Message())
 				}
 			}
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), want)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), want)
 			var count int
-			if err := b.store.read.QueryRowContext(t.Context(), "SELECT count(*) FROM requests").Scan(&count); err != nil || count != 0 {
-				t.Fatal("invalid creation stored", err, count)
+			expectedCount := 0
+			if want == 201 {
+				expectedCount = 1
+			}
+			if err := b.store.read.QueryRowContext(t.Context(), "SELECT count(*) FROM requests").Scan(&count); err != nil || count != expectedCount {
+				t.Fatal("unexpected request count", err, count)
 			}
 		})
 	}
@@ -748,7 +743,7 @@ func TestProtocolErrorCodes(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	r.V = 2
 	code := "user_denied"
 	registration := api.Registration{V: 2, TransportKey: string(ssh.MarshalAuthorizedKey(b.phone.signer.PublicKey())), CAKey: string(ssh.MarshalAuthorizedKey(b.ca.signer.PublicKey()))}
@@ -760,14 +755,16 @@ func TestProtocolErrorCodes(t *testing.T) {
 		code           string
 	}{
 		{b.requester, "POST", "/v1/requests", encoded(t, r), 400, "unsupported_version"},
-		{b.phone, "POST", "/v1/approvals/" + r.RequestID + "/result", encoded(t, api.Decision{V: 2, Decision: "denied", DenialCode: &code}), 400, "unsupported_version"},
-		{b.phone, "POST", "/v1/phones", encoded(t, registration), 400, "unsupported_version"},
-		{b.requester, "POST", "/v1/requesters", encoded(t, api.RequesterRegistration{V: 2, ID: "new-agent", Label: "New", PublicKey: string(ssh.MarshalAuthorizedKey(b.requester.signer.PublicKey()))}), 400, "unsupported_version"},
-		{b.phone, "POST", "/v1/enrollments/test-agent/result", encoded(t, api.EnrollmentDecision{V: 2, Decision: "approved", Hosts: []string{"test-host"}}), 400, "unsupported_version"},
-		{b.phone, "PUT", "/v1/phones/me/push-token", []byte(`{"v":2,"token":"PRIVATE CANARY"}`), 400, "unsupported_version"},
-		{b.phone, "POST", "/v1/approvals/" + r.RequestID + "/result", []byte(`{"v":1,"unexpected":"PRIVATE CANARY"}`), 400, "unknown_field"},
-		{b.phone, "POST", "/v1/approvals/" + r.RequestID + "/result", []byte(`{"v":1,"v":2}`), 400, "bad_request"},
-		{b.requester, "POST", "/v1/requests", []byte(strings.Repeat("x", 65537)), 413, "payload_too_large"},
+		{b.phone, "GET", "/v1/approvals", nil, 400, "unsupported_version"},
+		{b.requester, "POST", "/v2/requests", encoded(t, r), 400, "unsupported_version"},
+		{b.phone, "POST", "/v2/approvals/" + r.RequestID + "/result", encoded(t, api.Decision{V: 2, Decision: "denied", DenialCode: &code}), 400, "unsupported_version"},
+		{b.phone, "POST", "/v2/phones", encoded(t, registration), 400, "unsupported_version"},
+		{b.requester, "POST", "/v2/requesters", encoded(t, api.RequesterRegistration{V: 2, ID: "new-agent", Label: "New", PublicKey: string(ssh.MarshalAuthorizedKey(b.requester.signer.PublicKey()))}), 400, "unsupported_version"},
+		{b.phone, "POST", "/v2/enrollments/test-agent/result", encoded(t, api.EnrollmentDecision{V: 2, Decision: "approved"}), 400, "unsupported_version"},
+		{b.phone, "PUT", "/v2/phones/me/push-token", []byte(`{"v":2,"token":"PRIVATE CANARY"}`), 400, "unsupported_version"},
+		{b.phone, "POST", "/v2/approvals/" + r.RequestID + "/result", []byte(`{"v":1,"unexpected":"PRIVATE CANARY"}`), 400, "unknown_field"},
+		{b.phone, "POST", "/v2/approvals/" + r.RequestID + "/result", []byte(`{"v":1,"v":2}`), 400, "bad_request"},
+		{b.requester, "POST", "/v2/requests", []byte(strings.Repeat("x", 65537)), 413, "payload_too_large"},
 	} {
 		var resp *httptest.ResponseRecorder
 		if len(tc.body) > 65536 {
@@ -796,11 +793,11 @@ func TestAuthenticationChecksKeyBeforeClock(t *testing.T) {
 	calls := 0
 	b.server.now = func() uint64 { calls++; return b.clock.Load() }
 	unknown := makeKey(t, false)
-	requireCode(t, b.call(t, unknown, "GET", "/v1/hosts", nil), 401)
+	requireCode(t, b.call(t, unknown, "GET", "/v2/authority", nil), 401)
 	if calls != 0 {
 		t.Fatal("clock checked before key enrollment")
 	}
-	requireCode(t, b.call(t, b.requester, "GET", "/v1/hosts", nil), 200)
+	requireCode(t, b.call(t, b.requester, "GET", "/v2/authority", nil), 200)
 	if calls != 1 {
 		t.Fatal("known key did not check clock")
 	}

@@ -193,9 +193,9 @@ func waitForAWSDecision(ctx context.Context, client *brokerClient, id string, bo
 			}
 			return state, 1, ctx.Err()
 		}
-		method, target, payload := http.MethodPost, "/v1/aws/requests", body
+		method, target, payload := http.MethodPost, "/v2/aws/requests", body
 		if created {
-			method, target, payload = http.MethodGet, "/v1/aws/requests/"+id+"?wait=30", nil
+			method, target, payload = http.MethodGet, "/v2/aws/requests/"+id+"?wait=30", nil
 		}
 		err := client.call(ctx, method, target, payload, &state)
 		if err == nil {

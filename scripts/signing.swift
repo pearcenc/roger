@@ -53,10 +53,6 @@ func writePlist(_ value: [String: Any], _ path: String) throws {
         .write(to: URL(fileURLWithPath: path), options: .atomic)
 }
 
-func sha256(_ data: Data) -> String {
-    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-}
-
 func fingerprint(_ data: Data) -> String {
     Insecure.SHA1.hash(data: data).map { String(format: "%02X", $0) }.joined()
 }
@@ -82,7 +78,7 @@ struct Config {
     var appID: String { self["TEAM_ID"] + "." + self["BUNDLE_ID"] }
 
     func validate(install: Bool) throws {
-        var names = ["TEAM_ID", "BUNDLE_ID", "DEV_IDENTITY", "PROVISIONING_PROFILE", "POLICY_FILE"]
+        var names = ["TEAM_ID", "BUNDLE_ID", "DEV_IDENTITY", "PROVISIONING_PROFILE"]
         if install { names.append("DEVICE_ID") }
         let missing = names.filter { self[$0].isEmpty }
         try require(missing.isEmpty, "Missing \(missing.joined(separator: ", ")); run ./signing/setup.sh")
@@ -175,16 +171,9 @@ func prepare(_ config: Config, binary: String, sdkVersion: String) throws {
     info.merge(try plist(Data(contentsOf: URL(fileURLWithPath: partial)))) { _, new in new }
     try writePlist(info, app + "/Info.plist")
     try fm.copyItem(atPath: "build/AppLogo.png", toPath: app + "/AppLogo.png")
-    let policy = try Data(contentsOf: URL(fileURLWithPath: config["POLICY_FILE"]))
-    let policyObject = try object(policy)
-    try require((policyObject["v"] as? Int) == 1 && policyObject["requesters"] is [Any] && policyObject["hosts"] is [[String: Any]], "POLICY_FILE must be a v1 phone policy; run RogerPolicyCheck for full validation")
-    try policy.write(to: URL(fileURLWithPath: app + "/policy.json"))
-    print("Policy SHA256 \(sha256(policy))")
-    if (policyObject["hosts"] as? [[String: Any]] ?? []).contains(where: { $0["kind"] as? String == "vault" }) {
-        _ = try run(["bash", "scripts/fetch-op-core.sh"])
-        try fm.copyItem(atPath: "build/onepassword/core.wasm", toPath: app + "/OnePasswordCore.wasm")
-        try fm.copyItem(atPath: "third_party/onepassword/LICENSE", toPath: app + "/OnePasswordCore.LICENSE")
-    }
+    _ = try run(["bash", "scripts/fetch-op-core.sh"])
+    try fm.copyItem(atPath: "build/onepassword/core.wasm", toPath: app + "/OnePasswordCore.wasm")
+    try fm.copyItem(atPath: "third_party/onepassword/LICENSE", toPath: app + "/OnePasswordCore.LICENSE")
     try fm.copyItem(atPath: config["PROVISIONING_PROFILE"], toPath: app + "/embedded.mobileprovision")
     try writePlist(requestedEntitlements(config), "build/Roger.entitlements")
 }
@@ -296,15 +285,14 @@ func setup(force: Bool) throws {
         }
     }
     let config = Config(values: ["TEAM_ID": team, "BUNDLE_ID": bundle, "DEV_IDENTITY": hash,
-        "PROVISIONING_PROFILE": profilePath, "DEVICE_ID": phone.1, "APNS_ENVIRONMENT": "development",
-        "POLICY_FILE": fm.currentDirectoryPath + "/Resources/policy.json"])
+        "PROVISIONING_PROFILE": profilePath, "DEVICE_ID": phone.1, "APNS_ENVIRONMENT": "development"])
     try config.validate(install: true)
     _ = try profile(config, install: true)
-    let keys = ["TEAM_ID", "BUNDLE_ID", "DEV_IDENTITY", "PROVISIONING_PROFILE", "DEVICE_ID", "APNS_ENVIRONMENT", "POLICY_FILE"]
+    let keys = ["TEAM_ID", "BUNDLE_ID", "DEV_IDENTITY", "PROVISIONING_PROFILE", "DEVICE_ID", "APNS_ENVIRONMENT"]
     let text = keys.map { "\($0)='\(config[$0].replacingOccurrences(of: "'", with: "'\\''"))'" }.joined(separator: "\n") + "\n"
     try Data(text.utf8).write(to: URL(fileURLWithPath: "signing/local.config"), options: .atomic)
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: "signing/local.config")
-    print("Wrote signing/local.config. Review POLICY_FILE, then run ./build.sh --install.")
+    print("Wrote signing/local.config. Run ./build.sh --install.")
 }
 
 do {

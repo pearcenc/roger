@@ -28,9 +28,9 @@ func maintainAWSProposals(ctx context.Context, tx *sql.Tx, now uint64) error {
 }
 
 // Authorization is re-read inside the transaction, serializing revocation with
-// every mutation. A proposal stays with the phone that approved its author.
+// every mutation. All proposals use the installation's paired phone.
 func awsProposalAuthor(ctx context.Context, tx *sql.Tx, author string) (enrolledRequester, error) {
-	e, err := scanEnrollment(tx.QueryRowContext(ctx, "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE id=? AND state='approved' AND phone_id IN (SELECT id FROM phones WHERE revoked=0)", author))
+	e, err := scanEnrollment(tx.QueryRowContext(ctx, "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE id=? AND state='approved' AND EXISTS (SELECT 1 FROM phones WHERE id=(SELECT default_phone_id FROM meta) AND revoked=0)", author))
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, errForbidden
 	}
@@ -112,7 +112,11 @@ func (s *Server) createAWSProposal(w http.ResponseWriter, r *http.Request) {
 		if pending >= s.config.Limits.PendingPerRequester || total >= s.config.Limits.PendingTotal || rate >= s.config.Limits.CreatePerMinute || retained >= 10000 {
 			return errRateLimited
 		}
-		_, err = tx.ExecContext(r.Context(), "INSERT INTO aws_profile_proposals(id,author_id,phone_id,body,state,received,expires) VALUES (?,?,?,?,'pending',?,?)", p.ProposalID, p.AuthorID, e.PhoneID, body, now, p.ExpiresAt)
+		phone, err := routedPhone(r.Context(), tx)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(r.Context(), "INSERT INTO aws_profile_proposals(id,author_id,phone_id,body,state,received,expires) VALUES (?,?,?,?,'pending',?,?)", p.ProposalID, p.AuthorID, phone, body, now, p.ExpiresAt)
 		state = "pending"
 		created = err == nil
 		return err
@@ -144,7 +148,7 @@ func (s *Server) listAWSProposals(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.store.read.QueryContext(r.Context(), `SELECT p.id FROM aws_profile_proposals p
  JOIN requester_enrollments e ON e.id=p.author_id
  JOIN phones f ON f.id=p.phone_id
- WHERE p.phone_id=? AND f.revoked=0 AND e.state='approved' AND e.phone_id=p.phone_id
+ WHERE p.phone_id=? AND f.revoked=0 AND e.state='approved'
  AND p.state='pending' AND p.expires>? ORDER BY p.received,p.id LIMIT 50`, c.PhoneID, s.now())
 	if err != nil {
 		enrollmentProblem(w, err)
@@ -178,7 +182,7 @@ func (s *Server) awsProposalStatus(w http.ResponseWriter, r *http.Request) {
 	var expires uint64
 	err := s.store.read.QueryRowContext(r.Context(), `SELECT p.author_id,p.phone_id,p.state,p.body,p.expires
  FROM aws_profile_proposals p JOIN requester_enrollments e ON e.id=p.author_id JOIN phones f ON f.id=p.phone_id
- WHERE p.id=? AND e.state='approved' AND e.phone_id=p.phone_id AND f.revoked=0`, r.PathValue("id")).Scan(&author, &phone, &state, &body, &expires)
+ WHERE p.id=? AND e.state='approved' AND f.revoked=0`, r.PathValue("id")).Scan(&author, &phone, &state, &body, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = errForbidden
 	}
@@ -244,11 +248,10 @@ func (s *Server) decideAWSProposal(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		e, err := awsProposalAuthor(r.Context(), tx, author)
-		if err != nil {
+		if _, err := awsProposalAuthor(r.Context(), tx, author); err != nil {
 			return err
 		}
-		if phone != c.PhoneID || e.PhoneID != phone {
+		if phone != c.PhoneID {
 			return errForbidden
 		}
 		if result.State == "expired" {

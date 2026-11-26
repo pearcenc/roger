@@ -5,15 +5,6 @@
   },
   "brokerId": "fixture-broker",
   "configDir": "/tmp",
-  "hosts": [
-    {
-      "address": "host.example",
-      "id": "test-host",
-      "kind": "ssh",
-      "name": "Synthetic host",
-      "port": 22
-    }
-  ],
   "limits": {
     "createPerMinute": 6,
     "pendingPerRequester": 5,

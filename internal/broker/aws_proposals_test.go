@@ -13,7 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const awsProposalRoute = "/v1/aws/profile-proposals"
+const awsProposalRoute = "/v2/aws/profile-proposals"
 
 func (b *testBroker) awsProposal(t *testing.T, id string) api.AWSProfileProposal {
 	t.Helper()
@@ -156,8 +156,8 @@ func TestAWSProposalRejectsForgeryAndRevocation(t *testing.T) {
 	other := makeKey(t, false)
 	// A separately approved requester cannot read another author's status.
 	reg := api.RequesterRegistration{V: 1, ID: "other", Label: "Other", PublicKey: string(ssh.MarshalAuthorizedKey(other.signer.PublicKey()))}
-	requireCode(t, b.call(t, other, "POST", "/v1/requesters", encoded(t, reg)), 200)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/enrollments/other/result", encoded(t, api.EnrollmentDecision{V: 1, Decision: "approved", Hosts: []string{"test-host"}})), 200)
+	requireCode(t, b.call(t, other, "POST", "/v2/requesters", encoded(t, reg)), 200)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/enrollments/other/result", encoded(t, api.EnrollmentDecision{V: 1, ExpiresAt: b.clock.Load() + enrollmentLifetime, Fingerprint: ssh.FingerprintSHA256(other.signer.PublicKey()), Decision: "approved"})), 200)
 	requireCode(t, b.call(t, other, "GET", awsProposalRoute+"/"+p.ProposalID, nil), 403)
 	if _, err = b.store.write.ExecContext(t.Context(), "UPDATE requester_enrollments SET state='denied' WHERE id='test-agent'"); err != nil {
 		t.Fatal(err)
@@ -166,16 +166,13 @@ func TestAWSProposalRejectsForgeryAndRevocation(t *testing.T) {
 	requireCode(t, b.call(t, b.phone, "POST", awsProposalRoute+"/"+p.ProposalID+"/decision", encoded(t, api.AWSProposalDecision{V: 1, Decision: "accepted"})), 403)
 }
 
-func TestAWSProposalV6MigrationAndLimits(t *testing.T) {
+func TestAWSProposalLimitsAcrossRestart(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	request := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, request)), 201)
-	if _, err := b.store.write.ExecContext(t.Context(), "DROP TABLE aws_profile_proposals; PRAGMA user_version=6;"); err != nil {
-		t.Fatal(err)
-	}
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, request)), 201)
 	restartBroker(t, b)
-	requireCode(t, b.call(t, b.requester, "GET", "/v1/requests/"+request.RequestID, nil), 200)
+	requireCode(t, b.call(t, b.requester, "GET", "/v2/requests/"+request.RequestID, nil), 200)
 	b.server.config.Limits.PendingPerRequester = 1
 	p := b.awsProposal(t, "a")
 	requireCode(t, b.call(t, b.requester, "POST", awsProposalRoute, encoded(t, p)), 201)
@@ -197,17 +194,10 @@ func TestAWSProposalPhoneIsolationStrictDecisionsAndConflictingRace(t *testing.T
 	requireCode(t, b.call(t, b.requester, "POST", awsProposalRoute, encoded(t, p)), 201)
 	target := awsProposalRoute + "/" + p.ProposalID
 	other, ca := makeKey(t, true), makeKey(t, true)
-	if _, err := b.store.write.ExecContext(t.Context(), "INSERT INTO setup_windows(id,expires) VALUES ('second',1300)"); err != nil {
-		t.Fatal(err)
-	}
-	requireCode(t, b.call(t, other, "POST", "/v1/phones", registration(t, other, ca)), 200)
-	requireCode(t, b.call(t, other, "GET", target, nil), 403)
-	requireCode(t, b.call(t, other, "POST", target+"/decision", []byte(`{"v":1,"decision":"accepted"}`)), 403)
-	queue := b.call(t, other, "GET", awsProposalRoute, nil)
-	requireCode(t, queue, 200)
-	if strings.Contains(queue.Body.String(), p.ProposalID) {
-		t.Fatal("another phone saw proposal")
-	}
+	requireCode(t, b.call(t, other, "POST", "/v2/phones", registration(t, other, ca)), 403)
+	requireCode(t, b.call(t, other, "GET", target, nil), 401)
+	requireCode(t, b.call(t, other, "POST", target+"/decision", []byte(`{"v":1,"decision":"accepted"}`)), 401)
+	requireCode(t, b.call(t, other, "GET", awsProposalRoute, nil), 401)
 	for _, body := range []string{`{"v":1,"decision":"accepted","hosts":[]}`, `{"v":1,"decision":"accepted","decision":"denied"}`, `{"v":1,"decision":null}`, `{"v":1}`, `{"v":1,"decision":"approved"}`} {
 		requireCode(t, b.call(t, b.phone, "POST", target+"/decision", []byte(body)), 400)
 	}

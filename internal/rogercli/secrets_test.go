@@ -39,10 +39,6 @@ func TestSecretApprovalRequesterFlow(t *testing.T) {
 			var r api.SecretRequest
 			creates := 0
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				if req.URL.Path == "/v1/hosts" {
-					_, _ = io.WriteString(w, `{"v":1,"manifestDigest":"x","hosts":[{"id":"vault","name":"Vault","kind":"vault"}]}`)
-					return
-				}
 				if req.Method == "POST" {
 					body, _ := io.ReadAll(req.Body)
 					if api.DecodeV1(body, &r) != nil {
@@ -110,10 +106,13 @@ func TestSecretApprovalRequesterFlow(t *testing.T) {
 			}
 			args := []string{"exec", "item", "--name", "Canary", "--env", "TOKEN=credential", "--file", "TOKEN_FILE=credential", "--", "/bin/sh", "-c", `test "$TOKEN" = "$(cat "$TOKEN_FILE")" || exit 10; printf '%s' "$TOKEN"; printf '%s' "$TOKEN" >&2`}
 			if mode == "list" {
-				args = []string{"list"}
+				args = []string{"list", "--vault", "vault"}
 			}
 			if mode == "ambiguous" {
 				args[5] = "TOKEN=Token"
+			}
+			if mode != "list" {
+				args = append([]string{"exec", "--vault", "vault"}, args[1:]...)
 			}
 			var out, stderr bytes.Buffer
 			code := secretsWithClient(t.Context(), c, root, args, &out, &stderr, client)
