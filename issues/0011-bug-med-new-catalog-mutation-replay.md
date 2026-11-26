@@ -2,6 +2,7 @@
 
 **Found:** 0.1 source review, reproduced with captured signed PUT/DELETE requests
 **Affects:** internal/broker/catalog.go and signed HTTP mutation ordering
+**Depends on:** #0031
 
 ## What happens
 
@@ -23,8 +24,10 @@ metadata but conflicts with publication ordering.
 
 ## What would close this
 
-Demonstrate PUT-A / PUT-B / replay-A and DELETE / PUT / replay-DELETE with the
-same captured signed requests inside the timestamp window. Add mutation identity,
-conditional generation or another bounded design that rejects stale mutations
-without re-reading the provider. Regression tests must preserve newer snapshots
-and keep current route/revocation checks and disabled-discovery behavior.
+The accepted #0031 design removes approval-free catalogs and their mutation and
+storage APIs. Close this bug with that removal and regression coverage proving
+that authenticated clients can no longer publish, replace, delete or discover a
+catalog. If catalog publication is retained instead, demonstrate PUT-A / PUT-B /
+replay-A and DELETE / PUT / replay-DELETE with captured signed requests inside
+the timestamp window, then add bounded mutation ordering that rejects the stale
+operations without re-reading the provider.

@@ -2,7 +2,7 @@
 
 **Found:** 0.1 cleanup of deferred work and current source review
 **Affects:** Phone keys, broker administration and SSH host trust
-**Depends on:** #0029
+**Depends on:** #0029, #0030
 
 ## What happens
 
@@ -19,8 +19,9 @@ access, and revocation must take effect at the correct boundary.
 
 - With the phone unavailable, authenticate using the protected independent
   recovery identity or console and verify agents cannot use that credential.
-- Rotate the CA with explicit host trust overlap/removal and broker routing;
-  verify a host that missed the update behaves as documented.
+- Exercise explicit single-phone replacement. Verify recovery access, compare
+  and install the replacement CA, confirm a fresh login, then retire old host
+  trust. Check a host that missed the update and enroll the requester afresh.
 - Revoke a certificate through a host KRL and revoke a phone at the broker.
   Confirm issued-certificate lifetime and token custody stay distinct.
 - Verify exported CA fingerprint comparisons and separation of host/user CAs.

@@ -3,6 +3,15 @@
 **Found:** Operator design discussion and AWS Roles Anywhere infrastructure handoff
 **Affects:** RogerCore contracts, iOS, requester CLI, broker, documentation and fixtures
 
+The [request-driven approval design](../docs/design/request-driven-approvals.md)
+removes `PhonePolicy`. #0030 owns compatibility with the runtime registry and
+single paired phone while AWS is paused. At review and immediately before
+CreateSession, match the active requester key to the grant for the exact origin
+and profile revision and require an enrolled, usable generation. Test revocation
+with a request pending and re-enrollment under the same ID with a different key.
+The trusted broker delivers the request-bound HPKE result. AWS enrollment and
+live validation remain tracked below.
+
 ## What happens
 
 Roger now has an implementation for SSH certificates, 1Password secrets and the
