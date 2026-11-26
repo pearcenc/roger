@@ -85,22 +85,22 @@ The broker retains only the state needed to:
 - authenticate request creation and result retrieval;
 - deliver pending work to the paired phone;
 - enforce request/queue limits, deadlines and immutable state transitions;
-- cache a certificate, sealed result or denial until retrieval or expiry;
+- serve stored decisions to the active owning enrollment and retain sealed
+  result bytes for repeat retrieval until the request deadline;
 - send optional APNs wakeups and emit bounded lifecycle audit events.
 
 The broker origin identifies the mailbox. Registration, requests and CLI target
 records carry no phone selector. All enrolled requesters address the same phone,
 so the broker needs neither a requester-to-phone map nor a resource grant table.
 
-Pairing permits at most one active phone, including across concurrent attempts
-and restarts. An identical retry by the paired phone is idempotent. A different
-phone requires explicit operator replacement. Before enabling its successor,
-the broker durably revokes the old phone, disables its push registration,
-expires all pending work and invalidates requester enrollments and outstanding
-result access. Interrupted replacement resumes with at most one active phone.
-The successor starts with empty requester trust and reviews fresh enrollments.
-Delayed submissions, decisions and registration retries from the old pairing
-cannot revive work or trust, even if the requester later reuses its key.
+One broker installation pairs with one phone for its lifetime. On empty broker
+state, the first valid phone registration wins automatically. Anyone able to
+reach the fresh broker could register their own phone first. This is an
+accepted bootstrap limitation. The broker atomically saves the winner and
+closes pairing. An identical retry succeeds, including after a lost response
+or restart. Every other phone is refused. There is no phone revocation,
+replacement or pairing-window command. Loss of the phone or a wrong first
+registration requires retiring that installation and starting fresh.
 
 ### External enforcement
 
@@ -121,12 +121,15 @@ to selected resources.
    under complete file protection, excluded from backup, before acknowledgment.
 3. The broker activates the public key for signed HTTP access on receipt of the
    phone's decision. A lost acknowledgment retries the identical decision.
-   Enrollment rejects conflicting ID/key pairs. Replacing a key requires
-   explicit revocation and fresh enrollment.
+   Enrollment rejects conflicting ID/key pairs. The phone and broker retain
+   revoked requester fingerprints for the lifetime of the installation.
+   Enrollment with a revoked key fails, including under a different ID. A
+   returning requester generates a new key and obtains fresh approval.
 4. The requester uses the same identity for HTTP authentication and end-to-end
    intent signatures.
 5. Revocation takes effect on the phone before broker acknowledgment. The broker
-   disables the requester, expires its queued work and blocks result retrieval.
+   disables the requester, expires its queued work and blocks result retrieval,
+   rechecking the owning enrollment when an outstanding long poll returns.
    The phone rechecks the exact active requester key before signing or reading,
    including when a review was already open. Already issued certificates and
    provider sessions follow their own lifetimes.
@@ -158,7 +161,12 @@ semantics. Endpoints verify results against their original request:
   by the trusted broker and the original leaf key, request ID, principal,
   source scope, validity window and supported options. Acquisition, status,
   export and reuse share these checks. Reporting ready requires a currently
-  valid certificate and matching enrollment, CA and target scope;
+  valid certificate and matching enrollment, CA and target scope. Each
+  `roger access` ready report and each `roger ssh` cache reuse requires
+  successful broker contact on that invocation. An outage reports broker
+  unavailability and prevents Roger from launching a cached login. Direct
+  OpenSSH use of an already-exported certificate and its leaf key still works
+  until expiry, subject to the host's trust and certificate restrictions;
 - secret and AWS requesters open the request-bound HPKE result and strictly check
   its plaintext metadata;
 - the phone persists the immutable artifact before upload and retries only those
@@ -348,6 +356,12 @@ The cutover requires an operator-initiated fresh setup:
 
 No reset step silently changes a running broker, phone, SSH host, 1Password
 service account or AWS trust anchor.
+
+For phone loss, take the old broker offline and use independent administrative
+access to retire the lost phone's CA on each host. Revoke its 1Password tokens
+and disable any AWS trust anchor for that phone at the provider. Start with
+empty broker state, a fresh phone setup and new requester keys. Recovery
+requires no access to the lost phone. Register and enroll credentials afresh.
 
 ## Implementation order
 

@@ -57,19 +57,27 @@ out of the broker and static phone configuration.
   phone and requesters using their public keys. Only the creating enrollment
   can poll its result. Use one logical mailbox per broker origin, with no phone selector
   or requester-to-phone routing table.
-- Reject a second phone, including concurrent pairing and after restart. Test
-  explicit replacement with pending work, old approvals in flight and a lost
-  acknowledgment: retire the old phone, push registration, requests and
-  requester enrollments before activating its successor. Old retries cannot
-  restore access. Require fresh requester enrollment on the new phone.
+- On empty broker state, accept the first valid phone registration automatically.
+  Document that a reachable client can win the initial race. Test concurrent
+  registration, identical retry after lost acknowledgment, and refusal of a
+  second phone after restart. Remove phone revocation and pairing-window paths.
+  Exercise recovery from phone loss using a separate, empty installation.
 - Compare the CLI and phone fingerprints during enrollment. Bound and expire
   unsolicited proposals separately from access requests. Verify that revoking a
   requester with an open SSH review blocks signing even while the broker is
   offline. Keep lifecycle audit events and distinguish labels from verified IDs.
+- Permanently reject a revoked requester key on this installation. Test
+  re-enrollment under the same and different IDs after restart, a long poll
+  already waiting at revocation, and fresh enrollment with a new key. The new
+  enrollment cannot retrieve the old enrollment's results or inherit AWS grants.
 - Apply the same certificate and scope checks to acquisition, status, export
   and cache reuse. Test wrong leaf, request ID, principal, CIDRs, duration,
   options, CA and validity time. Report ready only for the current enrollment
-  and paired CA. The trusted broker supplies the CA identity to the CLI.
+  and paired CA. The trusted broker supplies the CA identity to the CLI. With
+  a valid certificate cached, take the synthetic broker offline: `roger access`
+  must report it unreachable, and `roger ssh` must fail before invoking SSH.
+  Separately verify direct OpenSSH use of the exported certificate and leaf key
+  against a synthetic host while the broker is offline.
 - Own the shared wire/schema cutover and AWS identity compatibility tests.
   Mixed versions or incompatible state must reject safely before approval or
   release. Exercise old/new CLI, broker and phone combinations and canonical

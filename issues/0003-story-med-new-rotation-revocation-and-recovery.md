@@ -19,10 +19,11 @@ access, and revocation must take effect at the correct boundary.
 
 - With the phone unavailable, authenticate using the protected independent
   recovery identity or console and verify agents cannot use that credential.
-- Exercise explicit single-phone replacement. Verify recovery access, compare
-  and install the replacement CA, confirm a fresh login, then retire old host
-  trust. Check a host that missed the update and enroll the requester afresh.
-- Revoke a certificate through a host KRL and revoke a phone at the broker.
+- Exercise recovery from phone loss by retiring the old broker and starting
+  from empty state. Use independent access to retire old host trust, verify
+  and install the new CA, enroll a fresh requester key, and confirm a new
+  login. Check a host that missed the trust update.
+- Revoke a certificate through a host KRL and a requester through Roger.
   Confirm issued-certificate lifetime and token custody stay distinct.
 - Verify exported CA fingerprint comparisons and separation of host/user CAs.
 - Perform the destructive biometric/key invalidation drill last, after the

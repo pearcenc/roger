@@ -32,7 +32,8 @@ behavior.
 - Update `docs/architecture.md` in place or fold it into the design set, leaving
   exactly one current description of each boundary and flow.
 - Repair every repository link from README, issues, testing guides, threat-model
-  material and source comments. Keep physical observations in `docs/testing/`
+  material and source comments. Repair the dated threat report's spec link
+  while preserving its historical revision and assessment. Keep physical observations in `docs/testing/`
   and do not turn the migration into a completion archive.
 - Fold the accepted parts of `docs/design/request-driven-approvals.md` into the
   final current-state design/reference documents and remove the proposal.

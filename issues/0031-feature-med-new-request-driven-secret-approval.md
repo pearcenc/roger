@@ -62,6 +62,10 @@ remain a bounded encrypted-result relay rather than a secrets policy engine.
 - The CLI trusts the broker for the phone's response and opens only the HPKE
   result bound to its original request. Test wrong-request results and polling
   by another enrollment. This design requires no phone response signature.
+- Drop the response to an authorized result GET. The active owning enrollment
+  can retrieve the identical sealed bytes again until the request deadline,
+  with no new approval or provider read. Verify expiry and requester revocation
+  block retrieval, including a waiting poll.
 - Move vault-entry selection to explicit CLI input or requester-side
   configuration. Any informational directory retained for convenience is not an
   authorization source and is equally visible to every registered requester.
@@ -69,7 +73,8 @@ remain a bounded encrypted-result relay rather than a secrets policy engine.
   field bindings for `secrets exec`.
 - Remove approval-free published catalogs, their broker mutation/storage APIs,
   Settings publication controls and `roger secrets discover`. Every item-name
-  list remains a fresh approved private read.
+  list remains a fresh approved private read. Update both shipped agent guides
+  for the new CLI workflows and close #0011 with the catalog removal tests.
 - Bundle the pinned 1Password core independently of build-time vault policy so a
   fresh installation can enroll a vault at run time. Keep the existing pinned
   digest, host boundary and read-only SDK invocation restrictions.
