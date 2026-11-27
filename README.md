@@ -448,7 +448,5 @@ data in Settings. See [the recovery procedures](docs/testing/device.md#recovery-
 - [Architecture](docs/architecture.md) links to the current design and reference contracts.
 - [Issues](issues/README.md): deferred work, validation gaps and known defects.
 
-The historical [threat assessment](docs/threat-model-2026-11-15.md) combines the completed
-architectural assessment with a bounded static implementation review. Current
-limitations include best-effort cleanup of hidden runtime secret copies and delayed
-phone ciphertext purging during iOS suspension; the current design and wire references describe those boundaries.
+The [secret-release design](docs/design/secret-release.md) describes memory
+retention and ciphertext cleanup during iOS suspension.
