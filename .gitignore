@@ -21,6 +21,7 @@ __pycache__/
 .tm/
 .tm-scanner
 .tm-scanner-runtime/
+/project.sqlite*
 
 # Local temporary files
 /tmp/
