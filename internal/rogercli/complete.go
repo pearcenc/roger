@@ -49,10 +49,20 @@ func checkCertificate(body []byte, r request, leaf ssh.PublicKey, caFingerprint 
 	return cert, nil
 }
 func sshArgs(h host, r request, keyFile, knownHosts string, command []string) []string {
-	args := []string{"-F", "none", "-i", keyFile, "-o", "CertificateFile=none"}
-	for _, option := range []string{"IdentitiesOnly=yes", "IdentityAgent=none", "PreferredAuthentications=publickey", "PubkeyAcceptedAlgorithms=ssh-ed25519-cert-v01@openssh.com", "BatchMode=yes", "ControlMaster=no", "ControlPath=none", "AddressFamily=inet", "HostKeyAlias=" + r.HostID, "UserKnownHostsFile=" + knownHosts, "GlobalKnownHostsFile=none", "StrictHostKeyChecking=yes", "CheckHostIP=no"} {
+	args := []string{"-F", "none", "-i", keyFile}
+	for _, option := range sshConnectionOptions(r.HostID, knownHosts) {
 		args = append(args, "-o", option)
 	}
 	args = append(args, "-p", strconv.Itoa(h.Port), "-l", r.Account, "--", h.Address)
 	return append(args, command...)
+}
+
+func sshConnectionOptions(hostID, knownHosts string) []string {
+	return []string{
+		"CertificateFile=none", "IdentitiesOnly=yes", "IdentityAgent=none",
+		"PreferredAuthentications=publickey", "PubkeyAcceptedAlgorithms=ssh-ed25519-cert-v01@openssh.com",
+		"BatchMode=yes", "ControlMaster=no", "ControlPath=none", "AddressFamily=inet",
+		"HostKeyAlias=" + hostID, "UserKnownHostsFile=" + knownHosts, "GlobalKnownHostsFile=none",
+		"StrictHostKeyChecking=yes", "CheckHostIP=no",
+	}
 }

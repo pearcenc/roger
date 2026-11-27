@@ -36,3 +36,10 @@ without requiring a background process.
   Update the [SSH design](../docs/design/ssh.md) and
   [command reference](../docs/reference/commands.md#requester-configuration-and-commands)
   alongside the init command. Describe credential refresh in #0034.
+
+## Outcome
+
+`roger ssh-config init` returns a stable alias and dedicated OpenSSH config
+for the selected profile, host, and account. Temporary configs verified
+idempotence, isolation from existing SSH config, rejection of ambiguous
+managed files, and effective settings under stock `ssh -G`.

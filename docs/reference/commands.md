@@ -79,6 +79,24 @@ target's `sourceAddresses`, the profile's optional `sourceAddresses` map, then
 a direct IPv4 route when the target is marked `"sourcePreserving":true`.
 Record the host public key under the same host ID in `knownHostsFile`.
 
+`roger ssh-config init [USER@]HOST [--account ACCOUNT]` initializes a dedicated
+OpenSSH configuration. It prints a JSON object with `alias` and `configFile`.
+Pass the returned path to OpenSSH with `-F` and use the returned alias as the
+destination. The generated config lives in `ssh-config/` beside the requester
+profile and repeated init returns the same config for the same scope. If the
+generated path is occupied by different content, init reports a conflict
+instead of replacing it. Use a regular `knownHostsFile` containing literal
+Roger host IDs and their keys. Init requires a pin for the target's host ID.
+
+`roger ssh-config refresh [USER@]HOST [--account ACCOUNT]` requests a fresh
+approval for the initialized profile, host and account. It accepts the same
+source, duration, timeout and reason options as `roger ssh`. On success it
+prints a JSON object with `alias`, `configFile`, `requestId`, `state` set to
+`ready`, and `validBefore` as Unix seconds. The alias config stays stable
+across refreshes. If target details or the trust-file path change, move the
+old managed config aside and rerun init. To retire an alias, remove its
+managed directory after checking its `configFile` path.
+
 Use `roger acquire HOST`, `roger access [--id ID]`, `roger ssh HOST [-- COMMAND…]`,
 or `roger cert HOST --out DIR`. Request commands accept `--duration` (default
 20 minutes) and `--timeout` (default 300 seconds). Vault operations use
@@ -87,9 +105,10 @@ or `roger cert HOST --out DIR`. Request commands accept `--duration` (default
 `--file VAR=FIELD` is also accepted. Entry IDs come from the operator.
 Use `roger help` or leaf-command help for arguments and examples.
 
-During broker outage, `roger access` cannot confirm ready and `roger ssh`
-cannot reuse cached access. Direct OpenSSH can use an exported certificate
-and its leaf key while the host accepts them.
+During broker outage, `roger access` cannot confirm ready, `roger ssh`
+cannot reuse cached access, and `roger ssh-config refresh` cannot publish
+credentials. Direct OpenSSH can use previously published or exported
+credentials while the host accepts them.
 
 | ID | Contract |
 | --- | --- |
@@ -109,3 +128,5 @@ and its leaf key while the host accepts them.
 | MNT-012 | Use explicit CIDRs, then target or profile defaults, then a direct IPv4 route for an explicitly configured source-preserving path. Canonicalize before signing. A route lookup cannot discover NAT. |
 | MNT-013 | When a waiting request is denied, `roger` exits `2` and writes nothing to standard output. It reports the denial code on standard error and, when the approver supplied a note, the note as well, labeled as text from the approver. The note is untrusted (PRO-048): `roger` replaces control characters other than line feed and tab with a visible placeholder before printing, never passes the text to a shell or interprets it, and never writes it to a certificate file, to secret output, or to a log. A secret request refused with `name_mismatch` or `item_not_found` is a denial like any other and is reported the same way. `roger access` instead emits the denial fields in its machine-readable record. |
 | MNT-017 | Reuse cached access only for the same origin, active requester key, current CA, host ID, account, canonical CIDRs and duration. Contact the broker before reuse or reporting ready. Acquire persists the leaf and signed request before submission. Access validates results. Cert exports to a fresh directory. Signed validity is never extended. |
+| MNT-018 | Init creates one dedicated config per requester profile path, host ID and login account. It requires an explicit pinned host key and rejects conflicting config at the managed path. The dedicated config enforces the certificate-only identity, Roger's host-key pins and direct IPv4 connection without multiplexing. Init uses no broker connection. |
+| MNT-019 | Refresh checks MNT-005 and reacquires the broker's paired CA before publishing. A single in-progress refresh owns the alias. Roger syncs a complete owner-only generation before atomically switching its active link, preserving the previous credential on unsuccessful approval or interruption before the switch. Stock OpenSSH uses published credentials under the original signed host scope and validity. |

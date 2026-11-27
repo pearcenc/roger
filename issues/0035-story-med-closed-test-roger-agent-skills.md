@@ -36,3 +36,15 @@ submit duplicate approval requests, or choose an unintended access path.
   Include the native SSH init and credential refresh workflow when #0033 and
   #0034 ship. CLI changes update affected instructions in both skills in the
   same change, as required by [AGENTS.md](../AGENTS.md).
+
+## Outcome
+
+Fresh Claude Code and Codex sessions completed all four fixture cases with
+the built CLI and stock OpenSSH. Each submitted two approved SSH requests,
+stopped on one denial, and gave one synthetic secret to the consumer
+without disclosing the value. Neither needed operator input or duplicated
+an approval. Claude's restricted tool permissions rejected some compound
+shell calls, and it recovered with separate calls. Both skills now explain
+how to wait for the original approval command and when a native SSH failure
+calls for refresh. Fresh reruns verified both changes. The repeat procedure
+is in the [testing guide](../docs/testing/README.md#agent-skill-trials).

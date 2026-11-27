@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,10 +33,6 @@ func TestExportedCertificateWorksWithOpenSSHOffline(t *testing.T) {
 		t.Skip("set ROGER_TEST_OPENSSH=1 to exercise a disposable local sshd")
 	}
 	account, err := user.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sshd, err := exec.LookPath("sshd")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +105,6 @@ func TestExportedCertificateWorksWithOpenSSHOffline(t *testing.T) {
 	if err := sweep(root, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
 	exported := filepath.Join(filepath.Dir(path), "exported")
 	var out, stderr bytes.Buffer
 	if code := onlineWithClient(t.Context(), config, root, []string{
@@ -119,7 +115,34 @@ func TestExportedCertificateWorksWithOpenSSHOffline(t *testing.T) {
 	broker.Close()
 
 	const hostID = "test-host"
-	if output, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", filepath.Join(dir, "host")).CombinedOutput(); err != nil {
+	server := newDisposableSSHD(t, ca.PublicKey(), hostID, account.Username)
+	output, diagnostic, err := server.login(t, "-F", "none",
+		"-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
+		"-o", "GlobalKnownHostsFile=none", "-o", "UserKnownHostsFile="+server.knownHosts,
+		"-o", "HostKeyAlias="+hostID, "-i", filepath.Join(exported, "identity"),
+		"-o", "CertificateFile=none",
+		"-p", fmt.Sprint(server.port()), account.Username+"@127.0.0.1")
+	if err != nil || output != "roger-login-ok\n" || diagnostic != "" {
+		t.Fatalf("offline SSH failed: %v stdout=%q stderr=%q", err, output, diagnostic)
+	}
+}
+
+type disposableSSHD struct {
+	listener   *net.TCPListener
+	path       string
+	config     string
+	knownHosts string
+	principals string
+}
+
+func newDisposableSSHD(t *testing.T, ca ssh.PublicKey, hostID, account string) disposableSSHD {
+	t.Helper()
+	sshd, err := exec.LookPath("sshd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if output, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", filepath.Join(dir, "host")).CombinedOutput(); err != nil {
 		t.Fatalf("generate synthetic host key: %v: %s", err, output)
 	}
 	hostPublic, err := os.ReadFile(filepath.Join(dir, "host.pub"))
@@ -127,8 +150,8 @@ func TestExportedCertificateWorksWithOpenSSHOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, data := range map[string][]byte{
-		"ca.pub":      ssh.MarshalAuthorizedKey(ca.PublicKey()),
-		"principals":  []byte(hostID + ":" + account.Username + "\n"),
+		"ca.pub":      ssh.MarshalAuthorizedKey(ca),
+		"principals":  []byte(hostID + ":" + account + "\n"),
 		"known_hosts": append([]byte(hostID+" "), hostPublic...),
 		"sshd_config": fmt.Appendf(nil, "HostKey %s/host\nTrustedUserCAKeys %s/ca.pub\nAuthorizedPrincipalsFile %s/principals\nAuthorizedKeysFile none\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nStrictModes no\n", dir, dir, dir),
 	} {
@@ -140,26 +163,28 @@ func TestExportedCertificateWorksWithOpenSSHOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
-	if err := listener.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	t.Cleanup(func() { _ = listener.Close() })
+	return disposableSSHD{listener: listener, path: sshd, config: filepath.Join(dir, "sshd_config"),
+		knownHosts: filepath.Join(dir, "known_hosts"), principals: filepath.Join(dir, "principals")}
+}
+
+func (s disposableSSHD) port() int { return s.listener.Addr().(*net.TCPAddr).Port }
+
+func (s disposableSSHD) login(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	if err := s.listener.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	sshClient := exec.CommandContext(ctx, "ssh", "-F", "none",
-		"-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
-		"-o", "GlobalKnownHostsFile=none", "-o", "UserKnownHostsFile="+filepath.Join(dir, "known_hosts"),
-		"-o", "HostKeyAlias="+hostID, "-i", filepath.Join(exported, "identity"),
-		"-o", "CertificateFile=none",
-		"-p", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port), account.Username+"@127.0.0.1", "printf 'roger-login-ok\n'")
-	out.Reset()
-	stderr.Reset()
+	sshClient := exec.CommandContext(ctx, "ssh", append(args, "printf 'roger-login-ok\n'")...)
+	var out, stderr bytes.Buffer
 	sshClient.Stdout, sshClient.Stderr = &out, &stderr
 	if err := sshClient.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sshClient.Wait() })
-	connection, err := listener.AcceptTCP()
+	connection, err := s.listener.AcceptTCP()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +194,7 @@ func TestExportedCertificateWorksWithOpenSSHOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer socket.Close()
-	server := exec.CommandContext(ctx, sshd, "-i", "-e", "-f", filepath.Join(dir, "sshd_config"))
+	server := exec.CommandContext(ctx, s.path, "-i", "-e", "-f", s.config)
 	var serverLog bytes.Buffer
 	server.Stdin, server.Stdout, server.Stderr = socket, socket, &serverLog
 	if err := server.Start(); err != nil {
@@ -180,8 +205,8 @@ func TestExportedCertificateWorksWithOpenSSHOffline(t *testing.T) {
 	clientErr := sshClient.Wait()
 	// An inetd sshd may return 255 for a normal client disconnect.
 	_ = server.Wait()
-	if clientErr != nil || out.String() != "roger-login-ok\n" || stderr.Len() != 0 {
-		t.Fatalf("offline SSH failed: %v stdout=%q stderr=%q sshd=%q",
-			clientErr, out.String(), stderr.String(), serverLog.String())
+	if clientErr == nil && !strings.Contains(serverLog.String(), "ED25519-CERT") {
+		t.Fatal("OpenSSH succeeded without certificate authentication")
 	}
+	return out.String(), stderr.String(), clientErr
 }

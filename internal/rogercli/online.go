@@ -32,6 +32,7 @@ type requestOptions struct {
 	timeout, duration    time.Duration
 	sources              []string
 	command              []string
+	native               *nativeSSHRefresh
 }
 
 type accessRecord struct {
@@ -129,7 +130,7 @@ func requestCommand(command string, o *requestOptions) *cobra.Command {
 		flags.StringVar(&o.out, "out", "", "retained certificate/key directory")
 		_ = c.MarkFlagRequired("out")
 		c.Example = "roger cert storage-01 --account agent-ops --source 192.0.2.1/32 --out ./certificate"
-	} else {
+	} else if command != "refresh" {
 		c.Use += " [-- COMMAND...]"
 		c.Example = "roger ssh storage-01 --account agent-ops --source 192.0.2.1/32 -- id -un"
 	}
@@ -143,6 +144,9 @@ func requestCommand(command string, o *requestOptions) *cobra.Command {
 		}
 		if command == "cert" && (len(args) != 1 || o.out == "") {
 			return errors.New("cert requires --out DIR and no command")
+		}
+		if command == "refresh" && cmd.ArgsLenAtDash() >= 0 {
+			return errors.New("refresh accepts one target and no remote command")
 		}
 		if !validRequestText(o.reason) {
 			return errors.New("--reason must be valid text of at most 256 bytes without control characters")
@@ -211,34 +215,43 @@ func validTargetArgument(arg string) bool {
 	return err == nil && idPattern.MatchString(id)
 }
 
-func resolveSSHTarget(ctx context.Context, c config, arg string, options *requestOptions) (string, host, error) {
+func selectSSHTarget(c config, arg string, requestedAccount string) (string, sshTarget, string, error) {
 	account, id, hasAccount := strings.Cut(arg, "@")
 	if !hasAccount {
 		id, account = account, ""
 	}
 	target, ok := c.SSHTargets[id]
 	if !ok {
-		return "", host{}, errors.New("SSH target is absent from sshTargets configuration")
+		return "", sshTarget{}, "", errors.New("SSH target is absent from sshTargets configuration")
 	}
 	if err := target.validate(); err != nil {
+		return "", sshTarget{}, "", err
+	}
+	if requestedAccount != "" {
+		account = requestedAccount
+	}
+	if account == "" {
+		account = target.Account
+	}
+	if account == "" {
+		local, err := user.Current()
+		if err != nil {
+			return "", sshTarget{}, "", errors.New("cannot identify the local user; supply --account")
+		}
+		account = local.Username
+	}
+	if _, err := wire.ParseAccount(account); err != nil {
+		return "", sshTarget{}, "", errors.New("supply a valid --account")
+	}
+	return id, target, account, nil
+}
+
+func resolveSSHTarget(ctx context.Context, c config, arg string, options *requestOptions) (string, host, error) {
+	id, target, account, err := selectSSHTarget(c, arg, options.account)
+	if err != nil {
 		return "", host{}, err
 	}
-	if options.account == "" {
-		options.account = account
-		if options.account == "" {
-			options.account = target.Account
-		}
-		if options.account == "" {
-			local, err := user.Current()
-			if err != nil {
-				return "", host{}, errors.New("cannot identify the local user; supply --account")
-			}
-			options.account = local.Username
-		}
-	}
-	if _, err := wire.ParseAccount(options.account); err != nil {
-		return "", host{}, errors.New("supply a valid --account")
-	}
+	options.account = account
 	address := target.Address
 	if len(options.sources) == 0 {
 		options.sources = target.SourceAddresses
@@ -373,6 +386,9 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 		return fail(4, err)
 	}
 	certificate := ssh.MarshalAuthorizedKey(cert)
+	if options.native != nil {
+		return finishNativeSSHRefresh(ctx, client, options.native, r, ca, cert.ValidBefore, private, certificate, out, stderr)
+	}
 	// Associate the certificate directly with the private identity. A raw leaf
 	// public key is filtered out by certificate-only PubkeyAcceptedAlgorithms
 	// before OpenSSH associates separately configured certificates with it.

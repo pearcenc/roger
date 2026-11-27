@@ -142,6 +142,7 @@ func (e *commandEnvironment) addSSH(root *cobra.Command) {
 		return cli.Exit(accessStatus(cmd.Context(), config, runtime, accessID, e.out, e.stderr, client))
 	}
 	root.AddCommand(access)
+	root.AddCommand(e.nativeSSHConfigCommand())
 	for _, name := range []string{"ssh", "cert"} {
 		var options requestOptions
 		c := requestCommand(name, &options)

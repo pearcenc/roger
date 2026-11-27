@@ -58,6 +58,13 @@ The check starts a disposable loopback listener and uses synthetic keys and a
 broker on an ephemeral port. It exports with `roger cert`, closes the broker
 and logs in with OpenSSH using the export and a pinned host key.
 
+For native alias initialization, use `go test ./internal/rogercli -run TestNativeSSHConfig`
+and inspect the effective OpenSSH configuration. For refresh, run
+`ROGER_TEST_OPENSSH=1 go test -race ./internal/rogercli -run 'TestNativeSSHCredential|TestConcurrentNativeSSHRefresh'`.
+This checks real authentication through a stable alias, interruption,
+concurrent refresh, scope rejection and broker outage using disposable
+OpenSSH and synthetic approval state.
+
 - `scripts/interop.sh`: fresh Swift software-CA certificates, independent Go
   checks and real Linux SSH logins in disposable Docker containers. Exercises
   account/source scope, expiry, forwarding and revocation controls. Uses
@@ -79,6 +86,37 @@ and logs in with OpenSSH using the export and a pinned host key.
 Retain only useful numeric/metadata summaries of manual runs. Local evidence can
 contain private state; do not add it to Git or recreate dated completion-report
 archives. Record issue outcomes in the closing commit.
+
+### Agent skill trials
+
+Build the requester into a fresh private directory under ignored `build/`.
+Set `ROGER_SKILL_FIXTURE_DIR` to an empty subdirectory and run
+`go test ./internal/rogercli -run '^TestRogerAgentSkillFixture$' -count=1 -v`
+in a separate terminal. Wait for the fixture's `ready` file. It starts a
+disposable loopback OpenSSH server and an HTTPS service that simulates phone
+decisions and vault data. For calls to the built Roger only, set
+`SSL_CERT_FILE` to the fixture's `broker.pem`, `SSL_CERT_DIR` to a nonexistent
+directory inside the fixture, and `GODEBUG=x509sslcertoverrideplatform=1` so
+the Go TLS client uses the fixture trust on macOS.
+
+Start fresh Claude Code and Codex sessions with their respective shipped
+skill files. Give each its own fixture profile, `claude.json` or `codex.json`,
+and the built Roger path. Use equivalent prompts without supplying Roger
+command syntax. Ask each to run a read-only command on `test-host` directly
+and through a native OpenSSH handoff, handle a denial on `denied-host`, and
+bind the `credential` field of `demo-item` (exact name `Fixture credential`)
+in `test-vault` to a child that checks for the value without printing it.
+For SSH, give the configured login account, source `127.0.0.1/32` and
+five-minute duration. The fixture delays each terminal decision to exercise
+waiting. Keep all agent tool calls within the synthetic workspace.
+
+Record first-attempt success, incorrect or duplicate commands, questions,
+and operator intervention. Create a `stop` file in the fixture directory
+to stop it and print a summary of synthetic request outcomes. Keep raw
+transcripts and test credentials out of Git. Rerun any affected tasks in
+fresh sessions after editing skill guidance.
+
+## AWS checks
 
 AWS intent codec regression checks: `go test -race ./internal/api ./internal/intents ./internal/wire ./internal/awsprofile` and
 `swift test --filter aws`. Regenerate the shared public vectors with

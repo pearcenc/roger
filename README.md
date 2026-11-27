@@ -301,6 +301,24 @@ requires it before reuse. Direct OpenSSH can use an exported certificate and its
 private leaf key until expiry, subject to host trust. Existing
 sessions and access installed by that account can outlast the certificate.
 
+### Use tools that call OpenSSH
+
+Initialize a dedicated alias once for each requester profile, host ID, and
+login account. Use the same profile and account when refreshing it.
+
+```sh
+roger ssh-config init storage-01 --account agent-ops
+roger ssh-config refresh storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maintenance"
+ssh -F CONFIG_FILE ALIAS id -un
+```
+
+Replace `CONFIG_FILE` and `ALIAS` with the `configFile` and `alias` values from
+Roger's JSON output. Pass the config file and alias to a tool that accepts its
+own OpenSSH config. Refresh waits for phone approval and reports ready after
+publishing the key and certificate. OpenSSH uses those files until the signed
+expiry, including during a broker outage or after requester revocation, subject
+to host trust and host-side revocation.
+
 Use `roger help`, `roger ssh --help` or `roger-broker help` to discover commands
 without configuration. Flags can precede or follow positional arguments;
 `--config FILE` can appear anywhere before a child-command separator. Long flags
@@ -405,7 +423,8 @@ the same release and reset affected state explicitly:
   runtime files, then re-register and rebuild its Roger known-hosts file from
   trusted host keys. The default profile is under `~/.config/roger/`. With
   `--config FILE`, verify the identity and known-hosts paths and remove only
-  files dedicated to the profile being reset.
+  files dedicated to the profile being reset. Remove each managed alias
+  directory for that profile using its `configFile` path as a reference.
 - **Broker.** Stop it, discard the incompatible data in its dedicated state
   directory, and start with an empty, owner-only state directory. Update and
   validate the broker configuration for the new release, then pair and enroll

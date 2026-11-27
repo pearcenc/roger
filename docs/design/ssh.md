@@ -121,6 +121,31 @@ A signed certificate goes to `roger`, not into host files. Issuing a leaf needs 
 
 OpenSSH verifies host identity against Roger's private known-hosts file using the signed host ID as the alias. The requester target record supplies the address and port. Distinct host IDs need distinct verified entries.
 
+### Use a Roger certificate with native OpenSSH
+
+`roger ssh-config init HOST --account ACCOUNT` creates a dedicated OpenSSH
+config for one requester profile, host ID, and login account. The selected
+target must already exist in `sshTargets` and have an explicit pinned key in
+`knownHostsFile`. Init uses local configuration and needs no approval.
+The result includes the alias and config path. Use that config with stock
+`ssh -F` or the tool's equivalent OpenSSH config option to isolate the alias
+from other identities and settings. Roger writes only its own files.
+
+`roger ssh-config refresh` requests a fresh certificate using the signed
+account, source CIDRs, and duration. Once the phone approves and the CLI
+rechecks broker enrollment and the paired CA, refresh publishes the leaf and
+certificate together for that alias. The generated config points to a
+private credential directory through a stable link. Roger switches the link
+only after staging a complete generation. One refresh can run per alias.
+A connection that opens the key files during a switch may need to retry.
+
+Native OpenSSH authenticates with the published files until the signed
+expiry, subject to the host's CA, principal, source and revocation checks.
+Broker outage or requester revocation stops a subsequent Roger refresh.
+To remove local access through the alias, remove its managed directory from
+the requester. Host-side revocation still governs copies of a credential
+that have already been made.
+
 For stronger isolation an operator MAY use a distinct phone CA per trust domain, at the cost of more enrollment and recovery work.
 
 ## 7. Example commands

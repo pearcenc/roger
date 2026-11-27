@@ -16,9 +16,6 @@ parallel progress lists. Historical work is available through Git.
 Before relying on Roger on the first host, verify independent admin access and
 complete the [per-host SSH rollout checks](../docs/design/ssh.md#4-host-configuration).
 
-For native OpenSSH tools, [initialize stable host and account aliases (#0033)](0033-story-med-new-initialize-native-ssh-config.md),
-then [refresh their approved credentials (#0034)](0034-story-med-new-refresh-native-ssh-credentials.md).
-
 ### 1Password goes live after request-driven approval
 
 1. [Validate phone custody and run-time vault approval (#0001)](0001-story-med-new-device-validation.md)
@@ -31,10 +28,6 @@ then [refresh their approved credentials (#0034)](0034-story-med-new-refresh-nat
 [token lifecycle (#0008)](0008-story-low-new-optional-token-lifecycle-checks.md)
 and [push and pairing (#0009)](0009-story-low-new-optional-push-and-pairing-checks.md)
 remain optional.
-
-### Agent tooling
-
-[Test the Roger skills with Claude Code and Codex (#0035)](0035-story-med-new-test-roger-agent-skills.md).
 
 ## Paused
 

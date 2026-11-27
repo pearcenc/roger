@@ -38,8 +38,8 @@ flowchart LR
 - For SSH, the signed target ID and account determine the sole principal.
   OpenSSH verifies the host key and enforces the configured CA, principals,
   source CIDRs and certificate expiry. The CLI contacts the broker before
-  reporting ready or using a cached result. A directly used exported certificate
-  follows host trust and its original validity.
+  reporting ready or using a cached result. Credentials handed off to native
+  OpenSSH follow host trust and their original signed validity.
 - The operator enrolls exact provider vault IDs and per-entry token generations
   at runtime. The phone shows the signed item ID and claimed name before
   approval, checks the verified scope before reading, and seals the supported

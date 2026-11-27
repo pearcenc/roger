@@ -39,3 +39,11 @@ its usual OpenSSH invocation and the same destination on each run.
   workflow ships. Cover that native SSH can continue using published credentials
   until expiry after requester revocation, subject to host-side revocation, and
   that refresh does not extend an existing certificate's validity.
+
+## Outcome
+
+The refresh command waits for phone approval, rechecks broker enrollment and
+the paired CA, and publishes a complete private credential generation behind
+the stable alias. Race and loopback OpenSSH tests covered interrupted and
+concurrent refreshes, rejection of the wrong principal, source or host key,
+and use of an already-published credential during a synthetic outage.
