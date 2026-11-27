@@ -192,6 +192,14 @@ struct MainView: View {
             Text(presentedRejectionNotice)
         }
         .sheet(item: Binding(get: { settings ? nil : model.share }, set: { model.share = $0 })) { ShareSheet(url: $0.url) }
+        .task(id: phase == .active && model.loaded) {
+            guard phase == .active, model.loaded else { return }
+            await model.refreshApprovalBadge(force: true)
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                await model.refreshApprovalBadge()
+            }
+        }
         .task(id: phase == .active && !settings && model.loaded) {
             guard phase == .active, !settings, model.loaded else { return }
             model.queueStatus = .checking
@@ -260,20 +268,22 @@ struct EnrollmentView: View {
 struct PlainValue: View {
     let title: String
     let value: String
+    var previewLines = 3
+    var emphasized = false
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
     @State private var collapsedHeight: CGFloat = 0
     var body: some View {
         let sanitized = DisplayText.sanitize(value)
-        FieldBlock(title) {
+        FieldBlock(title, emphasized: emphasized) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(sanitized).foregroundStyle(.primary)
-                    .lineLimit(expanded ? nil : 3).textSelection(.enabled)
+                    .lineLimit(expanded ? nil : previewLines).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
                         // Measure both layouts at the displayed width. Character
                         // counts cannot predict wrapping or Dynamic Type truncation.
-                        Text(sanitized).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        Text(sanitized).lineLimit(previewLines).fixedSize(horizontal: false, vertical: true)
                             .hidden().accessibilityHidden(true)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapsedHeight = $0 }
                     }
@@ -293,8 +303,11 @@ struct PlainValue: View {
 
 struct DecisionMark: View {
     let approved: Bool
-    private var color: Color { approved ? Color(red: 34.0 / 255, green: 166.0 / 255, blue: 58.0 / 255) : .red }
+    static func color(approved: Bool) -> Color {
+        approved ? Color(red: 34.0 / 255, green: 166.0 / 255, blue: 58.0 / 255) : .red
+    }
     var body: some View {
+        let color = Self.color(approved: approved)
         GeometryReader { geometry in
             let size = min(geometry.size.width, geometry.size.height)
             let scale = size / 100
@@ -321,15 +334,17 @@ struct DecisionMark: View {
 
 struct FieldBlock<Content: View>: View {
     let title: String
+    let emphasized: Bool
     let content: Content
     @ScaledMetric(relativeTo: .body) private var indent = 10
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title; self.content = content()
+    init(_ title: String, emphasized: Bool = false, @ViewBuilder content: () -> Content) {
+        self.title = title; self.emphasized = emphasized; self.content = content()
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.body).foregroundStyle(.secondary)
-            content.padding(.leading, indent)
+            Text(title).font(emphasized ? .headline : .body)
+                .foregroundStyle(emphasized ? Color.primary : Color.secondary)
+            content.padding(.leading, emphasized ? 0 : indent)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -340,88 +355,65 @@ struct ReviewView: View {
     @State private var denying = false
     @State private var note = ""
     var resolved: CertificateReview? { try? model.review(request) }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Approve SSH login").font(.title2.bold())
-                PlainValue(title: "Host ID", value: request.hostId)
-                PlainValue(title: "Requested login user", value: request.account).font(.title3)
-                FieldBlock("Requested source addresses") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(request.sourceAddresses, id: \.self) { source in
-                            Text(source == "0.0.0.0/0" ? source + " — any source address" : source)
-                                .font(.body.monospaced()).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SSH access").font(.headline)
+                    Text(verbatim: request.hostId).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Sign in as **\(request.account)**").font(.title3)
                 }
-                if let count = try? SourceAddresses(request.sourceAddresses).coveredAddressCount, count >= 65_536 {
-                    Text(count == 1 << 32 ? "Any IPv4 source address" : "Broad source scope: \(count) IPv4 addresses")
-                        .foregroundStyle(.orange)
-                }
+                scopeSummary
                 if let review = resolved {
-                    PlainValue(title: "Requested by", value: review.requester.label + " (" + request.requesterId + ")")
-                    PlainValue(title: "Requester key", value: review.requesterFingerprint)
-                    PlainValue(title: "Certificate principal", value: review.principal)
-                } else { Text("Unknown requester or rejected request. Approval is unavailable.").foregroundStyle(.red) }
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let now = model.approvalTime ?? UInt64(context.date.timeIntervalSince1970)
-                    let remaining = request.expiresAt > now ? request.expiresAt - now : 0
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Login window", systemImage: "clock")
-                            Spacer()
-                            Text(Duration.seconds(request.durationSeconds),
-                                 format: .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated))
-                                .monospacedDigit()
-                        }
-                        HStack {
-                            Text("New logins until")
-                            Spacer()
-                            Text(Date(timeIntervalSince1970: Double(now) + Double(request.durationSeconds)),
-                                 format: .dateTime.hour().minute().second()).monospacedDigit()
-                        }.font(.subheadline).foregroundStyle(.secondary)
-                        HStack {
-                            Text("Respond within")
-                            Spacer()
-                            Text(String(format: "%d:%02d", remaining / 60, remaining % 60)).monospacedDigit()
-                        }.font(.subheadline).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        PlainValue(title: "Requested by", value: review.requester.label, emphasized: true)
+                        Label("Registered requester", systemImage: "checkmark.shield").font(.subheadline)
                     }
+                } else {
+                    Label("Requester could not be verified. Approval unavailable.", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.primary)
                 }
-                Text("Approval allows repeated logins during this window. Existing sessions can continue after it ends.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                PlainValue(title: "Requester-supplied reason", value: request.reason)
-                if model.isDuplicate(request) { Text("Possible duplicate request. Each request requires its own decision.").foregroundStyle(.orange) }
-
+                PlainValue(title: "Reason from requester", value: request.reason.isEmpty ? "No reason provided" : request.reason,
+                           previewLines: 2, emphasized: true)
+                if let note = model.stored(request.requestId)?.denialReason {
+                    PlainValue(title: "Denial note", value: note)
+                }
+                DisclosureGroup("Technical details") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        PlainValue(title: "Source CIDRs", value: request.sourceAddresses.joined(separator: "\n"))
+                        PlainValue(title: "Requester ID", value: request.requesterId)
+                        if let review = resolved {
+                            PlainValue(title: "Requester key fingerprint", value: review.requesterFingerprint)
+                            PlainValue(title: "Certificate principal", value: review.principal)
+                        }
+                        Text("Approval allows repeated logins during the login window. Existing sessions can continue after it ends.")
+                            .font(.subheadline)
+                    }.padding(.vertical, 8)
+                }.font(.body)
             }.padding()
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 12) {
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
                 if let record = model.stored(request.requestId) {
                     Text(record.deliveryDescription).font(.callout)
-                    if let note = record.denialReason { PlainValue(title: "Denial note", value: note) }
                     Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retry(request) } }
                         .buttonStyle(.borderedProminent).disabled(model.busy)
                 } else {
-                    HStack(spacing: 24) {
-                        Button { Task { await model.approve(request) } } label: {
-                            Group {
-                                if model.busy { ProgressView().controlSize(.large) }
-                                else { DecisionMark(approved: true).frame(width: 60, height: 60) }
-                            }.frame(maxWidth: .infinity, minHeight: 76).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Approve")
-                        .accessibilityHint("Uses biometric authorization to approve this SSH request")
-                        .disabled(model.busy || resolved == nil || model.ca == nil || model.keyInvalidated)
-                        Button(role: .destructive) { note = ""; denying = true; model.busy = true } label: {
-                            DecisionMark(approved: false).frame(width: 60, height: 60)
-                                .frame(maxWidth: .infinity, minHeight: 76).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Deny").disabled(model.busy)
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        approveButton
+                        Spacer(minLength: 0)
+                        denyButton
+                        Spacer(minLength: 0)
                     }
-
                 }
-            }.padding().background(.bar)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
         }
         .sheet(isPresented: $denying, onDismiss: { model.busy = false; model.expire() }) {
             NavigationStack {
@@ -444,6 +436,88 @@ struct ReviewView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { denying = false } } }
             }.presentationDetents([.medium, .large])
         }
+    }
+
+    private var scopeSummary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Window for new logins").font(.headline)
+                    Text(Duration.seconds(request.durationSeconds),
+                         format: .units(allowed: [.hours, .minutes, .seconds], width: .wide))
+                }
+            } icon: { Image(systemName: "clock") }
+            if let count = try? SourceAddresses(request.sourceAddresses).coveredAddressCount {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Source scope").font(.headline)
+                    if count >= 65_536 {
+                        Label(count == 1 << 32 ? "Any IPv4 address" : "Broad scope: \(count.formatted()) IPv4 addresses",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.body.bold())
+                            .padding(8)
+                            .background(.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                    } else if count == 1, let source = request.sourceAddresses.first {
+                        Text("One source IP · \(source.replacingOccurrences(of: "/32", with: ""))")
+                    } else {
+                        Text("\(count.formatted()) IPv4 addresses")
+                    }
+                }
+            }
+            if model.isDuplicate(request) {
+                Label("Possible duplicate request", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline.bold())
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let clock = UInt64(context.date.timeIntervalSince1970)
+                let now = model.approvalTime ?? clock
+                let remaining = request.expiresAt > clock ? request.expiresAt - clock : 0
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("New logins until \(Date(timeIntervalSince1970: Double(now) + Double(request.durationSeconds)), format: .dateTime.hour().minute().second()) if approved now")
+                    Text(remaining > 0 ? "\(String(format: "%d:%02d", remaining / 60, remaining % 60)) to decide" : "Request expired")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private var approveButton: some View {
+        Button { Task { await model.approve(request) } } label: {
+            decisionLabel(approved: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Approve SSH")
+        .accessibilityHint("Uses biometric authorization to approve this SSH request")
+        .disabled(model.busy || resolved == nil || model.ca == nil || model.keyInvalidated)
+    }
+
+    private var denyButton: some View {
+        Button(role: .destructive) { note = ""; denying = true; model.busy = true } label: {
+            decisionLabel(approved: false)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Deny")
+        .disabled(model.busy)
+    }
+
+    private func decisionLabel(approved: Bool) -> some View {
+        VStack(spacing: 2) {
+            Group {
+                if approved && model.busy { ProgressView().controlSize(.large).accessibilityHidden(true) }
+                else { DecisionMark(approved: approved) }
+            }
+            .frame(width: 60, height: 60)
+            Text(approved ? "Approve" : "Deny")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DecisionMark.color(approved: approved))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(width: 76)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
 

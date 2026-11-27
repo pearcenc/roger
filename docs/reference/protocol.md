@@ -580,14 +580,14 @@ POST the self-signed registration to `/v2/requesters` as `{"v":1,"id":"agent","l
 
 ```json
 {
-  "aps": {"alert": {"title": "Roger", "body": "An approval is waiting."}, "sound": "default"},
+  "aps": {"alert": {"title": "Roger", "body": "An approval is waiting."}, "sound": "default", "badge": 1},
   "roger": {"v": 1, "requestId": "<request-id>"}
 }
 ```
 
 | ID | Requirement |
 | --- | --- |
-| PRO-042 | The push payload contains only the app's display name, generic text, and the opaque request ID. It MUST NOT contain host names, requester labels, accounts, source addresses, reasons, denial notes, item names or IDs, or any value. A push is a wake-up hint and carries no authority. |
+| PRO-042 | The push payload contains only the app's display name, generic text, the opaque request ID, and the constant app icon badge value `1`. It MUST NOT contain host names, requester labels, accounts, source addresses, reasons, denial notes, item names or IDs, or any value. A push is a wake-up hint and carries no authority. |
 
 ## 11. Limits and constants
 

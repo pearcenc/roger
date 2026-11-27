@@ -71,6 +71,7 @@ enum VaultConnectionStatus {
     @ObservationIgnored private var deviceToken: String?
     @ObservationIgnored private var uploadingPushToken = false
     @ObservationIgnored private var pushUploadTask: Task<Void, Never>?
+    @ObservationIgnored private var lastApprovalBadge: Int?
     var notificationPermission = "Not requested"
     var notificationsAllowed = false
     var notificationsDenied = false
@@ -253,6 +254,19 @@ enum VaultConnectionStatus {
         @unknown default: notificationPermission = "Unknown"
         }
     }
+
+    func refreshApprovalBadge(force: Bool = false) async {
+        let now = self.now
+        let hasApproval = configuredOrigin != nil && (
+            pending.contains { $0.expiresAt > now && stored($0.requestId) == nil }
+            || pendingSecrets.contains { $0.expiresAt > now && secretRecord($0.id)?.decision == nil }
+            || pendingAWS.contains { $0.expiresAt > now && awsReleaseRecord($0.requestId)?.decision == nil }
+        )
+        let count = hasApproval ? 1 : 0
+        guard force || lastApprovalBadge != count else { return }
+        lastApprovalBadge = count
+        try? await UNUserNotificationCenter.current().setBadgeCount(count)
+    }
     func requestNotifications() async {
         do {
             _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
@@ -324,7 +338,7 @@ enum VaultConnectionStatus {
         registered = false; hasBrokerRegistration = false
         pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil
         connection = "Not configured"; lastContact = nil; serverTime = nil
-        pending = []; pendingSecrets = []; secretMessages = [:]; enrollments = []; selected = nil; message = nil
+        pending = []; pendingSecrets = []; pendingAWS = []; secretMessages = [:]; enrollments = []; selected = nil; message = nil
         queueStatus = .checking
         UserDefaults.standard.removeObject(forKey: "brokerOrigin")
         UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
@@ -342,6 +356,7 @@ enum VaultConnectionStatus {
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             resetRuntimeForReload()
+            await refreshApprovalBadge(force: true)
             await load()
             guard fatal == nil else { throw LocalDataResetFailure.unavailable }
             return true

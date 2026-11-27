@@ -12,6 +12,9 @@ parallel progress lists. Historical work is available through Git.
 
 ### Personal SSH access goes live first
 
+[Verify the revised SSH approval layout (#0036)](0036-story-med-in-progress-ssh-approval-review-layout.md).
+[Verify the pending-approval badge (#0037)](0037-story-med-in-progress-badge-pending-approvals.md).
+
 [Verify SSH recovery, rotation and revocation (#0003)](0003-story-med-new-rotation-revocation-and-recovery.md).
 Before relying on Roger on the first host, verify independent admin access and
 complete the [per-host SSH rollout checks](../docs/design/ssh.md#4-host-configuration).
