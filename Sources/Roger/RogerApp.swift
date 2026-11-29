@@ -192,6 +192,14 @@ struct MainView: View {
             Text(presentedRejectionNotice)
         }
         .sheet(item: Binding(get: { settings ? nil : model.share }, set: { model.share = $0 })) { ShareSheet(url: $0.url) }
+        .task(id: phase == .active && model.loaded) {
+            guard phase == .active, model.loaded else { return }
+            await model.refreshApprovalBadge(force: true)
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                await model.refreshApprovalBadge()
+            }
+        }
         .task(id: phase == .active && !settings && model.loaded) {
             guard phase == .active, !settings, model.loaded else { return }
             model.queueStatus = .checking
@@ -234,7 +242,6 @@ struct RogerBrand: View {
 struct EnrollmentView: View {
     @Bindable var model: AppModel
     let enrollment: RequesterEnrollment
-    @State private var hosts: Set<String> = []
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -242,28 +249,15 @@ struct EnrollmentView: View {
                 PlainValue(title: "Requested name", value: enrollment.label)
                 PlainValue(title: "Requester ID", value: enrollment.id)
                 PlainValue(title: "Identity fingerprint", value: enrollment.fingerprint)
-                Text("This name was supplied by the requester. Register it only if you recognize the agent you are setting up.")
-                Text("Choose which SSH hosts and 1Password vaults this requester may ask to access. Every SSH or 1Password read request still needs your biometric approval.")
-                ForEach(["ssh", "vault"], id: \.self) { kind in
-                    let entries = model.policy?.hosts.filter { $0.kind == kind } ?? []
-                    if !entries.isEmpty {
-                        Text(kind == "vault" ? "Allowed 1Password vaults" : "Allowed SSH hosts").font(.headline)
-                        ForEach(entries, id: \.id) { host in
-                            Toggle(isOn: Binding(get: { hosts.contains(host.id) }, set: { value in
-                                if value { hosts.insert(host.id) } else { hosts.remove(host.id) }
-                            })) {
-                                Text(DisplayText.sanitize(host.name == host.id ? host.name : host.name + " (" + host.id + ")"))
-                            }.disabled(model.busy)
-                        }
-                    }
-                }
+                Text("Compare the fingerprint with the output of roger register on the requester. The requester supplied the name.")
+                Text("Registration lets this requester ask for SSH access and reads from any enrolled vault. Each request requires biometric approval.")
             }.padding()
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
-                Button("Register requester") { Task { await model.decideEnrollment(enrollment, hosts: Array(hosts), approve: true) } }
-                    .buttonStyle(.borderedProminent).disabled(model.busy || hosts.isEmpty)
-                Button("Deny registration", role: .destructive) { Task { await model.decideEnrollment(enrollment, hosts: [], approve: false) } }
+                Button("Register requester") { Task { await model.decideEnrollment(enrollment, approve: true) } }
+                    .buttonStyle(.borderedProminent).disabled(model.busy)
+                Button("Deny registration", role: .destructive) { Task { await model.decideEnrollment(enrollment, approve: false) } }
                     .disabled(model.busy)
             }.frame(maxWidth: .infinity).padding().background(.bar)
         }
@@ -274,20 +268,22 @@ struct EnrollmentView: View {
 struct PlainValue: View {
     let title: String
     let value: String
+    var previewLines = 3
+    var emphasized = false
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
     @State private var collapsedHeight: CGFloat = 0
     var body: some View {
         let sanitized = DisplayText.sanitize(value)
-        FieldBlock(title) {
+        FieldBlock(title, emphasized: emphasized) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(sanitized).foregroundStyle(.primary)
-                    .lineLimit(expanded ? nil : 3).textSelection(.enabled)
+                    .lineLimit(expanded ? nil : previewLines).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
                         // Measure both layouts at the displayed width. Character
                         // counts cannot predict wrapping or Dynamic Type truncation.
-                        Text(sanitized).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        Text(sanitized).lineLimit(previewLines).fixedSize(horizontal: false, vertical: true)
                             .hidden().accessibilityHidden(true)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { collapsedHeight = $0 }
                     }
@@ -307,8 +303,11 @@ struct PlainValue: View {
 
 struct DecisionMark: View {
     let approved: Bool
-    private var color: Color { approved ? Color(red: 34.0 / 255, green: 166.0 / 255, blue: 58.0 / 255) : .red }
+    static func color(approved: Bool) -> Color {
+        approved ? Color(red: 34.0 / 255, green: 166.0 / 255, blue: 58.0 / 255) : .red
+    }
     var body: some View {
+        let color = Self.color(approved: approved)
         GeometryReader { geometry in
             let size = min(geometry.size.width, geometry.size.height)
             let scale = size / 100
@@ -335,15 +334,17 @@ struct DecisionMark: View {
 
 struct FieldBlock<Content: View>: View {
     let title: String
+    let emphasized: Bool
     let content: Content
     @ScaledMetric(relativeTo: .body) private var indent = 10
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title; self.content = content()
+    init(_ title: String, emphasized: Bool = false, @ViewBuilder content: () -> Content) {
+        self.title = title; self.emphasized = emphasized; self.content = content()
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.body).foregroundStyle(.secondary)
-            content.padding(.leading, indent)
+            Text(title).font(emphasized ? .headline : .body)
+                .foregroundStyle(emphasized ? Color.primary : Color.secondary)
+            content.padding(.leading, emphasized ? 0 : indent)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -354,82 +355,65 @@ struct ReviewView: View {
     @State private var denying = false
     @State private var note = ""
     var resolved: CertificateReview? { try? model.review(request) }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Approve SSH login").font(.title2.bold())
-                PlainValue(title: "Host", value: (resolved?.host.name ?? request.hostId) + " (" + request.hostId + ")")
-                PlainValue(title: "Requested login user", value: request.account).font(.title3)
-                FieldBlock("Requested source addresses") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(request.sourceAddresses, id: \.self) { source in
-                            Text(source == "0.0.0.0/0" ? source + " — any source address" : source)
-                                .font(.body.monospaced()).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SSH access").font(.headline)
+                    Text(verbatim: request.hostId).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Sign in as **\(request.account)**").font(.title3)
                 }
+                scopeSummary
                 if let review = resolved {
-                    PlainValue(title: "Requested by", value: review.requester.label + " (" + request.requesterId + ")")
-                } else { Text("Unknown requester or rejected request. Approval is unavailable.").foregroundStyle(.red) }
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let now = model.approvalTime ?? UInt64(context.date.timeIntervalSince1970)
-                    let remaining = request.expiresAt > now ? request.expiresAt - now : 0
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Login window", systemImage: "clock")
-                            Spacer()
-                            Text(Duration.seconds(request.durationSeconds),
-                                 format: .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated))
-                                .monospacedDigit()
-                        }
-                        HStack {
-                            Text("New logins until")
-                            Spacer()
-                            Text(Date(timeIntervalSince1970: Double(now) + Double(request.durationSeconds)),
-                                 format: .dateTime.hour().minute().second()).monospacedDigit()
-                        }.font(.subheadline).foregroundStyle(.secondary)
-                        HStack {
-                            Text("Respond within")
-                            Spacer()
-                            Text(String(format: "%d:%02d", remaining / 60, remaining % 60)).monospacedDigit()
-                        }.font(.subheadline).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        PlainValue(title: "Requested by", value: review.requester.label, emphasized: true)
+                        Label("Registered requester", systemImage: "checkmark.shield").font(.subheadline)
                     }
+                } else {
+                    Label("Requester could not be verified. Approval unavailable.", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.primary)
                 }
-                Text("Approval allows repeated logins during this window. Existing sessions can continue after it ends.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                PlainValue(title: "Requester-supplied reason", value: request.reason)
-                if model.isDuplicate(request) { Text("Possible duplicate request. Each request requires its own decision.").foregroundStyle(.orange) }
-
+                PlainValue(title: "Reason from requester", value: request.reason.isEmpty ? "No reason provided" : request.reason,
+                           previewLines: 2, emphasized: true)
+                if let note = model.stored(request.requestId)?.denialReason {
+                    PlainValue(title: "Denial note", value: note)
+                }
+                DisclosureGroup("Technical details") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        PlainValue(title: "Source CIDRs", value: request.sourceAddresses.joined(separator: "\n"))
+                        PlainValue(title: "Requester ID", value: request.requesterId)
+                        if let review = resolved {
+                            PlainValue(title: "Requester key fingerprint", value: review.requesterFingerprint)
+                            PlainValue(title: "Certificate principal", value: review.principal)
+                        }
+                        Text("Approval allows repeated logins during the login window. Existing sessions can continue after it ends.")
+                            .font(.subheadline)
+                    }.padding(.vertical, 8)
+                }.font(.body)
             }.padding()
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 12) {
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
                 if let record = model.stored(request.requestId) {
                     Text(record.deliveryDescription).font(.callout)
-                    if let note = record.denialReason { PlainValue(title: "Denial note", value: note) }
                     Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retry(request) } }
                         .buttonStyle(.borderedProminent).disabled(model.busy)
                 } else {
-                    HStack(spacing: 24) {
-                        Button { Task { await model.approve(request) } } label: {
-                            Group {
-                                if model.busy { ProgressView().controlSize(.large) }
-                                else { DecisionMark(approved: true).frame(width: 60, height: 60) }
-                            }.frame(maxWidth: .infinity, minHeight: 76).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Approve")
-                        .accessibilityHint("Uses biometric authorization to approve this SSH request")
-                        .disabled(model.busy || resolved == nil || model.ca == nil || model.keyInvalidated)
-                        Button(role: .destructive) { note = ""; denying = true; model.busy = true } label: {
-                            DecisionMark(approved: false).frame(width: 60, height: 60)
-                                .frame(maxWidth: .infinity, minHeight: 76).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Deny").disabled(model.busy)
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        approveButton
+                        Spacer(minLength: 0)
+                        denyButton
+                        Spacer(minLength: 0)
                     }
-
                 }
-            }.padding().background(.bar)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
         }
         .sheet(isPresented: $denying, onDismiss: { model.busy = false; model.expire() }) {
             NavigationStack {
@@ -453,6 +437,88 @@ struct ReviewView: View {
             }.presentationDetents([.medium, .large])
         }
     }
+
+    private var scopeSummary: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Window for new logins").font(.headline)
+                    Text(Duration.seconds(request.durationSeconds),
+                         format: .units(allowed: [.hours, .minutes, .seconds], width: .wide))
+                }
+            } icon: { Image(systemName: "clock") }
+            if let count = try? SourceAddresses(request.sourceAddresses).coveredAddressCount {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Source scope").font(.headline)
+                    if count >= 65_536 {
+                        Label(count == 1 << 32 ? "Any IPv4 address" : "Broad scope: \(count.formatted()) IPv4 addresses",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.body.bold())
+                            .padding(8)
+                            .background(.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                    } else if count == 1, let source = request.sourceAddresses.first {
+                        Text("One source IP · \(source.replacingOccurrences(of: "/32", with: ""))")
+                    } else {
+                        Text("\(count.formatted()) IPv4 addresses")
+                    }
+                }
+            }
+            if model.isDuplicate(request) {
+                Label("Possible duplicate request", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline.bold())
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let clock = UInt64(context.date.timeIntervalSince1970)
+                let now = model.approvalTime ?? clock
+                let remaining = request.expiresAt > clock ? request.expiresAt - clock : 0
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("New logins until \(Date(timeIntervalSince1970: Double(now) + Double(request.durationSeconds)), format: .dateTime.hour().minute().second()) if approved now")
+                    Text(remaining > 0 ? "\(String(format: "%d:%02d", remaining / 60, remaining % 60)) to decide" : "Request expired")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private var approveButton: some View {
+        Button { Task { await model.approve(request) } } label: {
+            decisionLabel(approved: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Approve SSH")
+        .accessibilityHint("Uses biometric authorization to approve this SSH request")
+        .disabled(model.busy || resolved == nil || model.ca == nil || model.keyInvalidated)
+    }
+
+    private var denyButton: some View {
+        Button(role: .destructive) { note = ""; denying = true; model.busy = true } label: {
+            decisionLabel(approved: false)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Deny")
+        .disabled(model.busy)
+    }
+
+    private func decisionLabel(approved: Bool) -> some View {
+        VStack(spacing: 2) {
+            Group {
+                if approved && model.busy { ProgressView().controlSize(.large).accessibilityHidden(true) }
+                else { DecisionMark(approved: approved) }
+            }
+            .frame(width: 60, height: 60)
+            Text(approved ? "Approve" : "Deny")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DecisionMark.color(approved: approved))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(width: 76)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
 }
 
 struct SettingsView: View {
@@ -460,7 +526,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var removeBroker = false
-    @State private var replace = false
     @State private var resetLocalData = false
     @ScaledMetric(relativeTo: .body) private var detailIndent = 10
     var body: some View {
@@ -504,9 +569,8 @@ struct SettingsView: View {
             Section("Certificate authority") {
                 if let ca = model.ca {
                     PlainValue(title: "CA fingerprint", value: ca.fingerprint)
-                    if model.keyInvalidated { Text("CA key invalidated. Enroll a new key and update host trust. The old key is still trusted on hosts until removed.").foregroundStyle(.red) }
+                    if model.keyInvalidated { Text("CA key invalidated. Retire this broker installation and set up Roger afresh. Remove old CA trust from each SSH host.").foregroundStyle(.red) }
                     Button("Share CA public key") { model.exportCA() }
-                    Button("Replace CA key…", role: .destructive) { replace = true }
                 } else {
                     Text("Create a Secure Enclave CA key to approve requests. Its private key cannot be exported.")
                     Button("Create CA key") { Task { await model.createCA() } }.disabled(model.busy || model.fatal != nil)
@@ -517,43 +581,15 @@ struct SettingsView: View {
             }
             VaultTokenSettings(model: model)
             Section("Registered requesters") {
-                if let policy = model.policy, !policy.requesters.isEmpty {
-                    ForEach(policy.requesters, id: \.id) { requester in
-                        VStack(alignment: .leading, spacing: 14) {
-                            PlainValue(title: "Name", value: requester.label)
-                            PlainValue(title: "Requester ID", value: requester.id)
-                            let hosts = policy.hosts.filter { $0.requesters.contains(where: { $0.id == requester.id }) }
-                            if hosts.isEmpty { PlainValue(title: "Allowed access", value: "None") }
-                            ForEach(["ssh", "vault"], id: \.self) { kind in
-                                let entries = hosts.filter { $0.kind == kind }
-                                if !entries.isEmpty {
-                                    FieldBlock(kind == "vault" ? "Allowed 1Password vaults" : "Allowed SSH hosts") {
-                                        VStack(alignment: .leading, spacing: 12) {
-                                            ForEach(entries, id: \.id) { host in
-                                                VStack(alignment: .leading, spacing: 4) {
-                                                    Text(DisplayText.sanitize(host.name == host.id ? host.name : host.name + " (" + host.id + ")")).foregroundStyle(.primary)
-                                                    if let access = host.requesters.first(where: { $0.id == requester.id }) {
-                                                        VStack(alignment: .leading, spacing: 4) {
-                                                            if let accounts = access.allowedAccounts {
-                                                                Text(DisplayText.sanitize(accounts.isEmpty ? "Login users: none permitted" : "Login users: " + accounts.joined(separator: ", ")))
-                                                            }
-                                                            if let sources = access.allowedSourceCIDRs {
-                                                                Text(sources.isEmpty ? "Sources: none permitted" : "Sources: " + sources.joined(separator: ", "))
-                                                            }
-                                                        }.font(.subheadline).foregroundStyle(.secondary).padding(.leading, detailIndent)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if model.requesterTrust.contains(where: { $0.origin == model.configuredOrigin && $0.enrollment.id == requester.id && !$0.acknowledged }) {
-                                PlainValue(title: "Registration status", value: "Saved; delivery pending")
-                            }
-                        }.padding(.vertical, 4)
-                    }
-                } else { Text("No registered requesters").foregroundStyle(.secondary) }
+                ForEach(model.activeRequesters) { requester in
+                    PlainValue(title: "Name", value: requester.label)
+                    PlainValue(title: "Requester ID", value: requester.id)
+                    PlainValue(title: "Fingerprint", value: requester.fingerprint)
+                    Button("Revoke requester", role: .destructive) {
+                        Task { await model.revokeRequester(requester) }
+                    }.disabled(model.busy)
+                }
+                if model.activeRequesters.isEmpty { Text("No registered requesters") }
                 Text("New requesters appear for approval when they run roger register. Registration does not grant a login.").font(.subheadline)
             }
             Section {
@@ -582,9 +618,6 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        .confirmationDialog("Replace the CA key?", isPresented: $replace, titleVisibility: .visible) {
-            Button("Replace CA and transport keys", role: .destructive) { Task { await model.createCA(replace: true) } }
-        } message: { Text("The old CA remains trusted on hosts until you remove it. Enroll the new public key on every host and pair again. Existing certificates remain valid until expiry or revocation.") }
         .sheet(item: $model.share) { ShareSheet(url: $0.url) }
         .sheet(isPresented: $resetLocalData) { LocalDataResetView(model: model) }
         .confirmationDialog("Remove broker?", isPresented: $removeBroker, titleVisibility: .visible) {

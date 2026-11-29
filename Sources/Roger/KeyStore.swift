@@ -92,16 +92,6 @@ actor KeyStore {
         if try lookup(".transport.v1") == nil { _ = try create(".transport.v1", biometric: false) }
         return try SSHPublicKey(p256: point!)
     }
-    func replaceCA() throws -> SSHPublicKey {
-        for suffix in [".ssh-ca.v1", ".transport.v1"] {
-            let status = SecItemDelete(query(suffix) as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw KeyFailure(message: "Cannot remove the invalidated key.") }
-        }
-        if FileManager.default.fileExists(atPath: metadata.path) { try FileManager.default.removeItem(at: metadata) }
-        if FileManager.default.fileExists(atPath: invalidationFile.path) { try FileManager.default.removeItem(at: invalidationFile) }
-        point = nil; invalidated = false
-        return try createCA()
-    }
     func transportPublicKey() throws -> SSHPublicKey {
         guard let key = try lookup(".transport.v1") else { throw KeyFailure(message: "Transport key unavailable. Create a CA during setup first.") }
         return try SSHPublicKey(p256: publicPoint(key))

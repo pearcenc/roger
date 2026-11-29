@@ -13,13 +13,14 @@ struct AWSReleaseReview {
 extension AppModel {
     func awsReleaseRecord(_ id: String) -> AWSReleaseRecord? { awsReleaseHistory.first { $0.id == id } }
     func awsReleaseReview(_ request: AWSRequest) async throws -> AWSReleaseReview {
-        guard let trust = awsTrust, let origin = configuredOrigin, let serverTime,
-              let policy else { throw ApprovalError.policyRejected }
+        guard let trust = awsTrust, let origin = configuredOrigin, let serverTime else { throw ApprovalError.policyRejected }
         let verified = try await trust.verify(request, origin: origin, serverTime: serverTime, now: now)
         let snapshot = await trust.snapshot()
         guard let entry = snapshot.profiles.first(where: { $0.origin == origin && $0.profile.profileId == request.profileId }),
               try AWSProfile(entry.profile).revision == request.profileRevision,
-              let requester = policy.requesters.first(where: { $0.id == request.requesterId })
+              let requester = activeRequesters.first(where: { $0.id == request.requesterId }),
+              let grant = entry.grants.first(where: { $0.requesterId == requester.id }),
+              try SSHPublicKey(text: grant.publicKey).fingerprint == requester.fingerprint
         else { throw ApprovalError.policyRejected }
         guard let generations = awsGenerations, !(await generations.hasPendingWrite) else {
             throw ApprovalError.policyRejected

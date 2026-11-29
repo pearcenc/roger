@@ -42,12 +42,13 @@ func secretCommand(command string, o *secretOptions) *cobra.Command {
 	c := &cobra.Command{Use: command, Short: "Request a private vault " + command, ValidArgsFunction: cobra.NoFileCompletions}
 	if command == "exec" {
 		c.Use += " ITEM-ID -- COMMAND..."
-		c.Example = "roger secrets exec item-01 --name 'Example item' --env SERVICE_TOKEN=credential -- ./deploy"
+		c.Example = "roger secrets exec item-01 --vault infra --name 'Example item' --env SERVICE_TOKEN=credential -- ./deploy"
 	} else {
 		c.Example = "roger secrets list --vault infra --reason 'Find a deployment item'"
 	}
 	flags := c.Flags()
 	flags.StringVar(&o.vault, "vault", "", "vault entry ID")
+	_ = c.MarkFlagRequired("vault")
 	flags.StringVar(&o.reason, "reason", "", "requester-supplied reason")
 	flags.DurationVar(&o.timeout, "timeout", 300*time.Second, "request lifetime")
 	var envs, files []string
@@ -116,14 +117,10 @@ func secretFields(r api.SecretRequest, audience string) wire.SecretIntentFields 
 
 func secretRequest(ctx context.Context, c config, root string, o secretOptions, out, stderr io.Writer, client *brokerClient) int {
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
-	vault, err := availableVault(ctx, client, o.vault)
-	if err != nil {
-		code := 5
-		if errors.Is(err, errSelectVault) {
-			code = 1
-		}
-		return fail(code, err)
+	if !idPattern.MatchString(o.vault) {
+		return fail(1, errors.New("supply a valid --vault entry ID"))
 	}
+	vault := o.vault
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return fail(1, errors.New("recipient key generation failed"))
@@ -141,6 +138,7 @@ func secretRequest(ctx context.Context, c config, root string, o secretOptions, 
 		r.ItemID = &o.item
 		r.ItemName = &o.name
 	}
+	r.Operation = r.ExpectedOperation()
 	intent, err := intents.Secret(r, c.BrokerURL)
 	if err != nil {
 		return fail(1, errors.New("invalid secret request metadata"))

@@ -3,21 +3,30 @@
 **Found:** Operator design discussion and AWS Roles Anywhere infrastructure handoff
 **Affects:** RogerCore contracts, iOS, requester CLI, broker, documentation and fixtures
 
+The [request-driven approval design](../docs/architecture.md)
+removes `PhonePolicy`. #0030 owns compatibility with the runtime registry and
+single paired phone while AWS is paused. At review and immediately before
+CreateSession, match the active requester key to the grant for the exact origin
+and profile revision and require an enrolled, usable generation. Test revocation
+with a request pending and re-enrollment under the same ID with a different key.
+The trusted broker delivers the request-bound HPKE result. AWS enrollment and
+live validation remain tracked below.
+
 ## What happens
 
 Roger now has an implementation for SSH certificates, 1Password secrets and the
-[AWS Roles Anywhere credential path](../docs/spec/07-aws-intent.md). It includes
+[AWS Roles Anywhere credential path](../docs/reference/aws-requests.md). It includes
 intent/request verification, profile validation/revisions, local profile/grant
 Settings with protected storage, signed CLI proposal delivery, explicit phone
 enrollment, isolated broker request routing, fresh phone approval, request-bound
 encrypted delivery and `roger aws exec` consumption. The separate
-[SSO check](../docs/spec/08-aws-sso-check.md) was
+[SSO check](../docs/design/aws-sso.md) was
 observed on the physical iPhone through token validation and browser cancellation
 (#0014). Isolated local key/certificate staging (#0016) and its main device
 validation (#0017) are implemented, with remaining edge checks in #0018. The
 enrollment and release adapters pass synthetic tests and were exercised against
 the live test integration from the physical phone.
-The [proposed specification](../docs/spec/proposed/aws-roles-anywhere.md) records
+The [proposed specification](../docs/design/aws-roles-anywhere.md) records
 the intended behavior, with SSO confined to phone enrollment/recovery and routine
 credential acquisition through Secure Enclave-backed Roles Anywhere signing.
 
@@ -29,13 +38,13 @@ must never be used as routine release credentials or transferred to the CLI.
 
 ## What would close this
 
-Local [key/certificate staging](../docs/spec/09-aws-local-keys.md) is implemented
+Local [key/certificate staging](../docs/design/aws-keys.md) is implemented
 under #0016, with the main physical biometric/staging/protection flow observed
 in #0017 and remaining fault/invalidation observations tracked in #0018. The
 operator-prioritized
 local-reset and fixed-workspace simplification (#0021) is documented in
 [development cleanup](../docs/testing/development-cleanup.md). The
-[guided setup/status path](../docs/spec/09-aws-local-keys.md#observed-device-behavior)
+[guided setup/status path](../docs/design/aws-keys.md#observed-device-behavior)
 (#0022) was observed
 on the physical iPhone through a durable synthetic-profile rejection and relaunch.
 The enrollment implementation slice remains

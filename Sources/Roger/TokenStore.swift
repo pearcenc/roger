@@ -8,6 +8,7 @@ import OnePasswordCore
 struct TokenStatus: Sendable {
     let enrolledAt: Date
     let invalidated: Bool
+    let credential: VaultCredentialReference
 }
 
 enum TokenFailure: String, Error, LocalizedError {
@@ -17,7 +18,7 @@ enum TokenFailure: String, Error, LocalizedError {
     case invalidated = "The vault token key is invalidated or missing. Enroll a token again."
     case expired = "Replacement approval expired. Return to Settings and tap Replace token again."
     case busy = "A vault operation is already in progress."
-    case policy = "This vault entry is not in phone policy."
+    case staleReview = "The vault entry or token changed. Review the request again."
     case cleanup = "The token record changed, but key cleanup failed. Reopen Roger to finish cleanup."
     var errorDescription: String? { rawValue }
 }
@@ -27,8 +28,9 @@ enum TokenFailure: String, Error, LocalizedError {
 /// Actor reentrancy is explicitly excluded during reads and enrollment changes.
 actor TokenStore {
     private struct Record: Codable, Sendable {
-        let entryID: String
-        let vaultID: String
+        let entry: VaultEntry
+        var entryID: String { entry.id }
+        var vaultID: String { entry.vaultID }
         let generation: UUID
         let enrolledAt: Date
         let ciphertext: Data
@@ -37,22 +39,18 @@ actor TokenStore {
     private let group: String
     private let service: String
     private let keyPrefix: String
-    private let policy: [String: String]
     private var records: [String: Record] = [:]
     private var invalidated = Set<String>()
     private var busy = false
     private var replacement = TokenReplacementAuthorization()
 
-    init(policy: PhonePolicy) throws {
+    init() throws {
         guard let bundle = Bundle.main.bundleIdentifier,
               let group = Bundle.main.object(forInfoDictionaryKey: "RogerKeychainAccessGroup") as? String,
               group.hasSuffix("." + bundle) else { throw TokenFailure.unavailable }
         self.group = group
         service = bundle + ".vault-tokens.v1"
         keyPrefix = bundle + ".vault-token-key.v1."
-        self.policy = Dictionary(uniqueKeysWithValues: policy.hosts.compactMap { host in
-            host.kind == "vault" ? host.vaultId.map { (host.id, $0) } : nil
-        })
     }
 
     func load() throws {
@@ -75,10 +73,7 @@ actor TokenStore {
                   let record = try? JSONDecoder().decode(Record.self, from: data),
                   item[kSecAttrAccount as String] as? String == record.entryID,
                   !record.ciphertext.isEmpty else { throw TokenFailure.unavailable }
-            if policy[record.entryID] != record.vaultID {
-                try deleteRecord(record.entryID)
-                try deleteKey(record.generation)
-            } else { loaded[record.entryID] = record }
+            loaded[record.entryID] = record
         }
         records = loaded
         // Covers interrupted enrollment/replacement, without touching any CA or
@@ -96,7 +91,8 @@ actor TokenStore {
                 if newlyInvalidated { try? await OnePasswordCore.invalidateSession(entryID: record.entryID) }
             }
         }
-        return records.mapValues { TokenStatus(enrolledAt: $0.enrolledAt, invalidated: invalidated.contains($0.entryID)) }
+        return records.mapValues { TokenStatus(enrolledAt: $0.enrolledAt, invalidated: invalidated.contains($0.entryID),
+            credential: .init(entry: $0.entry, generation: $0.generation)) }
     }
 
     private static func currentBiometricState() -> Data? {
@@ -117,13 +113,14 @@ actor TokenStore {
         return replacement.approve(entryID: entryID, generation: record.generation)
     }
 
-    func enroll(_ token: String, entryID: String, replacementPermit: UUID?) async throws {
+    func enroll(_ token: String, entry: VaultEntry, replacementPermit: UUID?) async throws {
         guard !busy else { throw TokenFailure.busy }
-        guard let vault = policy[entryID] else { throw TokenFailure.policy }
+        let entryID = entry.id
         guard ServiceAccountTokenFormat.isValid(token) else { throw TokenFailure.invalid }
         busy = true; defer { busy = false }
         let previous = records[entryID]
         if let previous {
+            guard previous.entry == entry else { throw TokenFailure.staleReview }
             guard replacement.consume(replacementPermit, entryID: entryID, generation: previous.generation) else {
                 throw TokenFailure.expired
             }
@@ -144,7 +141,7 @@ actor TokenStore {
                                                          Data(token.utf8) as CFData, &error) else {
                 throw TokenFailure.unavailable
             }
-            record = Record(entryID: entryID, vaultID: vault, generation: generation,
+            record = Record(entry: entry, generation: generation,
                             enrolledAt: Date(), ciphertext: sealed as Data, biometricState: biometricState)
             try write(record, replacing: previous != nil)
         } catch {
@@ -183,10 +180,12 @@ actor TokenStore {
         replacement.clear()
     }
 
-    func read(entryID: String, vaultID: String, itemID: String?, reason: String) async throws -> Data {
+    func read(credential: VaultCredentialReference, vaultID: String, itemID: String?, reason: String) async throws -> Data {
         guard !busy else { throw TokenFailure.busy }
-        guard policy[entryID] == vaultID else { throw TokenFailure.policy }
+        let entryID = credential.entry.id
         guard let record = records[entryID], !invalidated.contains(entryID) else { throw TokenFailure.invalidated }
+        guard record.entry == credential.entry, record.vaultID == vaultID, record.generation == credential.generation
+        else { throw TokenFailure.staleReview }
         guard let module = Bundle.main.url(forResource: "OnePasswordCore", withExtension: "wasm") else { throw CoreError.other }
         busy = true; defer { busy = false }
         let access = TokenReadAccess(group: group, keyTag: tag(record.generation), ciphertext: record.ciphertext,
@@ -391,12 +390,12 @@ private final class BiometricReply: @unchecked Sendable {
 
 struct OnePasswordVaultReader: VaultReading {
     let store: TokenStore
-    let entryID: String
+    let credential: VaultCredentialReference
     func item(vaultID: String, itemID: String, reason: String) async throws -> VaultItem {
-        try VaultItem.decodeSDKResponse(await store.read(entryID: entryID, vaultID: vaultID, itemID: itemID, reason: reason))
+        try VaultItem.decodeSDKResponse(await store.read(credential: credential, vaultID: vaultID, itemID: itemID, reason: reason))
     }
     func overviews(vaultID: String, reason: String) async throws -> [VaultItemOverview] {
-        try VaultItemOverview.decodeSDKResponse(await store.read(entryID: entryID, vaultID: vaultID, itemID: nil, reason: reason))
+        try VaultItemOverview.decodeSDKResponse(await store.read(credential: credential, vaultID: vaultID, itemID: nil, reason: reason))
     }
 }
 #endif

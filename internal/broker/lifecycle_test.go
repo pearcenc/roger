@@ -60,7 +60,7 @@ func TestRequesterProcessRecoveryAndSignals(t *testing.T) {
 			var methods []string
 			reached := make(chan struct{}, 1)
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/v1/requests" && r.Method == "POST" {
+				if r.URL.Path == "/v2/requests" && r.Method == "POST" {
 					body, err := io.ReadAll(r.Body)
 					if err != nil {
 						t.Error(err)
@@ -85,7 +85,7 @@ func TestRequesterProcessRecoveryAndSignals(t *testing.T) {
 					}
 					return
 				}
-				if strings.HasPrefix(r.URL.Path, "/v1/requests/") {
+				if strings.HasPrefix(r.URL.Path, "/v2/requests/") {
 					mu.Lock()
 					gets++
 					methods = append(methods, r.Method)
@@ -98,7 +98,7 @@ func TestRequesterProcessRecoveryAndSignals(t *testing.T) {
 				b.server.ServeHTTP(w, r)
 			})
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if scenario == "lost-create-response" && r.URL.Path == "/v1/requests" && r.Method == "POST" {
+				if scenario == "lost-create-response" && r.URL.Path == "/v2/requests" && r.Method == "POST" {
 					response := httptest.NewRecorder()
 					handler.ServeHTTP(response, r)
 					// A committed creation with no acknowledgment exercises the actual CLI
@@ -122,7 +122,7 @@ func TestRequesterProcessRecoveryAndSignals(t *testing.T) {
 				t.Fatal(err)
 			}
 			configPath := filepath.Join(directory, "config.json")
-			config := map[string]any{"brokerUrl": server.URL, "requesterId": "test-agent", "identityFile": identity}
+			config := map[string]any{"brokerUrl": server.URL, "requesterId": "test-agent", "identityFile": identity, "sshTargets": map[string]any{"test-host": map[string]any{"address": "127.0.0.1", "port": 2222}}}
 			if err := os.WriteFile(configPath, encoded(t, config), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -156,7 +156,7 @@ func TestRequesterProcessRecoveryAndSignals(t *testing.T) {
 			}
 			if scenario == "lost-create-response" {
 				cert := b.certificate(t, request, 42)
-				requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+request.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &cert})), 200)
+				requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+request.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", Certificate: &cert})), 200)
 			} else {
 				sig := map[string]os.Signal{"SIGINT": os.Interrupt, "SIGTERM": syscall.SIGTERM, "SIGHUP": syscall.SIGHUP}[scenario]
 				if err := command.Process.Signal(sig); err != nil {
@@ -229,8 +229,8 @@ func TestServiceShutdownCancelsLongPoll(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
-	b.server.registry.ManifestDigest = digest(encoded(t, b.config))
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
+	b.server.config.configDigest = digest(encoded(t, b.config))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestServiceShutdownCancelsLongPoll(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- b.server.serve(ctx, listener) }()
-	req := b.signed(t, b.requester, "GET", "/v1/requests/"+r.RequestID+"?wait=30", nil)
+	req := b.signed(t, b.requester, "GET", "/v2/requests/"+r.RequestID+"?wait=30", nil)
 	req.URL.Scheme = "http"
 	req.URL.Host = listener.Addr().String()
 	req.RequestURI = ""
@@ -280,7 +280,7 @@ func TestServiceShutdownCancelsLongPoll(t *testing.T) {
 		t.Fatal("poll connection not closed")
 	}
 	events := auditEvents(t, b.logs.String(), "config.loaded")
-	if len(events) != 1 || events[0]["configDigest"] != b.server.registry.ManifestDigest {
+	if len(events) != 1 || events[0]["configDigest"] != b.server.config.configDigest {
 		t.Fatal(events)
 	}
 	b.server.waitMu.Lock()

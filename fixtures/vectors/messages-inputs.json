@@ -36,7 +36,7 @@
       "body": "",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "GET",
-      "target": "/v1/requests",
+      "target": "/v2/requests",
       "ts": 1794480000
     },
     "name": "ssh-ed25519-empty-path"
@@ -48,7 +48,7 @@
       "body": "",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "GET",
-      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "target": "/v2/requests?wait=30&opaque=%2f%2F+&wait=0",
       "ts": 1794480000
     },
     "name": "ssh-ed25519-empty-query"
@@ -60,7 +60,7 @@
       "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "POST",
-      "target": "/v1/requests",
+      "target": "/v2/requests",
       "ts": 1794480000
     },
     "name": "ssh-ed25519-body-path"
@@ -72,7 +72,7 @@
       "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "POST",
-      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "target": "/v2/requests?wait=30&opaque=%2f%2F+&wait=0",
       "ts": 1794480000
     },
     "name": "ssh-ed25519-body-query"
@@ -84,7 +84,7 @@
       "body": "",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "GET",
-      "target": "/v1/requests",
+      "target": "/v2/requests",
       "ts": 1794480000
     },
     "name": "ecdsa-sha2-nistp256-empty-path"
@@ -96,7 +96,7 @@
       "body": "",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "GET",
-      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "target": "/v2/requests?wait=30&opaque=%2f%2F+&wait=0",
       "ts": 1794480000
     },
     "name": "ecdsa-sha2-nistp256-empty-query"
@@ -108,7 +108,7 @@
       "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "POST",
-      "target": "/v1/requests",
+      "target": "/v2/requests",
       "ts": 1794480000
     },
     "name": "ecdsa-sha2-nistp256-body-path"
@@ -120,7 +120,7 @@
       "body": "eyJ2IjoxLCJyZWFzb24iOiJjYWbDqSJ9",
       "key": "SHA256:6A/u0kR4o89vqNnhvSfqluS7/S3inQKurkdn3Ouo+EI",
       "method": "POST",
-      "target": "/v1/requests?wait=30&opaque=%2f%2F+&wait=0",
+      "target": "/v2/requests?wait=30&opaque=%2f%2F+&wait=0",
       "ts": 1794480000
     },
     "name": "ecdsa-sha2-nistp256-body-query"

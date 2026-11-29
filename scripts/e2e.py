@@ -39,6 +39,7 @@ def up(origin):
     config = json.loads((STATE / 'roger.json').read_text())
     config.pop('offlineManifest', None)
     config['brokerUrl'] = origin
+    config['sshTargets'] = {name: {'address': '127.0.0.1', 'port': 2222} for name in ('e2e-sshd', 'e2e-other', 'e2e-recovery')}
     (STATE / 'roger.json').write_text(json.dumps(config, indent=2) + '\n')
     if not (STATE / 'identity').exists():
         run(['build/roger', '--config', STATE / 'roger.json', 'identity', 'init'])
@@ -75,23 +76,17 @@ def up(origin):
                   '-o', f'UserKnownHostsFile={STATE}/known_hosts', '-o', 'GlobalKnownHostsFile=none',
                   '-p', '2222', 'recovery@127.0.0.1', 'echo $SSH_CONNECTION'], True).split()[0]
     config = json.loads((STATE / 'roger.json').read_text())
-    config['sourceAddresses'] = {h: [source + '/32'] for h in ['e2e-sshd', 'e2e-other']}
+    for host in ('e2e-sshd', 'e2e-other'):
+        config['sshTargets'][host]['sourceAddresses'] = [source + '/32']
     (STATE / 'roger.json').write_text(json.dumps(config, indent=2) + '\n')
-    write_new(STATE / 'policy.json', {'v': 1, 'requesters': [],
-        'hosts': [{'id': h, 'name': h, 'kind': 'ssh', 'requesters': []}
-                  for h in ['e2e-sshd', 'e2e-other']]})
     print(f'Recovery login passed. Observed source: {source}/32')
     prepare_broker(origin)
-    print('Build with POLICY_FILE=e2e/current/policy.json and APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve and register Roger in Settings; a fresh database accepts its first phone automatically. Additional phones require a pairing window. Compare the CA fingerprint and explicitly enroll it as documented in docs/testing/device.md. Then run roger register with the scenario config and approve its hosts on the phone before requesting SSH.')
+    print('Build with APNS_ENVIRONMENT="". Start the broker behind Tailscale Serve and register Roger in Settings; a fresh database accepts its first phone automatically. Compare the CA fingerprint and explicitly enroll it as documented in docs/testing/device.md. Then run roger register with the scenario config and approve its fingerprint on the phone before requesting SSH.')
 
 
 def prepare_broker(origin):
-    hosts = [
-        {'id': h, 'name': h, 'kind': 'ssh', 'address': '127.0.0.1', 'port': 2222,
-         'accounts': ['agent-ops', 'other-user']}
-        for h in ['e2e-sshd', 'e2e-other']]
     write_new(STATE / 'broker.json', {'brokerId': 'roger-test', 'advertisedOrigin': origin,
-        'listen': '127.0.0.1:8767', 'stateDir': str(STATE / 'broker-state'), 'hosts': hosts,
+        'listen': '127.0.0.1:8767', 'stateDir': str(STATE / 'broker-state'),
         'limits': {'pendingPerRequester': 5, 'pendingTotal': 100, 'createPerMinute': 20}, 'apns': {'enabled': False}, 'log': {'level': 'info'}})
     run(['go', 'build', '-o', 'build/roger-broker', './cmd/roger-broker'])
 
@@ -101,7 +96,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--origin', help='exact Tailscale HTTPS origin for a fresh scenario')
-    parser.add_argument('command', choices=['up', 'serve', 'pair', 'request', 'collect', 'down'])
+    parser.add_argument('command', choices=['up', 'serve', 'request', 'collect', 'down'])
     parser.add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command == 'up':
@@ -110,7 +105,7 @@ def main():
             status = json.loads(run(['tailscale', 'status', '--json'], True))
             origin = 'https://' + status['Self']['DNSName'].rstrip('.') + ':8445'
         up(origin)
-    elif args.command in ('serve', 'pair'):
+    elif args.command == 'serve':
         if not (STATE / 'broker.json').exists():
             raise ValueError('run up first or supply the private scenario configuration')
         run(['go', 'build', '-o', 'build/roger-broker', './cmd/roger-broker'])

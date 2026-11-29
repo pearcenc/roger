@@ -153,7 +153,7 @@ func (s *Server) sendPush(ctx context.Context, id string) {
 
 func (s *Server) requestRoutedTo(ctx context.Context, request storedRequest) bool {
 	if !strings.HasPrefix(request.HostID, awsTargetPrefix) {
-		return s.hostRoutedTo(ctx, request.HostID, request.PhoneID)
+		return phoneAvailable(ctx, s.store, request.PhoneID)
 	}
 	var active int
 	err := s.store.read.QueryRowContext(ctx, `SELECT count(*) FROM requester_enrollments e JOIN phones p ON p.id=e.phone_id

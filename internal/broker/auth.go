@@ -14,7 +14,6 @@ import (
 
 type caller struct {
 	RequesterID, PhoneID, CAFingerprint string
-	Requester                           requester
 	Enrollment                          *enrolledRequester
 }
 type callerKey struct{}
@@ -57,10 +56,6 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, body []byte,
 		blob = key.Marshal()
 		identity.RequesterID = enrolled.ID
 		identity.Enrollment = &enrolled
-		identity.Requester = requester{ID: enrolled.ID, PublicKey: enrolled.PublicKey}
-		for _, host := range enrolled.Hosts {
-			identity.Requester.Access = append(identity.Requester.Access, access{Host: host})
-		}
 	} else {
 		transport, ca, _, err := s.store.phone(ctx, fingerprint)
 		if err != nil {

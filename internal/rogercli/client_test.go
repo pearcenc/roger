@@ -2,7 +2,8 @@ package rogercli
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -79,7 +80,7 @@ func TestSignedHTTPAndRedirectRejection(t *testing.T) {
 		if r.URL.Path == "/should-not-follow" {
 			t.Error("redirect followed")
 		}
-		_, _ = io.WriteString(w, `{"v":1,"manifestDigest":"SHA256:test","hosts":[]}`)
+		_, _ = io.WriteString(w, `{"v":1,"caFingerprint":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`)
 	}))
 	defer server.Close()
 	c.BrokerURL = server.URL
@@ -88,11 +89,11 @@ func TestSignedHTTPAndRedirectRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.client = &http.Client{Transport: server.Client().Transport, Timeout: time.Second, CheckRedirect: client.client.CheckRedirect}
-	var catalog api.Hosts
-	if err = client.call(t.Context(), "GET", "/v1/hosts?x=1", nil, &catalog); err != nil {
+	var authority api.Authority
+	if err = client.call(t.Context(), "GET", "/v2/authority?x=1", nil, &authority); err != nil {
 		t.Fatal(err)
 	}
-	if err = client.call(t.Context(), "GET", "/redirect", nil, &catalog); err == nil {
+	if err = client.call(t.Context(), "GET", "/redirect", nil, &authority); err == nil {
 		t.Fatal("redirect accepted")
 	}
 	if _, err = os.Stat(path); err != nil {
@@ -114,9 +115,9 @@ func TestOnlineDenialAndLeafCleanup(t *testing.T) {
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == "GET" && r.URL.Path == "/v1/hosts":
-			_, _ = io.WriteString(w, `{"v":1,"manifestDigest":"SHA256:test","hosts":[{"id":"test-host","name":"Test","kind":"ssh","address":"127.0.0.1","port":2222,"accounts":["agent"]}]}`)
-		case r.Method == "POST" && r.URL.Path == "/v1/requests":
+		case r.Method == "GET" && r.URL.Path == "/v2/authority":
+			_, _ = io.WriteString(w, `{"v":1,"caFingerprint":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`)
+		case r.Method == "POST" && r.URL.Path == "/v2/requests":
 			var err error
 			creation, err = io.ReadAll(r.Body)
 			if err != nil {
@@ -130,7 +131,7 @@ func TestOnlineDenialAndLeafCleanup(t *testing.T) {
 				return
 			}
 			_, _ = fmt.Fprintf(w, `{"v":1,"requestId":%q,"state":"pending","createdAt":%d,"expiresAt":%d}`, saved.RequestID, saved.CreatedAt, saved.ExpiresAt)
-		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/requests/"):
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v2/requests/"):
 			note := "change direction\u001b[31m"
 			body, err := json.Marshal(api.State{V: 1, RequestID: saved.RequestID, State: "denied", CreatedAt: saved.CreatedAt, ExpiresAt: saved.ExpiresAt, DenialCode: "user_denied", DenialReason: &note})
 			if err != nil {
@@ -203,6 +204,74 @@ func TestNoSourceMakesNoNetworkRequest(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestBrokerOutageBlocksCachedSSHAndReadyStatus(t *testing.T) {
+	path, c := testConfig(t)
+	if err := identity(c, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("closed broker handled a request")
+	}))
+	c.BrokerURL = server.URL
+	client, err := newBrokerClient(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.client = server.Client()
+	server.Close()
+	root := runtimeDir(path)
+	if err = sweep(root, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	options := requestOptions{account: "agent", duration: 20 * time.Minute, timeout: time.Minute, sources: []string{"192.0.2.9/32"}}
+	request, _, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host"}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := readFile(filepath.Join(directory, "identity"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := ssh.ParsePrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := ssh.NewSignerFromKey(caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &ssh.Certificate{
+		Key: leaf.PublicKey(), Serial: 1, CertType: ssh.UserCert, KeyId: "roger:" + request.RequestID,
+		ValidAfter: request.CreatedAt - wire.CertificateBackdateSeconds, ValidBefore: request.CreatedAt + uint64(request.DurationSeconds),
+		ValidPrincipals: []string{"test-host:agent"},
+		Permissions: ssh.Permissions{CriticalOptions: map[string]string{"source-address": "192.0.2.9/32"},
+			Extensions: map[string]string{"permit-pty": ""}},
+	}
+	if err = cert.SignCert(rand.Reader, ca); err != nil {
+		t.Fatal(err)
+	}
+	if err = atomicWrite(filepath.Join(directory, "identity-cert.pub"), ssh.MarshalAuthorizedKey(cert)); err != nil {
+		t.Fatal(err)
+	}
+	if err = writeState(directory, accessRecord{Request: request, State: "ready", ValidBefore: cert.ValidBefore}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := findCachedAccess(root, c, "test-host", options, ssh.FingerprintSHA256(ca.PublicKey())); !ok {
+		t.Fatal("test did not produce a reusable certificate")
+	}
+	var out, stderr bytes.Buffer
+	if code := accessStatus(t.Context(), c, root, request.RequestID, &out, &stderr, client); code != 5 || out.Len() != 0 {
+		t.Fatalf("access reported during outage: %d %s %s", code, out.String(), stderr.String())
+	}
+	if code := onlineWithClient(t.Context(), c, root, []string{"ssh", "test-host"}, &out, &stderr, client); code != 5 || out.Len() != 0 {
+		t.Fatalf("ssh did not stop at broker outage: %d %s %s", code, out.String(), stderr.String())
+	}
+}
 func TestCertificateRejectionRemovesOnlineLeaf(t *testing.T) {
 	for _, scenario := range []string{"wrong-leaf", "wrong-id", "host-type", "expired", "future", "unparseable"} {
 		t.Run(scenario, func(t *testing.T) { t.Parallel(); testCertificateRejectionRemovesOnlineLeaf(t, scenario) })
@@ -214,7 +283,7 @@ func testCertificateRejectionRemovesOnlineLeaf(t *testing.T, scenario string) {
 	if err := identity(c, &out); err != nil {
 		t.Fatal(err)
 	}
-	_, caPrivate, err := ed25519.GenerateKey(rand.Reader)
+	caPrivate, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,9 +294,9 @@ func testCertificateRejectionRemovesOnlineLeaf(t *testing.T, scenario string) {
 	var saved api.CertificateRequest
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/v1/hosts":
-			_, _ = io.WriteString(w, `{"v":1,"manifestDigest":"x","hosts":[{"id":"test-host","name":"Test","kind":"ssh","address":"127.0.0.1","port":22}]}`)
-		case "/v1/requests":
+		case "/v2/authority":
+			_ = json.NewEncoder(w).Encode(api.Authority{V: 1, CAFingerprint: ssh.FingerprintSHA256(ca.PublicKey())})
+		case "/v2/requests":
 			b, err := io.ReadAll(r.Body)
 			if err != nil {
 				t.Error(err)
@@ -317,8 +386,8 @@ func TestOnlineExpiryAndNetworkExitCodes(t *testing.T) {
 					io.WriteString(w, `{"error":{"code":"forbidden","message":"forbidden"}}`)
 					return
 				}
-				if r.URL.Path == "/v1/hosts" {
-					io.WriteString(w, `{"v":1,"manifestDigest":"test","hosts":[{"id":"test-host","name":"Test","kind":"ssh","address":"127.0.0.1","port":22}]}`)
+				if r.URL.Path == "/v2/authority" {
+					_, _ = io.WriteString(w, `{"v":1,"caFingerprint":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`)
 					return
 				}
 				body, err := io.ReadAll(r.Body)

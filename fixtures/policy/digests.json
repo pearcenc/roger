@@ -1,8 +1,0 @@
-{
-  "1-vaults.json": "SHA256:lRIyCZ/CKTyEdKv8/VYsIbaYE52KmXVZp65WqwO/5OQ",
-  "2-vaults.json": "SHA256:X24vTzlAxB4IUQhdJmf2t28L6tmYs7N+FbCynnK7oeY",
-  "absent.json": "SHA256:IbtQsqFR6wBKZOUakRdH9VVcEuSJzv1RmsfEI2z0nEM",
-  "empty.json": "SHA256:slXpP2xM/t8VrT0CgclzA8TDy5I8cXOZzaeRI96i6h4",
-  "null.json": "SHA256:OnyA/XMSQnfz6Hp2MaskI3J+X2qzu2vdn3WtjtJTioE",
-  "populated.json": "SHA256:KPulH6XccX+8riyNi/yP1ZnCSXF7ItlhgfxTB8Y/tD4"
-}

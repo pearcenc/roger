@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -17,23 +15,21 @@ import (
 
 type enrolledRequester struct {
 	api.Enrollment
-	PhoneID  string
 	Decision []byte
 }
 
 func scanEnrollment(row interface{ Scan(...any) error }) (enrolledRequester, error) {
 	var e enrolledRequester
-	var hosts []byte
-	err := row.Scan(&e.ID, &e.Label, &e.PublicKey, &e.Fingerprint, &e.State, &e.PhoneID, &hosts, &e.Decision)
+	err := row.Scan(&e.ID, &e.Label, &e.PublicKey, &e.Fingerprint, &e.State, &e.Decision, &e.ExpiresAt)
 	e.V = 1
-	e.Hosts = []string{}
-	if err == nil && len(hosts) > 0 {
-		err = json.Unmarshal(hosts, &e.Hosts)
-	}
 	return e, err
 }
 
-const enrollmentColumns = "id,label,public_key,fingerprint,state,phone_id,hosts,decision"
+const enrollmentColumns = "id,label,public_key,fingerprint,state,decision,expires"
+
+const enrollmentLifetime = 600
+
+var errEnrollmentExpired = errors.New("enrollment expired")
 
 func (s *Store) enrollment(ctx context.Context, fingerprint string) (enrolledRequester, error) {
 	return scanEnrollment(s.read.QueryRowContext(ctx, "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE fingerprint=?", fingerprint))
@@ -63,6 +59,17 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 	fp := ssh.FingerprintSHA256(key)
 	created := false
 	err = s.store.transaction(r.Context(), func(tx *sql.Tx) error {
+		var revoked bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS (SELECT 1 FROM revoked_requesters WHERE fingerprint=?)", fp).Scan(&revoked); err != nil {
+			return err
+		}
+		if revoked {
+			return errForbidden
+		}
+		now := s.now()
+		if _, err := tx.ExecContext(r.Context(), "DELETE FROM requester_enrollments WHERE state='pending' AND expires<=?", now); err != nil {
+			return err
+		}
 		var old []byte
 		err := tx.QueryRowContext(r.Context(), "SELECT body FROM requester_enrollments WHERE id=? OR fingerprint=?", v.ID, fp).Scan(&old)
 		if err == nil {
@@ -74,28 +81,12 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		var phone string
-		rows, err := tx.QueryContext(r.Context(), "SELECT id FROM phones WHERE revoked=0 AND (?='' OR ca_fingerprint=?)", v.CAFingerprint, v.CAFingerprint)
-		if err != nil {
-			return err
-		}
-		count := 0
-		for rows.Next() {
-			if err = rows.Scan(&phone); err != nil {
-				break
-			}
-			count++
-		}
-		rowErr := rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		if rowErr != nil {
-			return rowErr
-		}
-		if count != 1 {
+		_, err = routedPhone(r.Context(), tx)
+		if errors.Is(err, sql.ErrNoRows) {
 			return errForbidden
+		}
+		if err != nil {
+			return err
 		}
 		var pending int
 		if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM requester_enrollments WHERE state='pending'").Scan(&pending); err != nil {
@@ -104,7 +95,7 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 		if pending >= s.config.Limits.PendingTotal {
 			return errRateLimited
 		}
-		_, err = tx.ExecContext(r.Context(), "INSERT INTO requester_enrollments(id,label,public_key,fingerprint,phone_id,body,state,hosts) VALUES (?,?,?,?,?,?,'pending','[]')", v.ID, v.Label, v.PublicKey, fp, phone, body)
+		_, err = tx.ExecContext(r.Context(), "INSERT INTO requester_enrollments(id,label,public_key,fingerprint,body,state,expires) VALUES (?,?,?,?,?,'pending',?)", v.ID, v.Label, v.PublicKey, fp, body, now+enrollmentLifetime)
 		created = err == nil
 		return err
 	})
@@ -124,6 +115,8 @@ func (s *Server) registerRequester(w http.ResponseWriter, r *http.Request, body 
 }
 func enrollmentProblem(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errEnrollmentExpired):
+		problem(w, 409, "enrollment_expired", "")
 	case errors.Is(err, errConflict):
 		problem(w, 409, "conflict", "")
 	case errors.Is(err, errForbidden):
@@ -149,7 +142,7 @@ func (s *Server) enrollments(w http.ResponseWriter, r *http.Request) {
 		problem(w, 403, "forbidden", "")
 		return
 	}
-	rows, err := s.store.read.QueryContext(r.Context(), "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE phone_id=? AND state='pending' ORDER BY id LIMIT 50", c.PhoneID)
+	rows, err := s.store.read.QueryContext(r.Context(), "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE state='pending' AND expires>? ORDER BY id LIMIT 50", s.now())
 	if err != nil {
 		problem(w, 500, "internal", "")
 		return
@@ -182,27 +175,16 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 		decodeProblem(w, err)
 		return
 	}
-	if d.Hosts == nil || (d.Decision != "approved" && d.Decision != "denied") || (d.Decision == "approved" && len(d.Hosts) == 0) || (d.Decision == "denied" && len(d.Hosts) != 0) {
+	if !authFingerprint(d.Fingerprint) || d.ExpiresAt == 0 || (d.Decision != "approved" && d.Decision != "denied") {
 		problem(w, 400, "bad_request", "")
 		return
-	}
-	if !sort.StringsAreSorted(d.Hosts) {
-		problem(w, 400, "bad_request", "")
-		return
-	}
-	for i, h := range d.Hosts {
-		_, ok := s.registry.Hosts[h]
-		if !ok || !s.hostRoutedTo(r.Context(), h, c.PhoneID) || (i > 0 && h == d.Hosts[i-1]) {
-			problem(w, 403, "forbidden", "")
-			return
-		}
 	}
 	var saved enrolledRequester
 	changed := false
 	err := s.store.transaction(r.Context(), func(tx *sql.Tx) error {
-		e, err := scanEnrollment(tx.QueryRowContext(r.Context(), "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE id=? AND phone_id=?", r.PathValue("id"), c.PhoneID))
+		e, err := scanEnrollment(tx.QueryRowContext(r.Context(), "SELECT "+enrollmentColumns+" FROM requester_enrollments WHERE id=? AND fingerprint=? AND expires=?", r.PathValue("id"), d.Fingerprint, d.ExpiresAt))
 		if errors.Is(err, sql.ErrNoRows) {
-			return errForbidden
+			return errEnrollmentExpired
 		}
 		if err != nil {
 			return err
@@ -214,14 +196,12 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 			saved = e
 			return nil
 		}
-		hosts, err := json.Marshal(d.Hosts)
-		if err != nil {
-			return err
+		if e.ExpiresAt <= s.now() {
+			return errEnrollmentExpired
 		}
-		_, err = tx.ExecContext(r.Context(), "UPDATE requester_enrollments SET state=?,hosts=?,decision=? WHERE id=? AND state='pending'", d.Decision, hosts, body, e.ID)
+		_, err = tx.ExecContext(r.Context(), "UPDATE requester_enrollments SET state=?,decision=? WHERE id=? AND state='pending'", d.Decision, body, e.ID)
 		changed = err == nil
 		e.State = d.Decision
-		e.Hosts = d.Hosts
 		saved = e
 		return err
 	})
@@ -235,10 +215,81 @@ func (s *Server) decideEnrollment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, saved.Enrollment)
 }
 
-// Dynamic grants belong to their approving phone, even if host routing changes.
-func (s *Server) dynamicHostAllowed(ctx context.Context, c caller, host string) bool {
-	if c.Enrollment == nil {
-		return true
+// Revocation commits with queue cleanup. Retaining the key fingerprint prevents
+// registration under either the same or a different requester ID.
+func (s *Server) revokeRequester(w http.ResponseWriter, r *http.Request) {
+	c := identity(r)
+	if c.PhoneID == "" {
+		problem(w, 403, "forbidden", "")
+		return
 	}
-	return s.hostRoutedTo(ctx, host, c.Enrollment.PhoneID)
+	var v api.RequesterRevocation
+	if err := api.DecodeV1(requestBody(r), &v); err != nil {
+		decodeProblem(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	if !idPattern.MatchString(id) || !authFingerprint(v.Fingerprint) {
+		problem(w, 400, "bad_request", "")
+		return
+	}
+	var expired []string
+	var changed bool
+	err := s.store.transaction(r.Context(), func(tx *sql.Tx) error {
+		var state string
+		err := tx.QueryRowContext(r.Context(), "SELECT state FROM requester_enrollments WHERE id=? AND fingerprint=?", id, v.Fingerprint).Scan(&state)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var revoked bool
+		if err = tx.QueryRowContext(r.Context(), "SELECT EXISTS (SELECT 1 FROM revoked_requesters WHERE fingerprint=?)", v.Fingerprint).Scan(&revoked); err != nil || revoked {
+			return err
+		}
+		if _, err = tx.ExecContext(r.Context(), "INSERT INTO revoked_requesters(fingerprint) VALUES (?)", v.Fingerprint); err != nil {
+			return err
+		}
+		changed = true
+		if state != "approved" && state != "pending" {
+			return nil
+		}
+		if _, err = tx.ExecContext(r.Context(), "UPDATE requester_enrollments SET state='denied',decision=NULL WHERE id=? AND fingerprint=?", id, v.Fingerprint); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(r.Context(), "UPDATE requests SET state='expired',decided=? WHERE requester_id=? AND state='pending' RETURNING id", s.now(), id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var requestID string
+			if err = rows.Scan(&requestID); err != nil {
+				return err
+			}
+			expired = append(expired, requestID)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		enrollmentProblem(w, err)
+		return
+	}
+	if changed {
+		s.audit(r.Context(), "requester.revoked", "revoked", auditFields{RequesterID: id, RequesterFingerprint: v.Fingerprint, ApproverFingerprint: c.PhoneID})
+		for _, requestID := range expired {
+			s.notify(requestID)
+		}
+	}
+	writeJSON(w, 200, struct {
+		V int `json:"v"`
+	}{V: 1})
+}
+
+type enrollmentQuery interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func requesterActive(ctx context.Context, db enrollmentQuery, id, fingerprint string) (bool, error) {
+	var active bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM requester_enrollments WHERE id=? AND fingerprint=? AND state='approved')", id, fingerprint).Scan(&active)
+	return active, err
 }

@@ -24,14 +24,11 @@ import (
 func secretBroker(t *testing.T) *testBroker {
 	t.Helper()
 	b := setupBroker(t)
-	h := api.Host{ID: "test-vault", Name: "Synthetic vault", Kind: "vault"}
-	b.config.Hosts = append(b.config.Hosts, h)
-	b.server.registry.Hosts[h.ID] = h
 	b.register(t)
 	b.requester = makeKey(t, false)
 	enrollment := api.RequesterRegistration{V: 1, ID: "secret-agent", Label: "Secret agent", PublicKey: string(ssh.MarshalAuthorizedKey(b.requester.signer.PublicKey()))}
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requesters", encoded(t, enrollment)), 200)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/enrollments/secret-agent/result", encoded(t, api.EnrollmentDecision{V: 1, Decision: "approved", Hosts: []string{"test-vault"}})), 200)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requesters", encoded(t, enrollment)), 200)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/enrollments/secret-agent/result", encoded(t, api.EnrollmentDecision{V: 1, ExpiresAt: b.clock.Load() + enrollmentLifetime, Fingerprint: ssh.FingerprintSHA256(b.requester.signer.PublicKey()), Decision: "approved"})), 200)
 	return b
 }
 
@@ -53,6 +50,7 @@ func (b *testBroker) secret(t *testing.T, id string, item bool) (api.SecretReque
 
 func (b *testBroker) signSecret(t *testing.T, r *api.SecretRequest) {
 	t.Helper()
+	r.Operation = r.ExpectedOperation()
 	i, err := intents.Secret(*r, b.config.AdvertisedOrigin)
 	if err != nil {
 		t.Fatal(err)
@@ -70,9 +68,9 @@ func TestSecretQueueDurabilityPrivacyAndExpiry(t *testing.T) {
 			b := secretBroker(t)
 			r, key := b.secret(t, "a", item)
 			body := encoded(t, r)
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 201)
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", body), 200)
-			review := b.call(t, b.phone, "GET", "/v1/approvals/"+r.RequestID, nil)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", body), 201)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", body), 200)
+			review := b.call(t, b.phone, "GET", "/v2/approvals/"+r.RequestID, nil)
 			requireCode(t, review, 200)
 			var approval api.Approval
 			if err := json.Unmarshal(review.Body.Bytes(), &approval); err != nil || !bytes.Equal(approval.Request, body) {
@@ -85,12 +83,17 @@ func TestSecretQueueDurabilityPrivacyAndExpiry(t *testing.T) {
 			}
 			result := base64.StdEncoding.EncodeToString(cipher)
 			d := api.Decision{V: 1, Decision: "approved", SealedResult: &result}
-			target := "/v1/approvals/" + r.RequestID + "/result"
+			target := "/v2/approvals/" + r.RequestID + "/result"
 			requireCode(t, b.call(t, b.phone, "POST", target, encoded(t, d)), 200)
 			restartBroker(t, b)
 			requireCode(t, b.call(t, b.phone, "POST", target, encoded(t, d)), 200)
-			response := b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID, nil)
+			response := b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID, nil)
 			requireCode(t, response, 200)
+			retry := b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID, nil)
+			requireCode(t, retry, 200)
+			if !bytes.Equal(response.Body.Bytes(), retry.Body.Bytes()) {
+				t.Fatal("retry after losing a GET response changed the released result")
+			}
 			var state api.State
 			if err := json.Unmarshal(response.Body.Bytes(), &state); err != nil || state.State != "released" || state.SealedResult != result || state.Certificate != "" {
 				t.Fatal("missing sealed artifact", err)
@@ -103,7 +106,7 @@ func TestSecretQueueDurabilityPrivacyAndExpiry(t *testing.T) {
 			d.SealedResult = &changed
 			requireCode(t, b.call(t, b.phone, "POST", target, encoded(t, d)), 409)
 			other := makeKey(t, false)
-			requireCode(t, b.call(t, other, "GET", "/v1/requests/"+r.RequestID, nil), 401)
+			requireCode(t, b.call(t, other, "GET", "/v2/requests/"+r.RequestID, nil), 401)
 			stored, err := b.store.getRequest(t.Context(), r.RequestID)
 			if err != nil || bytes.Contains(stored.Decision, []byte(result)) || stored.SealedDigest.String != digest(cipher) {
 				t.Fatal("duplicate artifact or missing digest", err)
@@ -138,7 +141,7 @@ func TestSecretQueueDurabilityPrivacyAndExpiry(t *testing.T) {
 				}
 			}
 			b.clock.Store(r.ExpiresAt)
-			response = b.call(t, b.requester, "GET", "/v1/requests/"+r.RequestID, nil)
+			response = b.call(t, b.requester, "GET", "/v2/requests/"+r.RequestID, nil)
 			requireCode(t, response, 200)
 			if err := json.Unmarshal(response.Body.Bytes(), &state); err != nil {
 				t.Fatal(err)
@@ -161,44 +164,58 @@ func TestSecretQueueDurabilityPrivacyAndExpiry(t *testing.T) {
 	}
 }
 
+func TestRevokedRequesterCannotRetrieveReleasedSecret(t *testing.T) {
+	b := secretBroker(t)
+	r, _ := b.secret(t, "a", false)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
+	result := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 49))
+	decision := api.Decision{V: 1, Decision: "approved", SealedResult: &result}
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, decision)), 200)
+	target := "/v2/requests/" + r.RequestID
+	requireCode(t, b.call(t, b.requester, "GET", target, nil), 200)
+	revocation := api.RequesterRevocation{V: 1, Fingerprint: ssh.FingerprintSHA256(b.requester.signer.PublicKey())}
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/enrollments/secret-agent/revoke", encoded(t, revocation)), 200)
+	response := b.call(t, b.requester, "GET", target, nil)
+	requireCode(t, response, 403)
+	if bytes.Contains(response.Body.Bytes(), []byte(result)) {
+		t.Fatal("revoked requester received sealed bytes")
+	}
+}
+
 func TestSecretOwnerAndPhoneAuthorization(t *testing.T) {
 	b := secretBroker(t)
 	r, _ := b.secret(t, "a", false)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	other := makeKey(t, false)
 	e := api.RequesterRegistration{V: 1, ID: "other-owner", Label: "Other", PublicKey: string(ssh.MarshalAuthorizedKey(other.signer.PublicKey()))}
-	requireCode(t, b.call(t, other, "POST", "/v1/requesters", encoded(t, e)), 200)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/enrollments/other-owner/result", encoded(t, api.EnrollmentDecision{V: 1, Decision: "approved", Hosts: []string{"test-vault"}})), 200)
+	requireCode(t, b.call(t, other, "POST", "/v2/requesters", encoded(t, e)), 200)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/enrollments/other-owner/result", encoded(t, api.EnrollmentDecision{V: 1, ExpiresAt: b.clock.Load() + enrollmentLifetime, Fingerprint: ssh.FingerprintSHA256(other.signer.PublicKey()), Decision: "approved"})), 200)
 	phone, ca := makeKey(t, true), makeKey(t, true)
-	if _, err := b.store.write.ExecContext(t.Context(), "INSERT INTO setup_windows(id,expires) VALUES ('other-phone',1300)"); err != nil {
-		t.Fatal(err)
-	}
-	requireCode(t, b.call(t, phone, "POST", "/v1/phones", registration(t, phone, ca)), 200)
+	requireCode(t, b.call(t, phone, "POST", "/v2/phones", registration(t, phone, ca)), 403)
 	value := base64.StdEncoding.EncodeToString(make([]byte, 49))
 	decision := encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})
-	target := "/v1/approvals/" + r.RequestID + "/result"
-	requireCode(t, b.call(t, phone, "POST", target, decision), 404)
+	target := "/v2/approvals/" + r.RequestID + "/result"
+	requireCode(t, b.call(t, phone, "POST", target, decision), 401)
 	requireCode(t, b.call(t, b.requester, "POST", target, decision), 403)
-	requireCode(t, b.call(t, other, "GET", "/v1/requests/"+r.RequestID, nil), 404)
+	requireCode(t, b.call(t, other, "GET", "/v2/requests/"+r.RequestID, nil), 404)
 	requireCode(t, b.call(t, b.phone, "POST", target, decision), 200)
-	requireCode(t, b.call(t, other, "GET", "/v1/requests/"+r.RequestID, nil), 404)
+	requireCode(t, b.call(t, other, "GET", "/v2/requests/"+r.RequestID, nil), 404)
 }
 
 func TestResultKindCannotChangeAfterCreation(t *testing.T) {
 	b := setupBroker(t)
 	b.register(t)
 	r := b.request(t, "a")
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
-	b.server.registry.Hosts[r.HostID] = api.Host{ID: r.HostID, Kind: "vault"}
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	value := base64.StdEncoding.EncodeToString(make([]byte, 49))
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})), 400)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})), 400)
 	stored, err := b.store.getRequest(t.Context(), r.RequestID)
 	if err != nil || stored.State != "pending" || len(stored.Sealed) != 0 {
 		t.Fatal("changed kind released old request", err)
 	}
 }
 
-func TestSecretRequestValidationAndGrants(t *testing.T) {
+func TestSecretRequestValidationAndRegisteredAccess(t *testing.T) {
 	b := secretBroker(t)
 	r, _ := b.secret(t, "b", true)
 	var original map[string]any
@@ -216,7 +233,7 @@ func TestSecretRequestValidationAndGrants(t *testing.T) {
 			} else {
 				delete(value, field)
 			}
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, value)), 400)
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, value)), 400)
 		}
 	}
 	for _, field := range []string{"publicKey", "account", "sourceAddresses", "durationSeconds"} {
@@ -225,7 +242,7 @@ func TestSecretRequestValidationAndGrants(t *testing.T) {
 			value[k] = v
 		}
 		value[field] = nil
-		requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, value)), 400)
+		requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, value)), 400)
 	}
 	for _, edit := range []func(map[string]any){
 		func(v map[string]any) { delete(v, "itemName") }, func(v map[string]any) { delete(v, "itemId") },
@@ -239,25 +256,25 @@ func TestSecretRequestValidationAndGrants(t *testing.T) {
 			value[k] = v
 		}
 		edit(value)
-		requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, value)), 400)
+		requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, value)), 400)
 	}
-	// A known requester with only an SSH grant cannot request this vault.
+	// An approved requester can ask for any vault entry.
 	key := b.requester
 	b.requester = makeKey(t, false)
-	enrollment := api.RequesterRegistration{V: 1, ID: "ungranted", Label: "No vault grant", PublicKey: string(ssh.MarshalAuthorizedKey(b.requester.signer.PublicKey()))}
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requesters", encoded(t, enrollment)), 200)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/enrollments/ungranted/result", encoded(t, api.EnrollmentDecision{V: 1, Decision: "approved", Hosts: []string{"test-host"}})), 200)
+	enrollment := api.RequesterRegistration{V: 1, ID: "ungranted", Label: "New requester", PublicKey: string(ssh.MarshalAuthorizedKey(b.requester.signer.PublicKey()))}
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requesters", encoded(t, enrollment)), 200)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/enrollments/ungranted/result", encoded(t, api.EnrollmentDecision{V: 1, ExpiresAt: b.clock.Load() + enrollmentLifetime, Fingerprint: ssh.FingerprintSHA256(b.requester.signer.PublicKey()), Decision: "approved"})), 200)
 	r.RequesterID = "ungranted"
 	b.signSecret(t, &r)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 403)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	b.requester = key
 }
 
 func TestSecretResultValidationAndPendingExpiry(t *testing.T) {
 	b := secretBroker(t)
 	r, _ := b.secret(t, "c", true)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
-	target := "/v1/approvals/" + r.RequestID + "/result"
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
+	target := "/v2/approvals/" + r.RequestID + "/result"
 	for _, size := range []int{0, 48, 32817} {
 		value := base64.StdEncoding.EncodeToString(make([]byte, size))
 		requireCode(t, b.call(t, b.phone, "POST", target, encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})), 400)
@@ -272,43 +289,30 @@ func TestSecretResultValidationAndPendingExpiry(t *testing.T) {
 	// The broker accepts any bounded opaque bytes; it never attempts to open them.
 	requireCode(t, b.call(t, b.phone, "POST", target, encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})), 200)
 	r, _ = b.secret(t, "d", false)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
 	b.clock.Store(r.ExpiresAt)
-	requireCode(t, b.call(t, b.phone, "POST", "/v1/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})), 409)
+	requireCode(t, b.call(t, b.phone, "POST", "/v2/approvals/"+r.RequestID+"/result", encoded(t, api.Decision{V: 1, Decision: "approved", SealedResult: &value})), 409)
 	stored, err := b.store.getRequest(t.Context(), r.RequestID)
 	if err != nil || stored.State != "expired" || len(stored.Sealed) != 0 {
 		t.Fatal("late result stored", err)
 	}
 }
 
-func TestVaultConfigAndCatalog(t *testing.T) {
+func TestCatalogRoutesAreRemoved(t *testing.T) {
 	b := secretBroker(t)
-	path := filepath.Join(t.TempDir(), "broker.json")
-	if err := os.WriteFile(path, encoded(t, b.config), 0600); err != nil {
-		t.Fatal(err)
+	for _, route := range []struct {
+		method, path string
+		key          testKey
+	}{
+		{"GET", "/v2/hosts", b.requester}, {"GET", "/v2/catalogs/test-vault", b.requester},
+		{"GET", "/v2/catalogs/test-vault/status", b.phone}, {"PUT", "/v2/catalogs/test-vault", b.phone},
+		{"DELETE", "/v2/catalogs/test-vault", b.phone},
+	} {
+		requireCode(t, b.call(t, route.key, route.method, route.path, nil), 404)
 	}
-	if _, err := LoadConfig(path); err != nil {
-		t.Fatal(err)
-	}
-	response := b.call(t, b.requester, "GET", "/v1/hosts", nil)
-	requireCode(t, response, 200)
-	var hosts api.Hosts
-	if err := api.DecodeV1(response.Body.Bytes(), &hosts); err != nil || len(hosts.Hosts) != 1 || hosts.Hosts[0].ID != "test-vault" {
-		t.Fatal("vault grant catalog", err)
-	}
-	for _, forbidden := range []string{"accounts", "address", "port", "caFingerprint"} {
-		if bytes.Contains(response.Body.Bytes(), []byte(`"`+forbidden+`"`)) {
-			t.Fatal("vault catalog has SSH metadata")
-		}
-	}
-	for _, member := range []string{`"address":""`, `"port":0`, `"accounts":null`, `"accounts":[]`, `"vaultId":"provider-vault"`, `"token":"ROGER-CANARY"`} {
-		body := bytes.Replace(encoded(t, b.config), []byte(`"kind":"vault"`), []byte(`"kind":"vault",`+member), 1)
-		if err := os.WriteFile(path, body, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := LoadConfig(path); err == nil {
-			t.Fatal("accepted forbidden vault member", member)
-		}
+	var exists bool
+	if err := b.store.read.QueryRowContext(t.Context(), "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name='metadata_catalogs')").Scan(&exists); err != nil || exists {
+		t.Fatal("catalog storage remains", err)
 	}
 }
 
@@ -317,8 +321,8 @@ func TestSecretDenialsAreKindSpecificAndImmutable(t *testing.T) {
 		t.Run(code, func(t *testing.T) {
 			b := secretBroker(t)
 			r, _ := b.secret(t, "e", true)
-			requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
-			target := "/v1/approvals/" + r.RequestID + "/result"
+			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
+			target := "/v2/approvals/" + r.RequestID + "/result"
 			note := "PRIVATE DENIAL NOTE"
 			d := api.Decision{V: 1, Decision: "denied", DenialCode: &code, DenialReason: &note}
 			requireCode(t, b.call(t, b.phone, "POST", target, encoded(t, d)), 200)
@@ -339,8 +343,8 @@ func TestSecretDenialsAreKindSpecificAndImmutable(t *testing.T) {
 func TestSecretResultAtomicityAndConcurrentDecisions(t *testing.T) {
 	b := secretBroker(t)
 	r, _ := b.secret(t, "f", false)
-	requireCode(t, b.call(t, b.requester, "POST", "/v1/requests", encoded(t, r)), 201)
-	target := "/v1/approvals/" + r.RequestID + "/result"
+	requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)), 201)
+	target := "/v2/approvals/" + r.RequestID + "/result"
 	one, two := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 49)), base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 49))
 	decision := api.Decision{V: 1, Decision: "approved", SealedResult: &one}
 	if _, err := b.store.write.ExecContext(t.Context(), `CREATE TRIGGER refuse_sealed BEFORE INSERT ON artifacts BEGIN SELECT RAISE(ABORT,'PRIVATE STORAGE ERROR'); END`); err != nil {

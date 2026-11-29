@@ -5,7 +5,7 @@ import RogerCore
 extension AppModel {
     /// Settings refresh retries handled queue entries without reopening their review.
     func refreshAWSProposals() async {
-        guard !busy, let client, let origin = configuredOrigin, let awsTrust, let policy else { return }
+        guard !busy, let client, let origin = configuredOrigin, let awsTrust else { return }
         busy = true; defer { busy = false }
         do {
             let ids = try await client.awsProposals()
@@ -18,7 +18,7 @@ extension AppModel {
                     try await client.submitAWSProposal(record)
                 } else {
                     // Untrusted broker data never becomes a review or local trust.
-                    _ = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy, audience: origin, now: now)
+                    _ = try AWSVerifiedProfileProposal(proposal: proposal, requesters: activeRequesters.map(\.identity), audience: origin, now: now)
                     pending.append(proposal)
                 }
             }
@@ -30,11 +30,12 @@ extension AppModel {
         }
     }
     func decideAWSProposal(_ proposal: AWSProfileProposal, decision: String, origin: String, sequence: UInt64) async {
-        guard let policy, configuredOrigin == origin else { return }
+        guard configuredOrigin == origin else { return }
+        let requesters = activeRequesters.map(\.identity)
         let timestamp = now
         let deliver = awsProposals.contains { $0.proposalId == proposal.proposalId }
         await updateAWSTrust {
-            try await $0.decideProposal(proposal, decision: decision, policy: policy,
+            try await $0.decideProposal(proposal, decision: decision, requesters: requesters,
                                        origin: origin, now: timestamp, expectedSequence: sequence)
         }
         guard !awsWritePending, let awsTrust,
@@ -161,8 +162,7 @@ struct AWSSettingsView: View {
                         guard model.configuredOrigin == captured.origin else { self.review = nil; return }
                         do {
                             if let proposal = captured.proposal {
-                                guard let policy = model.policy else { throw ApprovalError.unknownRequester }
-                                _ = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy,
+                                _ = try AWSVerifiedProfileProposal(proposal: proposal, requesters: model.activeRequesters.map(\.identity),
                                                                    audience: captured.origin, now: model.now)
                             }
                             if let proposal = captured.proposal {
@@ -200,8 +200,8 @@ struct AWSSettingsView: View {
                 ForEach(model.awsProposals, id: \.proposalId) { proposal in
                     Button("Review proposal " + proposal.proposalId) {
                         do {
-                            guard let origin = model.configuredOrigin, let policy = model.policy else { return }
-                            let verified = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy, audience: origin, now: model.now)
+                            guard let origin = model.configuredOrigin else { return }
+                            let verified = try AWSVerifiedProfileProposal(proposal: proposal, requesters: model.activeRequesters.map(\.identity), audience: origin, now: model.now)
                             review = .init(profile: verified.profile, origin: origin, sequence: sequence,
                                            proposal: proposal, authorLabel: verified.author.label, authorFingerprint: verified.authorFingerprint)
                         } catch { inputError = "Proposal expired or is no longer trusted." }
@@ -221,8 +221,7 @@ struct AWSSettingsView: View {
                             review = .init(profile: profile, origin: origin, sequence: sequence,
                                            proposal: nil, authorLabel: nil, authorFingerprint: nil)
                         case .proposal(let proposal):
-                            guard let policy = model.policy else { throw ApprovalError.unknownRequester }
-                            let verified = try AWSVerifiedProfileProposal(proposal: proposal, policy: policy,
+                            let verified = try AWSVerifiedProfileProposal(proposal: proposal, requesters: model.activeRequesters.map(\.identity),
                                                                           audience: origin, now: model.now)
                             review = .init(profile: verified.profile, origin: origin, sequence: sequence,
                                            proposal: proposal, authorLabel: verified.author.label,
@@ -246,9 +245,9 @@ struct AWSSettingsView: View {
         if let entry = selected, let profile = try? AWSProfile(entry.profile) {
             let grantCount = entry.grants.filter { grant in
                 guard let key = try? SSHPublicKey(text: grant.publicKey) else { return false }
-                return model.policy?.requesters.contains {
+                return model.activeRequesters.contains {
                     $0.id == grant.requesterId && (try? SSHPublicKey(text: $0.publicKey)) == key
-                } == true
+                }
             }.count
             let status = AWSSetupStatus(profile: profile, origin: entry.origin, sequence: model.awsArchive.sequence,
                                         hasGrant: grantCount > 0, archive: model.awsGenerationArchive, now: model.now)
@@ -291,7 +290,7 @@ struct AWSSettingsView: View {
                 } else {
                     switch status.next {
                     case .grant:
-                        if model.policy?.requesters.isEmpty == false {
+                        if !model.activeRequesters.isEmpty {
                             grantMenu(entry, sequence: model.awsArchive.sequence)
                         } else { Text("Enroll a requester through the broker before granting AWS access.") }
                     case .stage:
@@ -402,7 +401,7 @@ struct AWSSettingsView: View {
 
     private func grantMenu(_ entry: AWSProfileTrust, sequence: UInt64) -> some View {
         Menu("Review a requester grant") {
-            ForEach(model.policy?.requesters ?? [], id: \.id) { requester in
+            ForEach(model.activeRequesters, id: \.id) { requester in
                 Button(DisplayText.sanitize(requester.label + " (" + requester.id + ")")) {
                     if let key = try? SSHPublicKey(text: requester.publicKey) {
                         grantReview = .init(id: requester.id, label: requester.label, key: key,
@@ -410,7 +409,7 @@ struct AWSSettingsView: View {
                     }
                 }
             }
-        }.disabled(disabled || model.policy?.requesters.isEmpty != false)
+        }.disabled(disabled || model.activeRequesters.isEmpty)
     }
 
     private func grantSheet(_ grant: AWSGrantReview) -> some View {
@@ -424,9 +423,9 @@ struct AWSSettingsView: View {
                 Button("Grant requester access") {
                     Task {
                         guard model.configuredOrigin == grant.profile.origin,
-                              model.policy?.requesters.contains(where: {
+                              model.activeRequesters.contains(where: {
                                   $0.id == grant.id && (try? SSHPublicKey(text: $0.publicKey)) == grant.key
-                              }) == true else { grantReview = nil; return }
+                              }) else { grantReview = nil; return }
                         await model.updateAWSTrust {
                             try await $0.grant(AWSGrantedRequester(requesterId: grant.id, publicKey: grant.key),
                                                profileId: grant.profile.profile.profileId,

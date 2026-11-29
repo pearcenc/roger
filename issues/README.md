@@ -5,24 +5,22 @@ Each issue is a Markdown file named
 The filename owns type, importance and state; dependencies use permanent numbers.
 
 See [the tracking process](../docs/issue-tracking.md) for allocation, templates,
-priorities and closure. `NEXT_ID` is the allocator. Specs and README do not carry
+priorities and closure. `NEXT_ID` is the allocator. Engineering docs and README do not carry
 parallel progress lists. Historical work is available through Git.
 
 ## Roadmap
 
 ### Personal SSH access goes live first
 
-1. [Verify SSH recovery, rotation and revocation (#0003)](0003-story-med-new-rotation-revocation-and-recovery.md)
-   after the scheduled SSH features are complete.
-   Before relying on Roger on the first host, verify independent admin access
-   and complete the [per-host SSH rollout checks](../docs/spec/04-ssh-policy-and-hosts.md#4-host-configuration).
+[Verify SSH recovery, rotation and revocation (#0003)](0003-story-med-new-rotation-revocation-and-recovery.md).
+Before relying on Roger on the first host, verify independent admin access and
+complete the [per-host SSH rollout checks](../docs/design/ssh.md#4-host-configuration).
 
-### 1Password and catalog follow-ups
+### 1Password goes live after request-driven approval
 
-1. [Fix stale catalog mutations (#0011)](0011-bug-med-new-catalog-mutation-replay.md).
-2. [Validate phone custody and metadata discovery (#0001)](0001-story-med-new-device-validation.md)
+1. [Validate phone custody and run-time vault approval (#0001)](0001-story-med-new-device-validation.md)
    and [requester privacy and delivery faults (#0002)](0002-story-med-new-requester-privacy-and-fault-validation.md).
-3. [Validate pinned 1Password SDK provider failures (#0010)](0010-story-med-new-provider-failure-validation.md),
+2. [Validate pinned 1Password SDK provider failures (#0010)](0010-story-med-new-provider-failure-validation.md),
    then assess [requester secret-memory cleanup (#0005)](0005-story-med-new-secret-memory-erasure.md)
    and [ciphertext expiry during iOS suspension (#0006)](0006-story-low-new-suspended-ciphertext-expiry.md).
 
@@ -41,10 +39,12 @@ covers [enrollment and anchor reconciliation (#0019)](0019-story-med-paused-aws-
 [denial-note bounds (#0027)](0027-bug-low-paused-aws-denial-note-bounds.md)
 and [HTTPS loopback exploration (#0015)](0015-story-low-paused-https-loopback-callback.md).
 Remaining AWS hardening and Caddy/ACME integration are tracked in #0012.
+The [same-account multi-role profile design (#0038)](0038-story-med-paused-design-same-account-aws-role-selection.md)
+is part of that paused work.
 
 ```sh
 ls issues/[0-9]*-new-*
 ls issues/[0-9]*-paused-*
 ls issues/[0-9]*-bug-*
-rg 'Depends on:.*#0028' issues
+rg 'Depends on:.*#0033' issues
 ```

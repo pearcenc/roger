@@ -5,42 +5,6 @@ import (
 	"log/slog"
 )
 
-type Host struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Kind          string    `json:"kind"`
-	Address       string    `json:"address,omitempty"`
-	Port          int       `json:"port,omitempty"`
-	CAFingerprint string    `json:"caFingerprint,omitempty"`
-	Accounts      *[]string `json:"accounts,omitempty"`
-}
-
-func (h *Host) UnmarshalJSON(data []byte) error {
-	type plain Host
-	var value plain
-	if json.Unmarshal(data, &value) != nil {
-		return ErrInvalid
-	}
-	if value.Kind == "vault" {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(data, &fields) != nil {
-			return ErrInvalid
-		}
-		for _, name := range []string{"address", "port", "accounts"} {
-			if _, ok := fields[name]; ok {
-				return ErrInvalid
-			}
-		}
-	}
-	*h = Host(value)
-	return nil
-}
-
-type Hosts struct {
-	V              int    `json:"v"`
-	ManifestDigest string `json:"manifestDigest"`
-	Hosts          []Host `json:"hosts"`
-}
 type Registration struct {
 	V            int    `json:"v"`
 	DeviceLabel  string `json:"deviceLabel"`
@@ -53,6 +17,10 @@ type Phone struct {
 	CAFingerprint  string `json:"caFingerprint"`
 	ServerTime     uint64 `json:"serverTime,omitempty"`
 	PushConfigured *bool  `json:"pushConfigured,omitempty"`
+}
+type Authority struct {
+	V             int    `json:"v"`
+	CAFingerprint string `json:"caFingerprint"`
 }
 type ApprovalSummary struct {
 	RequestID string `json:"requestId"`

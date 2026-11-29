@@ -47,7 +47,7 @@ class SigningTests(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         (self.root / 'build/Roger.app').mkdir(parents=True)
         for name in ['scripts/signing.swift', 'signing/setup.sh', 'Resources/Roger.entitlements.in',
-                     'Resources/policy.json', 'Resources/Info.plist', 'build.sh', 'internal/version/VERSION']:
+                     'Resources/Info.plist', 'build.sh', 'internal/version/VERSION']:
             shutil.copy2(ROOT / name, self.root / name)
         self.bin = self.root / 'stubs'
         self.bin.mkdir()
@@ -81,7 +81,7 @@ if '--entitlements' in sys.argv:
         self.config = {
             'TEAM_ID': TEAM, 'BUNDLE_ID': BUNDLE, 'DEV_IDENTITY': self.identity,
             'PROVISIONING_PROFILE': str(self.root / 'profile.mobileprovision'), 'DEVICE_ID': DEVICE,
-            'APNS_ENVIRONMENT': 'development', 'POLICY_FILE': str(self.root / 'Resources/policy.json'),
+            'APNS_ENVIRONMENT': 'development',
         }
         self.env = {k: v for k, v in os.environ.items() if k not in self.config}
         self.env.update(self.config)
@@ -164,7 +164,7 @@ if '--entitlements' in sys.argv:
         env = {k: v for k, v in self.env.items() if k not in self.config}
         result = self.call('/bin/bash', 'build.sh', '--install', env=env)
         self.assertFails(result, 'signing/setup.sh')
-        for key in ['TEAM_ID', 'BUNDLE_ID', 'DEV_IDENTITY', 'PROVISIONING_PROFILE', 'DEVICE_ID', 'POLICY_FILE']:
+        for key in ['TEAM_ID', 'BUNDLE_ID', 'DEV_IDENTITY', 'PROVISIONING_PROFILE', 'DEVICE_ID']:
             self.assertIn(key, result.stderr)
 
     def test_environment_overrides_config_even_when_empty(self):
@@ -235,15 +235,15 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
         (self.root / 'build/AppLogo.png').write_bytes(b'synthetic-logo')
         (self.root / 'binary').write_bytes(b'synthetic-executable')
 
-    def test_bundle_copies_policy_exactly_and_removes_stale_core(self):
+    def test_bundle_omits_policy_and_replaces_stale_core(self):
         self.prepare_bundle_inputs()
+        self.stage_vendored_core()
         (self.root / 'build/Roger.app/OnePasswordCore.wasm').write_bytes(b'stale')
         result = self.helper_call('prepare', str(self.root / 'binary'), '27.2')
         self.assertEqual(result.returncode, 0, result.stderr)
         app = self.root / 'build/Roger.app'
-        self.assertEqual((app / 'policy.json').read_bytes(), (self.root / 'Resources/policy.json').read_bytes())
-        self.assertFalse((app / 'OnePasswordCore.wasm').exists())
-        self.assertIn(hashlib.sha256((app / 'policy.json').read_bytes()).hexdigest(), result.stdout)
+        self.assertFalse((app / 'policy.json').exists())
+        self.assertEqual((app / 'OnePasswordCore.wasm').read_bytes(), (self.root / 'third_party/onepassword/core.wasm').read_bytes())
         info = plistlib.loads((app / 'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleDisplayName'], 'Roger')
         self.assertEqual(info['CFBundleShortVersionString'], (self.root / 'internal/version/VERSION').read_text().strip())
@@ -255,8 +255,6 @@ Path('build/icon-info.plist').write_bytes(plistlib.dumps({'CFBundleIconName': 'R
     def test_vault_bundle_includes_verified_core_and_license(self):
         self.prepare_bundle_inputs()
         self.stage_vendored_core()
-        policy = {'v': 1, 'requesters': [], 'hosts': [{'id': 'synthetic-vault', 'kind': 'vault'}]}
-        (self.root / 'Resources/policy.json').write_text(json.dumps(policy))
         result = self.helper_call('prepare', str(self.root / 'binary'), '27.2')
         self.assertEqual(result.returncode, 0, result.stderr)
         app = self.root / 'build/Roger.app'

@@ -33,14 +33,14 @@ access must be available. Linux can verify Go-produced fixtures with
 | Location | Coverage |
 | --- | --- |
 | `Tests/AWSAuthTests/` | Synthetic OIDC registration/token responses, PKCE, exact one-use callbacks, endpoint substitution and cancellation |
-| `Tests/RogerCoreTests/` | Wire/certificate codecs, signatures, policy, approval/history durability, secret projection/sealing, connection and publication adapters |
+| `Tests/RogerCoreTests/` | Wire/certificate codecs, signatures, requester and vault state, approval/history durability, secret projection/sealing and connection adapters |
 | `Tests/OnePasswordCoreTests/` | Module pin, Extism/HTTP limits, fuel/deadline boundaries, fixed errors, session authorization/cache isolation; real pinned core with an intentionally invalid token |
 | `internal/api/`, `internal/wire/`, `internal/sshcert/`, `internal/sealed/` tests | Strict JSON, signed messages, independent certificate verification and HPKE opening |
-| `internal/broker/*_test.go` | SQLite migrations, auth/routing/grants, queues, audit/privacy, pairing/APNs, catalogs, concurrency and fault behavior |
+| `internal/broker/*_test.go` | SQLite migrations, auth and enrollment, queues, audit/privacy, pairing/APNs, retired-route rejection, concurrency and fault behavior |
 | `internal/cli/`, `internal/rogercli/command_test.go`, `internal/broker/cli_test.go` | State-free help/completion, scoped and interspersed flags, usage diagnostics, exact commands, and verbatim child arguments; existing requester/broker suites preserve lifecycle and exit-status compatibility |
 | `internal/rogercli/*_test.go` | Authenticated requester paths, key lifetimes, env/file bindings, redaction, process groups/terminals, signals and discovery |
 | `scripts/tests/` | Synthetic signing/provisioning and build workflow; no Apple account or device |
-| `fixtures/` | Reproducible public parser, policy, SDK and cross-language vectors |
+| `fixtures/` | Reproducible public parser, SDK and cross-language vectors |
 
 The host tests and fake readers do not validate live 1Password credentials,
 Secure Enclave behavior, device biometrics or APNs delivery. Those require
@@ -51,19 +51,33 @@ workspace conventions, see [development cleanup](development-cleanup.md).
 
 ## Reusable manual harnesses
 
+To test direct login without the broker, run
+`ROGER_TEST_OPENSSH=1 go test ./internal/rogercli -run TestExportedCertificateWorksWithOpenSSHOffline`
+on a host with OpenSSH client/server executables and a usable local Unix account.
+The check starts a disposable loopback listener and uses synthetic keys and a
+broker on an ephemeral port. It exports with `roger cert`, closes the broker
+and logs in with OpenSSH using the export and a pinned host key.
+
+For native alias initialization, use `go test ./internal/rogercli -run TestNativeSSHConfig`
+and inspect the effective OpenSSH configuration. For refresh, run
+`ROGER_TEST_OPENSSH=1 go test -race ./internal/rogercli -run 'TestNativeSSHCredential|TestConcurrentNativeSSHRefresh'`.
+This checks real authentication through a stable alias, interruption,
+concurrent refresh, scope rejection and broker outage using disposable
+OpenSSH and synthetic approval state.
+
 - `scripts/interop.sh`: fresh Swift software-CA certificates, independent Go
   checks and real Linux SSH logins in disposable Docker containers. Exercises
   account/source scope, expiry, forwarding and revocation controls. Uses
   temporary synthetic keys, not your phone's CA.
 - `python3 scripts/online-interop.py`: real requester and broker over an isolated
   Tailscale HTTPS route, a Swift software phone and a Docker SSH server. Checks
-  pairing/enrollment, signed intent, delivery/retry and key cleanup without a
+  pairing/enrollment, signed intent, delivery/retry and certificate reuse without a
   physical phone. Requires macOS, Docker and Tailscale; it removes only its own
   route/container and keeps logs under ignored `build/`.
 - `scripts/e2e.sh --origin HTTPS-ORIGIN up`: prepares an owner-only local device
-  scenario, recovery identity, policy and disposable SSH server under
+  scenario, recovery identity and disposable SSH server under
   `e2e/current/`.
-  Its `serve`, `pair`, `request`, `collect` and `down` commands support manual
+  Its `serve`, `request`, `collect` and `down` commands support manual
   verification. For `e2e.sh request`, put any remote command after `--` (for example
   `scripts/e2e.sh request e2e-sshd -- id -un`). Decisions remain explicit phone
   actions. Use fresh isolated
@@ -73,10 +87,41 @@ Retain only useful numeric/metadata summaries of manual runs. Local evidence can
 contain private state; do not add it to Git or recreate dated completion-report
 archives. Record issue outcomes in the closing commit.
 
+### Agent skill trials
+
+Build the requester into a fresh private directory under ignored `build/`.
+Set `ROGER_SKILL_FIXTURE_DIR` to an empty subdirectory and run
+`go test ./internal/rogercli -run '^TestRogerAgentSkillFixture$' -count=1 -v`
+in a separate terminal. Wait for the fixture's `ready` file. It starts a
+disposable loopback OpenSSH server and an HTTPS service that simulates phone
+decisions and vault data. For calls to the built Roger only, set
+`SSL_CERT_FILE` to the fixture's `broker.pem`, `SSL_CERT_DIR` to a nonexistent
+directory inside the fixture, and `GODEBUG=x509sslcertoverrideplatform=1` so
+the Go TLS client uses the fixture trust on macOS.
+
+Start fresh Claude Code and Codex sessions with their respective shipped
+skill files. Give each its own fixture profile, `claude.json` or `codex.json`,
+and the built Roger path. Use equivalent prompts without supplying Roger
+command syntax. Ask each to run a read-only command on `test-host` directly
+and through a native OpenSSH handoff, handle a denial on `denied-host`, and
+bind the `credential` field of `demo-item` (exact name `Fixture credential`)
+in `test-vault` to a child that checks for the value without printing it.
+For SSH, give the configured login account, source `127.0.0.1/32` and
+five-minute duration. The fixture delays each terminal decision to exercise
+waiting. Keep all agent tool calls within the synthetic workspace.
+
+Record first-attempt success, incorrect or duplicate commands, questions,
+and operator intervention. Create a `stop` file in the fixture directory
+to stop it and print a summary of synthetic request outcomes. Keep raw
+transcripts and test credentials out of Git. Rerun any affected tasks in
+fresh sessions after editing skill guidance.
+
+## AWS checks
+
 AWS intent codec regression checks: `go test -race ./internal/api ./internal/intents ./internal/wire ./internal/awsprofile` and
 `swift test --filter aws`. Regenerate the shared public vectors with
 `python3 fixtures/generate-aws-intent.py` and `python3 fixtures/generate-aws-profile.py`.
-The [AWS library contracts](../spec/07-aws-intent.md) document signed request fixture
+The [AWS library contracts](../reference/aws-requests.md) document signed request fixture
 regeneration. These checks do not exercise AWS or a phone.
 
 AWS local trust tests run with `swift test --filter awsTrust` (also in full Swift
@@ -84,7 +129,7 @@ CI). They exercise synthetic archive/save failures and concurrent updates. UI,
 backup exclusion and device-lock observations remain tracked in #0012.
 
 Signed profile proposals: `go test -race ./internal/intents ./internal/rogercli ./internal/wire`
-and `swift test --filter awsProfileProposal`. The [proposal contract](../spec/07-aws-intent.md#signed-profile-proposal-export-and-intake)
+and `swift test --filter awsProfileProposal`. The [proposal contract](../reference/aws-requests.md#signed-profile-proposal-export-and-intake)
 documents independent byte-vector and signed-fixture regeneration. These checks
 include broker delivery and durable phone decisions using synthetic data; they
 do not observe physical phone paste/review.

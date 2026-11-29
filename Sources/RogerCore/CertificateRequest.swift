@@ -6,6 +6,7 @@ public enum ApprovalError: String, Error, Sendable {
 
 /// Exact signed POST certificate body, interpreted only in the configured broker audience.
 public struct CertificateRequest: Codable, Equatable, Sendable {
+    public let operation: String?
     public let v: Int
     public let requestId: String
     public let requesterId: String
@@ -19,11 +20,13 @@ public struct CertificateRequest: Codable, Equatable, Sendable {
     public let durationSeconds: UInt32
     public let intentSignature: String
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case v, requestId, requesterId, createdAt, expiresAt, reason, publicKey, hostId, account, sourceAddresses, durationSeconds, intentSignature
+        case v, operation, requestId, requesterId, createdAt, expiresAt, reason, publicKey, hostId, account, sourceAddresses, durationSeconds, intentSignature
     }
     public init(from decoder: Decoder) throws {
         try rejectUnknown(decoder, CodingKeys.allCases.map(\.rawValue))
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        operation = try c.decodeIfPresent(String.self, forKey: .operation)
+        guard operation == nil || operation == "ssh" else { throw ApprovalError.invalidRequest }
         v = try c.decode(Int.self, forKey: .v)
         requestId = try c.decode(String.self, forKey: .requestId)
         requesterId = try c.decode(String.self, forKey: .requesterId)
@@ -69,33 +72,24 @@ public protocol P256MessageSigner: Sendable {
 /// Only a locally resolved and authenticated request can enter the signing path.
 public struct CertificateReview: Sendable {
     public let request: CertificateRequest
-    public let host: PhonePolicy.Host
-    public let requester: PhonePolicy.Requester
+    public let requester: RequesterIdentity
     public let principal: String
     public let requesterFingerprint: String
     public let audience: String
     public let serverTime: UInt64
 
-    public init(request: CertificateRequest, policy: PhonePolicy, audience: String, serverTime: UInt64, now: UInt64) throws {
+    public init(request: CertificateRequest, requesters: [RequesterIdentity], audience: String, serverTime: UInt64, now: UInt64) throws {
         guard audience != "offline" else { throw ApprovalError.invalidRequest }
         let intent = try request.intent(audience: audience)
-        guard let requester = policy.requesters.first(where: { $0.id == request.requesterId }),
+        guard let requester = requesters.first(where: { $0.id == request.requesterId }),
               let signature = Data(base64Encoded: request.intentSignature),
               try ApplicationSignature.verify(signature, message: intent.message,
                     publicKey: SSHPublicKey(text: requester.publicKey)) else { throw ApprovalError.unknownRequester }
-        guard let host = policy.hosts.first(where: { $0.id == request.hostId }), host.kind == "ssh",
-              let access = host.requesters.first(where: { $0.id == request.requesterId }) else { throw ApprovalError.policyRejected }
-        if let allowed = access.allowedAccounts, !allowed.contains(request.account) { throw ApprovalError.policyRejected }
-        if let allowed = access.allowedSourceCIDRs {
-            for source in request.sourceAddresses {
-                guard try allowed.contains(where: { try SourceAddresses.contains($0, source) }) else { throw ApprovalError.policyRejected }
-            }
-        }
         try request.checkTime(now)
         guard (now >= serverTime ? now - serverTime : serverTime - now) <= 90 else { throw ApprovalError.clockSkew }
         self.audience = audience; self.serverTime = serverTime
-        self.request = request; self.host = host; self.requester = requester
-        principal = host.id + ":" + request.account
+        self.request = request; self.requester = requester
+        principal = request.hostId + ":" + request.account
         requesterFingerprint = try SSHPublicKey(text: requester.publicKey).fingerprint
     }
 
@@ -103,13 +97,13 @@ public struct CertificateReview: Sendable {
         try request.checkTime(now)
         guard (now >= serverTime ? now - serverTime : serverTime - now) <= 90 else { throw ApprovalError.clockSkew }
         let prefix = try SSHCertificatePrefix(requestId: request.requestId,
-            leafKey: SSHPublicKey(text: request.publicKey), hostID: host.id,
+            leafKey: SSHPublicKey(text: request.publicKey), hostID: request.hostId,
             account: SSHAccount(request.account), sources: SourceAddresses(request.sourceAddresses),
             approvalTime: now, durationSeconds: request.durationSeconds, caKey: SSHPublicKey(p256: signer.publicKey))
         let decoded = try SSHCertificate.decodePrefix(prefix.data)
         guard decoded.principal == principal, decoded.sources.values == request.sourceAddresses,
               decoded.validAfter == now - 60, decoded.validBefore == now + UInt64(request.durationSeconds) else { throw ApprovalError.invalidRequest }
-        let der = try await signer.sign(prefix.data, reason: "Approve SSH login as \(request.account) on \(host.id)")
+        let der = try await signer.sign(prefix.data, reason: "Approve SSH login as \(request.account) on \(request.hostId)")
         return try prefix.sign(usingDER: { _ in der })
     }
 }

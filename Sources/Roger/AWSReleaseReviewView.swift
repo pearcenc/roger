@@ -12,7 +12,7 @@ struct AWSReleaseReviewView: View {
         return model.awsArchive.profiles.first { $0.origin == origin && $0.profile.profileId == request.profileId }?.profile
     }
     private var requester: String {
-        let label = model.policy?.requesters.first { $0.id == request.requesterId }?.label
+        let label = model.activeRequesters.first { $0.id == request.requesterId }?.label
         return (label.map { $0 + " (" + request.requesterId + ")" }) ?? request.requesterId
     }
     var body: some View {

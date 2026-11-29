@@ -25,7 +25,6 @@ type Server struct {
 	pushSender  pushSender
 	pushQueue   chan string
 	config      Config
-	registry    Registry
 	store       *Store
 	routes      *http.ServeMux
 	logger      *slog.Logger
@@ -40,11 +39,11 @@ type Server struct {
 	now         func() uint64
 }
 
-func New(config Config, registry Registry, store *Store, output io.Writer) (*Server, error) {
-	return newServer(config, registry, store, output, os.Stderr)
+func New(config Config, store *Store, output io.Writer) (*Server, error) {
+	return newServer(config, store, output, os.Stderr)
 }
 
-func newServer(config Config, registry Registry, store *Store, output, diagnostics io.Writer) (*Server, error) {
+func newServer(config Config, store *Store, output, diagnostics io.Writer) (*Server, error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return nil, err
@@ -59,7 +58,7 @@ func newServer(config Config, registry Registry, store *Store, output, diagnosti
 	case "error":
 		level = slog.LevelError
 	}
-	s := &Server{config: config, registry: registry, store: store, output: writer, auditGate: make(logGate, 1),
+	s := &Server{config: config, store: store, output: writer, auditGate: make(logGate, 1),
 		logger:      slog.New(newLogHandler(writer, level)),
 		auditLogger: slog.New(newLogHandler(writer, slog.LevelInfo)), processID: hex.EncodeToString(id[:]), now: func() uint64 { return uint64(time.Now().Unix()) }}
 
@@ -73,31 +72,28 @@ func newServer(config Config, registry Registry, store *Store, output, diagnosti
 	s.pushQueue = make(chan string, 100)
 	s.routes = http.NewServeMux()
 	s.routes.HandleFunc("GET /healthz", s.health)
-	s.routes.HandleFunc("POST /v1/phones", s.register)
-	s.routes.HandleFunc("GET /v1/phones/me", s.me)
-	s.routes.HandleFunc("PUT /v1/phones/me/push-token", s.pushToken)
-	s.routes.HandleFunc("GET /v1/hosts", s.hosts)
-	s.routes.HandleFunc("PUT /v1/catalogs/{host}", s.publishCatalog)
-	s.routes.HandleFunc("GET /v1/catalogs/{host}", s.readCatalog)
-	s.routes.HandleFunc("GET /v1/catalogs/{host}/status", s.catalogStatus)
-	s.routes.HandleFunc("DELETE /v1/catalogs/{host}", s.removeCatalog)
-	s.routes.HandleFunc("GET /v1/requesters/me", s.requesterMe)
-	s.routes.HandleFunc("GET /v1/enrollments", s.enrollments)
-	s.routes.HandleFunc("POST /v1/enrollments/{id}/result", s.decideEnrollment)
-	s.routes.HandleFunc("POST /v1/aws/profile-proposals", s.createAWSProposal)
-	s.routes.HandleFunc("GET /v1/aws/profile-proposals", s.listAWSProposals)
-	s.routes.HandleFunc("GET /v1/aws/profile-proposals/{id}", s.awsProposalStatus)
-	s.routes.HandleFunc("POST /v1/aws/profile-proposals/{id}/decision", s.decideAWSProposal)
-	s.routes.HandleFunc("POST /v1/aws/requests", s.createAWSRequest)
-	s.routes.HandleFunc("GET /v1/aws/requests/{id}", s.awsRequestStatus)
-	s.routes.HandleFunc("GET /v1/aws/approvals", s.awsApprovals)
-	s.routes.HandleFunc("GET /v1/aws/approvals/{id}", s.awsApproval)
-	s.routes.HandleFunc("POST /v1/aws/approvals/{id}/result", s.decideAWSRequest)
-	s.routes.HandleFunc("POST /v1/requests", s.create)
-	s.routes.HandleFunc("GET /v1/requests/{id}", s.get)
-	s.routes.HandleFunc("GET /v1/approvals", s.approvals)
-	s.routes.HandleFunc("GET /v1/approvals/{id}", s.approval)
-	s.routes.HandleFunc("POST /v1/approvals/{id}/result", s.result)
+	s.routes.HandleFunc("POST /v2/phones", s.register)
+	s.routes.HandleFunc("GET /v2/phones/me", s.me)
+	s.routes.HandleFunc("PUT /v2/phones/me/push-token", s.pushToken)
+	s.routes.HandleFunc("GET /v2/requesters/me", s.requesterMe)
+	s.routes.HandleFunc("GET /v2/authority", s.authority)
+	s.routes.HandleFunc("GET /v2/enrollments", s.enrollments)
+	s.routes.HandleFunc("POST /v2/enrollments/{id}/result", s.decideEnrollment)
+	s.routes.HandleFunc("POST /v2/enrollments/{id}/revoke", s.revokeRequester)
+	s.routes.HandleFunc("POST /v2/aws/profile-proposals", s.createAWSProposal)
+	s.routes.HandleFunc("GET /v2/aws/profile-proposals", s.listAWSProposals)
+	s.routes.HandleFunc("GET /v2/aws/profile-proposals/{id}", s.awsProposalStatus)
+	s.routes.HandleFunc("POST /v2/aws/profile-proposals/{id}/decision", s.decideAWSProposal)
+	s.routes.HandleFunc("POST /v2/aws/requests", s.createAWSRequest)
+	s.routes.HandleFunc("GET /v2/aws/requests/{id}", s.awsRequestStatus)
+	s.routes.HandleFunc("GET /v2/aws/approvals", s.awsApprovals)
+	s.routes.HandleFunc("GET /v2/aws/approvals/{id}", s.awsApproval)
+	s.routes.HandleFunc("POST /v2/aws/approvals/{id}/result", s.decideAWSRequest)
+	s.routes.HandleFunc("POST /v2/requests", s.create)
+	s.routes.HandleFunc("GET /v2/requests/{id}", s.get)
+	s.routes.HandleFunc("GET /v2/approvals", s.approvals)
+	s.routes.HandleFunc("GET /v2/approvals/{id}", s.approval)
+	s.routes.HandleFunc("POST /v2/approvals/{id}/result", s.result)
 	s.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { problem(w, 404, "not_found", "") })
 	return s, nil
 }
@@ -135,8 +131,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	observed := &auditResponse{ResponseWriter: w}
 	w = observed
 	defer func() { s.auditRejection(r, observed) }()
+	if strings.HasPrefix(r.URL.Path, "/v1/") {
+		problem(w, 400, "unsupported_version", "")
+		return
+	}
 	if r.URL.User != nil || r.URL.ForceQuery || (r.URL.RawQuery != "" && !(r.Method == http.MethodGet &&
-		(strings.HasPrefix(r.URL.Path, "/v1/requests/") || strings.HasPrefix(r.URL.Path, "/v1/aws/requests/")))) {
+		(strings.HasPrefix(r.URL.Path, "/v2/requests/") || strings.HasPrefix(r.URL.Path, "/v2/aws/requests/")))) {
 		problem(w, 400, "bad_request", "")
 		return
 	}
@@ -167,11 +167,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if r.URL.Path == "/v1/phones" && r.Method == http.MethodPost {
+	if r.URL.Path == "/v2/phones" && r.Method == http.MethodPost {
 		s.registerBody(w, r, body)
 		return
 	}
-	if r.URL.Path == "/v1/requesters" && r.Method == http.MethodPost {
+	if r.URL.Path == "/v2/requesters" && r.Method == http.MethodPost {
 		s.registerRequester(w, r, body)
 		return
 	}
@@ -181,7 +181,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), callerKey{}, identity))
-	if identity.Enrollment != nil && identity.Enrollment.State != "approved" && !(r.Method == http.MethodGet && r.URL.Path == "/v1/requesters/me") {
+	if identity.Enrollment != nil && identity.Enrollment.State != "approved" && !(r.Method == http.MethodGet && r.URL.Path == "/v2/requesters/me") {
 		problem(w, 403, "enrollment_required", "")
 		return
 	}
@@ -232,7 +232,7 @@ func (s *Server) serve(ctx context.Context, listener net.Listener) error {
 		}
 	}()
 	server := &http.Server{BaseContext: func(net.Listener) context.Context { return workerCtx }, Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192}
-	s.audit(ctx, "config.loaded", "loaded", auditFields{ConfigDigest: s.registry.ManifestDigest})
+	s.audit(ctx, "config.loaded", "loaded", auditFields{ConfigDigest: s.config.configDigest})
 	serveError := make(chan error, 1)
 	go func() { serveError <- server.Serve(listener) }()
 	ticker := time.NewTicker(time.Second)

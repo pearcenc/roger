@@ -1,6 +1,6 @@
 # Issue tracking
 
-Open work lives in `issues/`, one Markdown file per item. Specs describe current
+Open work lives in `issues/`, one Markdown file per item. Design and reference documentation describe current
 behavior; implementation plans, missing validation and deferred work belong here.
 The tracker follows the file-based model used by `pearce_home_money`.
 

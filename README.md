@@ -7,7 +7,7 @@ certificates for SSH or gives approved secret fields to a command it runs.
 
 Roger's development version is **0.1.0**. The iPhone app and both Go binaries
 share [`internal/version/VERSION`](internal/version/VERSION). The HTTP/wire
-protocol uses version 1 independently of the software release version.
+protocol uses version 2 independently of the software release version.
 
 Roger is a personal-use project through at least 1.0. The first planned live
 workflow is SSH access. Until 1.0, releases may break compatibility
@@ -62,15 +62,11 @@ app, enable Developer Mode on the iPhone, pair it with your Mac, then run:
 ```
 
 Setup writes ignored `signing/local.config` using your own Apple identifiers and
-profile. Set its `POLICY_FILE` to a private policy with your SSH/vault inventory;
-the checked-in policy is empty. Each host needs a unique ID and `kind`; each vault
-entry also needs its provider `vaultId`. Requester identities and grants are
-approved on the phone at run time. The full policy shape is in
-[the protocol specification](docs/spec/01-protocol.md#104-phone-policy).
+profile. Requester keys and vault records are enrolled at runtime in the app.
 
 Keep bundle/team/keychain identifiers stable across upgrades. The
 [build and signing guide](signing/README.md) covers provisioning, APNs entitlements,
-policy bundling and identity-change protection. `BUILD_NUMBER` overrides the
+SDK bundling and identity-change protection. `BUILD_NUMBER` overrides the
 app's build number; the release version comes from the shared version file.
 
 ## Agent skill sources
@@ -114,18 +110,13 @@ Example `/etc/roger/broker.json`:
   "advertisedOrigin": "https://broker.example",
   "listen": "127.0.0.1:8443",
   "stateDir": "/var/lib/roger",
-  "hosts": [
-    {"id": "storage-01", "name": "Storage", "kind": "ssh",
-     "address": "storage.example", "port": 22}
-  ],
   "limits": {"pendingPerRequester": 5, "pendingTotal": 100, "createPerMinute": 6},
   "apns": {"enabled": false},
-  "discovery": {"enabled": false},
   "log": {"level": "info"}
 }
 ```
 
-Replace the origins, hosts and paths. `advertisedOrigin` must exactly match the
+Replace the origin and paths. `advertisedOrigin` must exactly match the
 HTTPS origin entered on the phone and used by requesters, including any port.
 Validate and start the broker as that account, because the ownership checks
 compare files with the account running the command:
@@ -135,8 +126,7 @@ sudo -u roger roger-broker config validate --config /etc/roger/broker.json
 sudo -u roger roger-broker serve --config /etc/roger/broker.json
 ```
 
-The administration commands below (`pair` and `phone`) read the same state
-directory and must also run as that account.
+The `phone list` command reads the same state directory and must also run as that account.
 
 For a tailnet deployment, Tailscale Serve can terminate HTTPS in front of the
 loopback listener:
@@ -147,7 +137,7 @@ tailscale serve --bg --https=443 http://127.0.0.1:8443
 
 Use the actual Serve origin in the config. Keep the endpoint on the controlled
 tailnet. Configuration changes take effect after restart. SQLite holds
-registrations, requests and optional catalogs.
+registrations, requests and encrypted results.
 
 ### Run the broker as a service
 
@@ -182,7 +172,7 @@ On macOS, a LaunchDaemon can run the same command: set `UserName` to the broker
 account, `ProgramArguments` to the `serve` command, `KeepAlive` to true, and
 `StandardOutPath` and `StandardErrorPath` to files your log collection reads.
 Neither the unit nor a plist is exercised by CI; check them against your system.
-[Audit logging](docs/spec/06-audit-logging.md) describes what the events record.
+[Audit logging](docs/reference/audit.md) describes what the events record.
 
 ### Optional push notifications
 
@@ -213,12 +203,12 @@ startup and never logs it; it grants no signing or approval authority.
 
 ### Pair the phone
 
-On a fresh database, enter the broker URL in Roger Settings and register the
-phone. Hosts without `caFingerprint` route to this durable first-phone default.
-Additional/replacement phones require an explicit pairing window:
+On empty state, enter the broker URL in Roger Settings and register the phone.
+The first valid registration permanently pairs that phone. Anyone able to
+reach the fresh endpoint can win. Keep setup on the controlled network and
+verify the phone's CA fingerprint before installing SSH trust.
 
 ```sh
-sudo -u roger roger-broker pair --config /etc/roger/broker.json
 sudo -u roger roger-broker phone list --config /etc/roger/broker.json
 ```
 
@@ -262,7 +252,7 @@ Roger 0.1 validates Linux hosts; on other systems check the equivalent paths.
 
 Each host accepts only principals qualified with its own host ID, so one
 approval cannot reach another host. Revocation, CA rotation and recovery are in
-[SSH host policy](docs/spec/04-ssh-policy-and-hosts.md#6-rotation-revocation-and-recovery).
+[SSH host trust and recovery](docs/design/ssh.md#6-rotation-revocation-and-recovery).
 
 ## Enroll and use a requester
 
@@ -270,11 +260,14 @@ approval cannot reach another host. Revocation, CA rotation and recovery are in
 roger register --broker https://broker.example --name "My agent"
 ```
 
-Approve the proposed requester identity and selected hosts/vaults on the phone.
+Compare the printed fingerprint with the proposed requester on the phone, then approve.
 The CLI stores its identity/config under `~/.config/roger/`; use `--config FILE`
 when managing separate identities.
 
-Before the first SSH request, record each host's key. `roger` checks host keys
+Before the first SSH request, add the host's address and port to `sshTargets`
+in the requester config, keyed by host ID. Optional account and source defaults
+are documented in the [command reference](docs/reference/commands.md#requester-configuration-and-commands).
+Record each host's key. `roger` checks host keys
 only against its own `~/.config/roger/known_hosts` (or the `knownHostsFile` in
 its config); it never reads `~/.ssh/known_hosts`, never writes the file, and
 refuses to run if the file is missing or writable by group or other. Each line
@@ -290,8 +283,6 @@ Append the line, then `chmod 600 ~/.config/roger/known_hosts`. Two host IDs
 served by one machine each need their own line.
 
 ```sh
-roger hosts
-roger hosts --json
 roger acquire storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maintenance"
 roger access --id REQUEST_ID
 roger ssh storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maintenance"
@@ -300,13 +291,33 @@ roger ssh storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maint
 `roger acquire` submits without waiting and prints a JSON request record. A later
 `roger access --id REQUEST_ID` prints `pending`, `ready`, `denied`, or `expired`
 JSON; without `--id` it checks every cached scope. `roger ssh` reuses a ready
-certificate only when the requester identity, broker, host, account, and exact
+certificate only when the requester identity, broker, paired CA, host, account, duration and exact
 canonical source list match, otherwise it makes a fresh request and waits.
 `roger acquire`, `roger ssh`, and `roger cert` accept `--duration` for the approved login window, for example
 `--duration 2h`. It defaults to `20m` and accepts whole seconds from `5m` through
 `6h`. The separate `--timeout` controls how long the request can await approval.
-The cached certificate allows repeated new logins until its original expiry. Existing
+`roger access` requires broker contact before reporting ready, and `roger ssh`
+requires it before reuse. Direct OpenSSH can use an exported certificate and its
+private leaf key until expiry, subject to host trust. Existing
 sessions and access installed by that account can outlast the certificate.
+
+### Use tools that call OpenSSH
+
+Initialize a dedicated alias once for each requester profile, host ID, and
+login account. Use the same profile and account when refreshing it.
+
+```sh
+roger ssh-config init storage-01 --account agent-ops
+roger ssh-config refresh storage-01 --account agent-ops --source 100.64.0.10/32 --reason "Maintenance"
+ssh -F CONFIG_FILE ALIAS id -un
+```
+
+Replace `CONFIG_FILE` and `ALIAS` with the `configFile` and `alias` values from
+Roger's JSON output. Pass the config file and alias to a tool that accepts its
+own OpenSSH config. Refresh waits for phone approval and reports ready after
+publishing the key and certificate. OpenSSH uses those files until the signed
+expiry, including during a broker outage or after requester revocation, subject
+to host trust and host-side revocation.
 
 Use `roger help`, `roger ssh --help` or `roger-broker help` to discover commands
 without configuration. Flags can precede or follow positional arguments;
@@ -329,12 +340,10 @@ flags without reading configuration or contacting the broker.
 
 ## Configure optional 1Password release
 
-Add a `kind: "vault"` entry to the broker inventory, and a matching phone-policy
-entry with the actual 1Password vault ID, then rebuild the app. If the desktop
-1Password CLI is available, `op vault get "VAULT NAME" --format json` can identify
-that vault. In phone Settings enroll a read-only service-account token by system
-paste or QR; it never belongs in broker config or phone policy. Grant the
-requester access to that vault through phone enrollment.
+In Roger Settings, choose **Enroll a vault** and enter an entry ID, display
+name and the actual 1Password vault ID. Enroll a read-only service-account
+token limited to that vault by system paste or a locally generated QR code.
+Share the entry ID with requesters. Every request requires its own approval.
 
 ```sh
 roger secrets list --vault infra --reason "Find a deployment item"
@@ -347,19 +356,7 @@ command; bound values of at least eight bytes are redacted from its stdout/stder
 Short or transformed values may pass through. This is output hygiene, not a
 boundary against the requester or other processes of the same OS user.
 
-Optional metadata discovery is disabled by default. Enable `discovery.enabled`
-and restart, then explicitly **Publish item metadata** in phone Settings. It
-uses fresh biometrics and lets the broker retain IDs, names and categories for
-currently authorized requesters:
-
-```sh
-roger secrets discover --vault infra
-```
-
-This reads the last published snapshot; changes need explicit republication.
-`secrets list` remains a private approval-and-seal request, and secret values
-always require their own approval. [Secret-release contracts](docs/spec/05-secret-release.md)
-describe custody, projection and release limits.
+[Secret-release contracts](docs/design/secret-release.md) describe custody, projection and release limits.
 
 ## Configure AWS Roles Anywhere
 
@@ -396,7 +393,7 @@ MFA has not been observed. Enrollment and one release have been verified against
 a live test setup; wrong-identity denials and the other remaining live checks are
 open in [#0012](issues/0012-feature-med-paused-aws-roles-anywhere.md) and
 [#0019](issues/0019-story-med-paused-aws-enrollment-and-anchor-reconciliation.md).
-The [proposed contracts](docs/spec/proposed/aws-roles-anywhere.md) have the full
+The [proposed contracts](docs/design/aws-roles-anywhere.md) have the full
 intended requirements.
 
 Open **Settings → AWS setup and status** to see the accepted profile, active
@@ -407,7 +404,7 @@ after checking the remote CA and authenticating with the staged identity.
 
 `roger aws propose-profile` accepts `--out FILE` for signed public file export
 and phone paste, or `--submit` for authenticated broker delivery. See the
-[AWS profile and release contracts](docs/spec/07-aws-intent.md) for flags and
+[AWS profile and release contracts](docs/reference/aws-requests.md) for flags and
 requester usage. The sign-in compatibility check and retained generation records
 are under **Advanced AWS recovery**. The [device procedure](docs/testing/device.md#guided-aws-setup)
 tracks live enrollment and release validation.
@@ -419,25 +416,23 @@ the same release and reset affected state explicitly:
 
 - **iPhone.** Use **Settings → Device retirement → Erase all local Roger data**
   while the existing app can still open its stores. After installing, pair the
-  phone again and reestablish SSH host trust, requester grants and vault
+  phone to a fresh installation and reestablish SSH host trust, requester and vault
   enrollment as applicable. The reset deletes Roger's local keys, including
   its SSH CA, and leaves external services and host trust in place.
 - **Requester CLI.** Delete the selected Roger profile's config, identity and
   runtime files, then re-register and rebuild its Roger known-hosts file from
   trusted host keys. The default profile is under `~/.config/roger/`. With
   `--config FILE`, verify the identity and known-hosts paths and remove only
-  files dedicated to the profile being reset.
+  files dedicated to the profile being reset. Remove each managed alias
+  directory for that profile using its `configFile` path as a reference.
 - **Broker.** Stop it, discard the incompatible data in its dedicated state
   directory, and start with an empty, owner-only state directory. Update and
   validate the broker configuration for the new release, then pair and enroll
   again. Preserve external signing inputs and provider keys.
 
-**Upgrading from fixed five-minute SSH certificates.** The new app and broker
-require a signed duration. Older SSH requests cannot be approved by the new
-components, and phone history containing those requests uses the old format.
-Before upgrading, verify independent admin access to each SSH host. Use the
-reset steps above and set up all three components afresh. Request new
-certificates after setup and replace the former CA trust on each host.
+**Upgrading from broker API v1.** The broker API uses `/v2` and requires SQLite
+schema 8. Verify independent access to each SSH host. Reset all three
+components and replace the old SSH CA explicitly.
 
 **Upgrade with compatible state.** Build the new broker binary and run
 `config validate` with it as the broker account. Stop the broker, copy the
@@ -449,39 +444,28 @@ keys and replace the requester binary to keep the existing profile.
 
 **Back up the state directory** while the broker is stopped. It holds no private
 keys or secret values in the clear, but it does hold phone and requester public
-keys, enrollments, routing, request metadata, denial notes, push tokens, sealed
-ciphertext until each request's deadline, and any published catalogs, so keep
-the backup owner-only. Restoring an older copy also undoes later changes: check
-`roger-broker phone list` and repeat any phone revocation made after the backup.
+keys, enrollments, revocation records, request metadata, denial notes, push
+tokens, and sealed ciphertext until each request's deadline. Keep the backup
+owner-only. Restoring an older copy can restore older requester authority.
 
-**Revoke a phone** with `roger-broker phone revoke PHONE --config FILE`. Its
-pending requests expire immediately, but certificates it already issued stay
-valid until their original expiry. To invalidate them, use the host KRL. Hosts routed
-to a revoked default phone stay unavailable until routing is changed
-explicitly. Revocation does not remove the CA from any host: remove it from
-`TrustedUserCAKeys` and add it to the KRL.
+**Revoke a requester** in Roger Settings. This disables approval locally and,
+when received by the broker, expires its pending requests and blocks retrieval.
+That key cannot register again on the installation. Use a new key and requester
+profile with fresh approval. Already issued certificates and provider
+credentials obey their own lifetimes and revocation rules.
 
-**Remove a requester.** Roger 0.1 has no command or Settings action that removes
-an approved SSH or vault requester. Every request still needs a fresh approval
-on the phone, so deny it. To cut access off entirely, remove the host's
-principal or CA trust, or revoke the phone. AWS requester grants can be revoked
-in the phone's AWS settings; that changes local permission only and does not
-disable the anchor or end AWS sessions. On the requester machine, deleting
-`~/.config/roger/` discards that identity.
-
-**Retire the phone** with **Settings → Device retirement → Erase all local Roger
-data**. It does not touch the broker, hosts, AWS or 1Password; the
-[cleanup notes](docs/testing/development-cleanup.md) cover each external system.
-Revoke a 1Password service-account token in 1Password itself.
+**Recover after phone loss or retirement.** Take the old broker offline.
+Use independent SSH access to retire its CA, revoke the phone's provider
+credentials upstream, and start with empty broker state, a fresh phone and
+new requester profiles. When the old phone is available, erase Roger's local
+data in Settings. See [the recovery procedures](docs/testing/device.md#recovery-and-destructive-drills).
 
 ## Development references
 
 - [AGENTS.md](AGENTS.md): development process and change discipline.
 - [Testing](docs/testing/README.md): CI checks and reusable harnesses.
-- [Architecture](docs/architecture.md) and [specification](docs/spec/00-overview.md): current behavior and contracts.
+- [Architecture](docs/architecture.md) links to the current design and reference contracts.
 - [Issues](issues/README.md): deferred work, validation gaps and known defects.
 
-The current [threat model](docs/threat-model-2026-11-15.md) combines the completed
-architectural assessment with a bounded static implementation review. Current
-limitations include best-effort cleanup of hidden runtime secret copies and delayed
-phone ciphertext purging during iOS suspension; the specs describe those boundaries.
+The [secret-release design](docs/design/secret-release.md) describes memory
+retention and ciphertext cleanup during iOS suspension.

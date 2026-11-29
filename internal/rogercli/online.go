@@ -8,11 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -29,6 +32,7 @@ type requestOptions struct {
 	timeout, duration    time.Duration
 	sources              []string
 	command              []string
+	native               *nativeSSHRefresh
 }
 
 type accessRecord struct {
@@ -53,9 +57,6 @@ func prepareRequest(ctx context.Context, c config, root string, h host, options 
 	if err != nil {
 		return r, nil, "", errors.New("supply canonical --source CIDRs")
 	}
-	if !accountPermitted(h.Accounts, options.account) {
-		return r, nil, "", errors.New("account excluded by discovery")
-	}
 	client, err := newBrokerClient(c)
 	if err != nil {
 		return r, nil, "", err
@@ -70,7 +71,7 @@ func prepareRequest(ctx context.Context, c config, root string, h host, options 
 	}
 	now := uint64(time.Now().Unix())
 	r = request{
-		V: 1, RequestID: hex.EncodeToString(id[:]), RequesterID: c.RequesterID,
+		V: 1, Operation: api.SSHOperation, RequestID: hex.EncodeToString(id[:]), RequesterID: c.RequesterID,
 		CreatedAt: now, ExpiresAt: now + uint64(options.timeout/time.Second), Reason: options.reason,
 		PublicKey: string(ssh.MarshalAuthorizedKey(pub)), HostID: h.ID, Account: options.account,
 		SourceAddresses: sources, DurationSeconds: uint32(options.duration / time.Second),
@@ -117,17 +118,6 @@ func prepareRequest(ctx context.Context, c config, root string, h host, options 
 	success = true
 	return r, body, directory, nil
 }
-func accountPermitted(accounts *[]string, account string) bool {
-	if accounts == nil {
-		return true
-	}
-	for _, a := range *accounts {
-		if a == account {
-			return true
-		}
-	}
-	return false
-}
 func requestCommand(command string, o *requestOptions) *cobra.Command {
 	c := &cobra.Command{Use: command + " HOST", Short: "Request phone-approved SSH access", ValidArgsFunction: cobra.NoFileCompletions}
 	flags := c.Flags()
@@ -140,7 +130,7 @@ func requestCommand(command string, o *requestOptions) *cobra.Command {
 		flags.StringVar(&o.out, "out", "", "retained certificate/key directory")
 		_ = c.MarkFlagRequired("out")
 		c.Example = "roger cert storage-01 --account agent-ops --source 192.0.2.1/32 --out ./certificate"
-	} else {
+	} else if command != "refresh" {
 		c.Use += " [-- COMMAND...]"
 		c.Example = "roger ssh storage-01 --account agent-ops --source 192.0.2.1/32 -- id -un"
 	}
@@ -149,11 +139,14 @@ func requestCommand(command string, o *requestOptions) *cobra.Command {
 		if before < 0 {
 			before = len(args)
 		}
-		if before != 1 || !idPattern.MatchString(args[0]) {
-			return errors.New("supply one HOST; use roger hosts to list hosts; place COMMAND after --")
+		if before != 1 || !validTargetArgument(args[0]) {
+			return errors.New("supply one configured [USER@]HOST; place COMMAND after --")
 		}
 		if command == "cert" && (len(args) != 1 || o.out == "") {
 			return errors.New("cert requires --out DIR and no command")
+		}
+		if command == "refresh" && cmd.ArgsLenAtDash() >= 0 {
+			return errors.New("refresh accepts one target and no remote command")
 		}
 		if !validRequestText(o.reason) {
 			return errors.New("--reason must be valid text of at most 256 bytes without control characters")
@@ -186,8 +179,8 @@ func acquireCommand(o *requestOptions) *cobra.Command {
 	c.Short = "Submit an SSH access request without waiting"
 	c.Example = "roger acquire storage-01 --account agent-ops --source 192.0.2.1/32"
 	c.Args = func(cmd *cobra.Command, args []string) error {
-		if len(args) != 1 || !idPattern.MatchString(args[0]) {
-			return errors.New("supply one HOST; use roger hosts to list hosts")
+		if len(args) != 1 || !validTargetArgument(args[0]) {
+			return errors.New("supply one configured [USER@]HOST")
 		}
 		if !validRequestText(o.reason) {
 			return errors.New("--reason must be valid text of at most 256 bytes without control characters")
@@ -213,54 +206,90 @@ func acquireCommand(o *requestOptions) *cobra.Command {
 	return c
 }
 
-func online(ctx context.Context, c config, root string, args []string, out, stderr io.Writer) int {
-	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
-	client, err := newBrokerClient(c)
-	if err != nil {
-		return fail(1, err)
+func validTargetArgument(arg string) bool {
+	account, id, hasAccount := strings.Cut(arg, "@")
+	if !hasAccount {
+		return idPattern.MatchString(arg)
 	}
-	return onlineWithClient(ctx, c, root, args, out, stderr, client)
+	_, err := wire.ParseAccount(account)
+	return err == nil && idPattern.MatchString(id)
 }
 
-func onlineWithClient(ctx context.Context, c config, root string, args []string, out, stderr io.Writer, client *brokerClient) int {
-	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
-	var err error
-	if args[0] == "hosts" {
-		if len(args) != 1 && !(len(args) == 2 && args[1] == "--json") {
-			return fail(1, errors.New("hosts takes no arguments"))
-		}
-		var hosts api.Hosts
-		if err = client.call(ctx, http.MethodGet, "/v1/hosts", nil, &hosts); err != nil {
-			return fail(5, err)
-		}
-		if len(args) == 2 && args[1] == "--json" {
-			if err = json.NewEncoder(out).Encode(hosts); err != nil {
-				return fail(1, err)
-			}
-			return 0
-		}
-		for _, h := range hosts.Hosts {
-			accounts := "any valid account"
-			if h.Accounts != nil {
-				accounts = strings.Join(*h.Accounts, ",")
-			}
-			if _, err = fmt.Fprintf(out, "%s\t%s\t%s\n", h.ID, h.Name, accounts); err != nil {
-				return fail(1, err)
-			}
-		}
-		return 0
+func selectSSHTarget(c config, arg string, requestedAccount string) (string, sshTarget, string, error) {
+	account, id, hasAccount := strings.Cut(arg, "@")
+	if !hasAccount {
+		id, account = account, ""
 	}
-	var options requestOptions
-	cmd := requestCommand(args[0], &options)
-	cmd.RunE = func(_ *cobra.Command, _ []string) error { return nil }
-	cmd.SetArgs(args[1:])
-	cmd.SetOut(io.Discard)
-	cmd.SetErr(io.Discard)
-	if err := cmd.ExecuteContext(ctx); err != nil {
-		return fail(1, err)
+	target, ok := c.SSHTargets[id]
+	if !ok {
+		return "", sshTarget{}, "", errors.New("SSH target is absent from sshTargets configuration")
 	}
-	hostID := cmd.Flags().Arg(0)
-	return onlineRequest(ctx, c, root, args[0], hostID, options, out, stderr, client)
+	if err := target.validate(); err != nil {
+		return "", sshTarget{}, "", err
+	}
+	if requestedAccount != "" {
+		account = requestedAccount
+	}
+	if account == "" {
+		account = target.Account
+	}
+	if account == "" {
+		local, err := user.Current()
+		if err != nil {
+			return "", sshTarget{}, "", errors.New("cannot identify the local user; supply --account")
+		}
+		account = local.Username
+	}
+	if _, err := wire.ParseAccount(account); err != nil {
+		return "", sshTarget{}, "", errors.New("supply a valid --account")
+	}
+	return id, target, account, nil
+}
+
+func resolveSSHTarget(ctx context.Context, c config, arg string, options *requestOptions) (string, host, error) {
+	id, target, account, err := selectSSHTarget(c, arg, options.account)
+	if err != nil {
+		return "", host{}, err
+	}
+	options.account = account
+	address := target.Address
+	if len(options.sources) == 0 {
+		options.sources = target.SourceAddresses
+	}
+	if len(options.sources) == 0 {
+		options.sources = c.SourceAddresses[id]
+	}
+	if len(options.sources) == 0 && target.SourcePreserving {
+		// UDP connect selects the local route without sending an application packet.
+		// Use the same resolved destination for OpenSSH.
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(ctx, "udp4", net.JoinHostPort(address, strconv.Itoa(target.Port)))
+		if err != nil {
+			return "", host{}, errors.New("cannot determine the direct IPv4 source; supply --source")
+		}
+		address = conn.RemoteAddr().(*net.UDPAddr).IP.String()
+		options.sources = []string{conn.LocalAddr().(*net.UDPAddr).IP.String() + "/32"}
+		if err = conn.Close(); err != nil {
+			return "", host{}, errors.New("cannot finish direct IPv4 route selection; supply --source")
+		}
+	}
+	sources, err := canonicalSources(options.sources)
+	if err != nil {
+		return "", host{}, errors.New("supply --source CIDRs or configure a source-preserving SSH target")
+	}
+	options.sources = sources
+	return id, host{ID: id, Address: address, Port: target.Port}, nil
+}
+
+func currentAuthority(ctx context.Context, client *brokerClient) (string, error) {
+	var result api.Authority
+	if err := client.call(ctx, http.MethodGet, "/v2/authority", nil, &result); err != nil {
+		return "", err
+	}
+	if result.V != 1 || !strings.HasPrefix(result.CAFingerprint, "SHA256:") || len(result.CAFingerprint) != 50 {
+		return "", errors.New("invalid paired CA response")
+	}
+	return result.CAFingerprint, nil
 }
 
 func onlineRequest(ctx context.Context, c config, root, command, hostID string, options requestOptions, out, stderr io.Writer, client *brokerClient) int {
@@ -272,32 +301,16 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 			return fail(1, errors.New("knownHostsFile is missing or writable by group/other"))
 		}
 	}
-	if len(options.sources) == 0 {
-		options.sources = c.SourceAddresses[hostID]
+	hostID, selected, err := resolveSSHTarget(ctx, c, hostID, &options)
+	if err != nil {
+		return fail(1, err)
 	}
-	if _, err = canonicalSources(options.sources); err != nil {
-		return fail(1, errors.New("supply --source CIDRs or sourceAddresses configuration"))
-	}
-	var catalog api.Hosts
-	if err = client.call(ctx, http.MethodGet, "/v1/hosts", nil, &catalog); err != nil {
+	ca, err := currentAuthority(ctx, client)
+	if err != nil {
 		return fail(5, err)
 	}
-	var selected *host
-	for _, h := range catalog.Hosts {
-		if h.ID == hostID && h.Kind == "ssh" {
-			copy := h
-			selected = &copy
-			break
-		}
-	}
-	if selected == nil {
-		return fail(1, errors.New("SSH host absent from discovery"))
-	}
-	if options.account == "" && selected.Accounts != nil && len(*selected.Accounts) == 1 {
-		options.account = (*selected.Accounts)[0]
-	}
 	if command == "ssh" || command == "acquire" {
-		if cached, ok := findCachedAccess(root, c, hostID, options); ok {
+		if cached, ok := findCachedAccess(root, c, hostID, options, ca); ok {
 			if command == "acquire" {
 				body, readErr := readFile(filepath.Join(cached.directory, "state.json"), true)
 				var record accessRecord
@@ -305,11 +318,11 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 					return writeAccessJSON(out, record)
 				}
 			} else {
-				return runSSH(ctx, c, *selected, cached.request, cached.directory, options.command, out, stderr)
+				return runSSH(ctx, c, selected, cached.request, cached.directory, options.command, out, stderr)
 			}
 		}
 	}
-	r, body, directory, err := prepareRequest(ctx, c, root, *selected, options)
+	r, body, directory, err := prepareRequest(ctx, c, root, selected, options)
 	if err != nil {
 		return fail(1, err)
 	}
@@ -325,7 +338,7 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 	}()
 	if command == "acquire" {
 		var state api.State
-		if err = client.call(ctx, http.MethodPost, "/v1/requests", body, &state); err != nil {
+		if err = client.call(ctx, http.MethodPost, "/v2/requests", body, &state); err != nil {
 			return fail(5, err)
 		}
 		if state.V != 1 || state.RequestID != r.RequestID || state.State != "pending" {
@@ -368,11 +381,14 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 	if err != nil {
 		return fail(1, err)
 	}
-	cert, err := checkCertificate([]byte(state.Certificate), r, signer.PublicKey(), uint64(time.Now().Unix()))
+	cert, err := checkCertificate([]byte(state.Certificate), r, signer.PublicKey(), ca, uint64(time.Now().Unix()))
 	if err != nil {
 		return fail(4, err)
 	}
 	certificate := ssh.MarshalAuthorizedKey(cert)
+	if options.native != nil {
+		return finishNativeSSHRefresh(ctx, client, options.native, r, ca, cert.ValidBefore, private, certificate, out, stderr)
+	}
 	// Associate the certificate directly with the private identity. A raw leaf
 	// public key is filtered out by certificate-only PubkeyAcceptedAlgorithms
 	// before OpenSSH associates separately configured certificates with it.
@@ -403,7 +419,7 @@ func onlineRequest(ctx context.Context, c config, root, command, hostID string, 
 		return 0
 	}
 	keep = true
-	return runSSH(ctx, c, *selected, r, directory, options.command, out, stderr)
+	return runSSH(ctx, c, selected, r, directory, options.command, out, stderr)
 }
 
 type cachedAccess struct {
@@ -411,7 +427,7 @@ type cachedAccess struct {
 	directory string
 }
 
-func findCachedAccess(root string, c config, hostID string, options requestOptions) (cachedAccess, bool) {
+func findCachedAccess(root string, c config, hostID string, options requestOptions, ca string) (cachedAccess, bool) {
 	client, err := newBrokerClient(c)
 	if err != nil {
 		return cachedAccess{}, false
@@ -441,7 +457,7 @@ func findCachedAccess(root string, c config, hostID string, options requestOptio
 		if bindingErr != nil || json.Unmarshal(bindingBody, &binding) != nil {
 			continue
 		}
-		if record.State == "ready" && record.ValidBefore > now && binding.BrokerURL == c.BrokerURL && binding.RequesterPublicKey == publicKey && r.RequesterID == c.RequesterID && r.HostID == hostID && r.Account == options.account && slices.Equal(r.SourceAddresses, sources) {
+		if record.State == "ready" && record.ValidBefore > now && binding.BrokerURL == c.BrokerURL && binding.RequesterPublicKey == publicKey && r.RequesterID == c.RequesterID && r.HostID == hostID && r.Account == options.account && r.DurationSeconds == uint32(options.duration/time.Second) && slices.Equal(r.SourceAddresses, sources) {
 			directory := filepath.Join(root, entry.Name())
 			private, privateErr := readFile(filepath.Join(directory, "identity"), true)
 			certificate, certificateErr := readFile(filepath.Join(directory, "identity-cert.pub"), false)
@@ -449,7 +465,7 @@ func findCachedAccess(root string, c config, hostID string, options requestOptio
 			if privateErr != nil || certificateErr != nil || signerErr != nil {
 				continue
 			}
-			cert, checkErr := checkCertificate(certificate, r, signer.PublicKey(), now)
+			cert, checkErr := checkCertificate(certificate, r, signer.PublicKey(), ca, now)
 			if checkErr != nil || cert.ValidBefore != record.ValidBefore {
 				continue
 			}
@@ -535,9 +551,16 @@ func accessStatus(ctx context.Context, c config, root, id string, out, stderr io
 			}
 			continue
 		}
-		var state api.State
-		if err = client.call(ctx, http.MethodGet, "/v1/requests/"+request.RequestID, nil, &state); err != nil {
+		ca, err := currentAuthority(ctx, client)
+		if err != nil {
 			return fail(5, err)
+		}
+		var state api.State
+		if err = client.call(ctx, http.MethodGet, "/v2/requests/"+request.RequestID, nil, &state); err != nil {
+			return fail(5, err)
+		}
+		if state.V != 1 || state.RequestID != request.RequestID || state.CreatedAt != request.CreatedAt || state.ExpiresAt != request.ExpiresAt {
+			return fail(5, errors.New("mismatched broker response"))
 		}
 		record := accessRecord{Request: request, State: state.State, DenialCode: state.DenialCode, DenialReason: state.DenialReason}
 		if state.State == "issued" {
@@ -549,15 +572,7 @@ func accessStatus(ctx context.Context, c config, root, id string, out, stderr io
 			if err != nil {
 				return fail(1, err)
 			}
-			parsed, _, _, _, parseErr := ssh.ParseAuthorizedKey([]byte(state.Certificate))
-			if parseErr != nil {
-				return fail(4, errors.New("certificate cannot be parsed"))
-			}
-			candidate, ok := parsed.(*ssh.Certificate)
-			if !ok || candidate.ValidBefore <= candidate.ValidAfter {
-				return fail(4, errors.New("not a valid user certificate"))
-			}
-			cert, err := checkCertificate([]byte(state.Certificate), request, signer.PublicKey(), candidate.ValidAfter)
+			cert, err := verifyCertificate([]byte(state.Certificate), request, signer.PublicKey(), ca)
 			if err != nil {
 				return fail(4, err)
 			}
@@ -566,6 +581,9 @@ func accessStatus(ctx context.Context, c config, root, id string, out, stderr io
 				record.State = "expired"
 				removeCredentialFiles(dir)
 			} else {
+				if uint64(time.Now().Unix()) < cert.ValidAfter {
+					return fail(4, errors.New("certificate is outside its validity window"))
+				}
 				certificate := ssh.MarshalAuthorizedKey(cert)
 				for _, path := range []string{filepath.Join(dir, "identity-cert.pub"), filepath.Join(dir, "identity.pub")} {
 					if err = atomicWrite(path, certificate); err != nil {
@@ -606,12 +624,12 @@ func waitForDecision(ctx context.Context, client *brokerClient, r request, body 
 		}
 		var err error
 		if !created {
-			err = client.call(ctx, http.MethodPost, "/v1/requests", body, &state)
+			err = client.call(ctx, http.MethodPost, "/v2/requests", body, &state)
 			if err == nil {
 				created = true
 			}
 		} else {
-			err = client.call(ctx, http.MethodGet, "/v1/requests/"+r.RequestID+"?wait=30", nil, &state)
+			err = client.call(ctx, http.MethodGet, "/v2/requests/"+r.RequestID+"?wait=30", nil, &state)
 		}
 		if err == nil {
 			if state.RequestID != r.RequestID || state.V != 1 {

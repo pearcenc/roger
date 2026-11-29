@@ -21,58 +21,8 @@ func TestSingleBrokerConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := registryFromConfig(config)
-	if err != nil || len(registry.Hosts) != 1 || registry.ManifestDigest != digest(body) {
-		t.Fatal(registry, err)
-	}
-	// No sibling inventory or requester file is created or required.
-	for _, name := range []string{"hosts.json", "requesters.json"} {
-		if _, err := os.Stat(filepath.Join(filepath.Dir(path), name)); !os.IsNotExist(err) {
-			t.Fatal(name, err)
-		}
-	}
-	// A running registry is a startup snapshot; editing config takes effect on reload.
-	changed := b.config
-	changed.Hosts = append([]api.Host(nil), changed.Hosts...)
-	changed.Hosts[0].Address = "other.example"
-	if err = os.WriteFile(path, encoded(t, changed), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if registry.Hosts["test-host"].Address != "127.0.0.1" {
-		t.Fatal("running inventory changed")
-	}
-	config, err = LoadConfig(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reloaded, err := registryFromConfig(config)
-	if err != nil || reloaded.Hosts["test-host"].Address != "other.example" || reloaded.ManifestDigest == registry.ManifestDigest {
-		t.Fatal(reloaded, err)
-	}
-}
-
-func TestDiscoveryConfigDefaultsAndStrictFields(t *testing.T) {
-	b := setupBroker(t)
-	path := filepath.Join(filepath.Dir(b.config.StateDir), "catalog-config.json")
-	base := string(encoded(t, b.config))
-	for _, tc := range []struct {
-		fragment         string
-		enabled, invalid bool
-	}{
-		{"", false, false},
-		{`"discovery":{"enabled":true},`, true, false},
-		{`"discovery":{"enabled":false},`, false, false},
-		{`"discovery":{"enabled":true,"unexpected":true},`, false, true},
-	} {
-		body := strings.Replace(base, `"discovery":{"enabled":false},`, "", 1)
-		body = strings.Replace(body, `"hosts":`, tc.fragment+`"hosts":`, 1)
-		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-		c, err := LoadConfig(path)
-		if (err != nil) != tc.invalid || (err == nil && c.Discovery.Enabled != tc.enabled) {
-			t.Fatal("discovery configuration", tc, err)
-		}
+	if config.configDigest != digest(body) {
+		t.Fatal("config digest changed exact bytes")
 	}
 }
 
@@ -80,14 +30,11 @@ func TestSingleBrokerConfigRejectsInvalidInput(t *testing.T) {
 	b := setupBroker(t)
 	valid := string(encoded(t, b.config))
 	for name, body := range map[string]string{
-		"legacy config directory": strings.Replace(valid, `"hosts":`, `"configDir":"/tmp","hosts":`, 1),
-		"bootstrap requesters":    strings.Replace(valid, `"hosts":`, `"requesters":[],"hosts":`, 1),
-		"missing hosts":           strings.Replace(valid, `"hosts":`, `"removedHosts":`, 1),
-		"null hosts":              strings.Replace(valid, `"hosts":[`, `"hosts":null,"extra":[`, 1),
-		"unknown host member":     strings.Replace(valid, `"id":"test-host"`, `"id":"test-host","extra":true`, 1),
-		"invalid port":            strings.Replace(valid, `"port":2222`, `"port":0`, 1),
-		"invalid fingerprint":     strings.Replace(valid, b.config.Hosts[0].CAFingerprint, "SHA256:invalid", 1),
-		"duplicate config member": strings.Replace(valid, `"hosts":`, `"hosts":[],"hosts":`, 1),
+		"legacy hosts":            strings.Replace(valid, `"listen":`, `"hosts":[],"listen":`, 1),
+		"legacy discovery":        strings.Replace(valid, `"listen":`, `"discovery":{"enabled":true},"listen":`, 1),
+		"legacy config directory": strings.Replace(valid, `"listen":`, `"configDir":"/tmp","listen":`, 1),
+		"bootstrap requesters":    strings.Replace(valid, `"listen":`, `"requesters":[],"listen":`, 1),
+		"duplicate config member": strings.Replace(valid, `"listen":`, `"listen":"","listen":`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "broker.json")
@@ -99,33 +46,6 @@ func TestSingleBrokerConfigRejectsInvalidInput(t *testing.T) {
 			}
 		})
 	}
-	for _, hosts := range [][]api.Host{nil, {b.config.Hosts[0], b.config.Hosts[0]}} {
-		config := b.config
-		config.Hosts = hosts
-		if _, err := registryFromConfig(config); err == nil {
-			t.Fatal("accepted missing or duplicate hosts")
-		}
-	}
-	// An explicit empty inventory is useful while preparing a fresh service.
-	config := b.config
-	config.Hosts = []api.Host{}
-	if _, err := registryFromConfig(config); err != nil {
-		t.Fatal(err)
-	}
-	// Omitted fingerprints are resolved from durable state, including before pairing.
-	config.Hosts = append([]api.Host(nil), b.config.Hosts...)
-	config.Hosts[0].CAFingerprint = ""
-	path := filepath.Join(t.TempDir(), "broker.json")
-	if err := os.WriteFile(path, encoded(t, config), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadConfig(path); err != nil {
-		t.Fatal(err)
-	}
-	// An omitted account list permits any valid account; an empty one permits none.
-	if !accountAllowed(nil, "agent") || accountAllowed(new([]string), "agent") {
-		t.Fatal("account restrictions changed")
-	}
 }
 
 func FuzzBrokerConfigJSON(f *testing.F) {
@@ -135,7 +55,6 @@ func FuzzBrokerConfigJSON(f *testing.F) {
 		if len(body) > 65536 || api.Decode(body, &config) != nil {
 			return
 		}
-		_, _ = registryFromConfig(config)
 	})
 }
 
@@ -183,7 +102,6 @@ func TestConfigValidationMatrix(t *testing.T) {
 		"stateDir":         func(c *Config) { c.StateDir = "relative" },
 		"limits":           func(c *Config) { c.Limits.PendingTotal = 0 },
 		"log.level":        func(c *Config) { c.Log.Level = "trace" },
-		"hosts":            func(c *Config) { c.Hosts = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := b.config
@@ -194,21 +112,6 @@ func TestConfigValidationMatrix(t *testing.T) {
 			}
 			if _, err := LoadConfig(path); err == nil || !strings.Contains(err.Error(), name) {
 				t.Fatal(err)
-			}
-		})
-	}
-	for name, edit := range map[string]func(*api.Host){
-		"kind": func(h *api.Host) { h.Kind = "vault" }, "address": func(h *api.Host) { h.Address = "" },
-		"address option": func(h *api.Host) { h.Address = "-bad" }, "address control": func(h *api.Host) { h.Address = "host\nname" },
-		"id": func(h *api.Host) { h.ID = "Bad" }, "port": func(h *api.Host) { h.Port = 65536 },
-		"accounts": func(h *api.Host) { h.Accounts = &[]string{"bad account"} }, "duplicate accounts": func(h *api.Host) { h.Accounts = &[]string{"agent", "agent"} },
-	} {
-		t.Run("host/"+name, func(t *testing.T) {
-			c := b.config
-			c.Hosts = append([]api.Host(nil), c.Hosts...)
-			edit(&c.Hosts[0])
-			if _, err := registryFromConfig(c); err == nil {
-				t.Fatal("invalid host accepted")
 			}
 		})
 	}
@@ -227,7 +130,7 @@ func TestConfigValidationMatrix(t *testing.T) {
 		}
 	}
 	for _, member := range []string{`"audit":{}`, `"onePasswordToken":"CANARY"`, `"configDir":"/tmp"`} {
-		body := strings.Replace(string(encoded(t, b.config)), `"hosts":`, member+`,"hosts":`, 1)
+		body := strings.Replace(string(encoded(t, b.config)), `"listen":`, member+`,"listen":`, 1)
 		path := filepath.Join(t.TempDir(), "config.json")
 		os.WriteFile(path, []byte(body), 0600)
 		if _, err := LoadConfig(path); err == nil || strings.Contains(err.Error(), "CANARY") {

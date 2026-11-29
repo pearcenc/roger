@@ -68,11 +68,11 @@ public struct AWSProfileProposal: Codable, Sendable {
 public struct AWSVerifiedProfileProposal: Sendable {
     public let proposal: AWSProfileProposal
     public let profile: AWSProfile
-    public let author: PhonePolicy.Requester
+    public let author: RequesterIdentity
     public let authorFingerprint: String
-    public init(proposal: AWSProfileProposal, policy: PhonePolicy, audience: String, now: UInt64) throws {
+    public init(proposal: AWSProfileProposal, requesters: [RequesterIdentity], audience: String, now: UInt64) throws {
         let message = try proposal.message(audience: audience)
-        guard let author = policy.requesters.first(where: { $0.id == proposal.authorId }) else {
+        guard let author = requesters.first(where: { $0.id == proposal.authorId }) else {
             throw ApprovalError.unknownRequester
         }
         let key = try SSHPublicKey(text: author.publicKey)
@@ -81,7 +81,7 @@ public struct AWSVerifiedProfileProposal: Sendable {
         else { throw ApprovalError.unknownRequester }
         guard now < proposal.expiresAt else { throw ApprovalError.expired }
         guard proposal.createdAt <= now || proposal.createdAt - now <= 90 else { throw ApprovalError.clockSkew }
-        guard proposal.requestedGrants.allSatisfy({ id in policy.requesters.contains(where: { $0.id == id }) })
+        guard proposal.requestedGrants.allSatisfy({ id in requesters.contains(where: { $0.id == id }) })
         else { throw ApprovalError.policyRejected }
         self.proposal = proposal; profile = try AWSProfile(proposal.profile)
         self.author = author; authorFingerprint = key.fingerprint

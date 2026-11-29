@@ -8,21 +8,20 @@ optional checks are recorded in `issues/`.
 ## Isolate and prepare
 
 Build the requester and broker, prepare a private scenario with `scripts/e2e.sh`,
-and use a dedicated HTTPS origin/Serve port. Keep policy, state, requester keys,
+and use a dedicated HTTPS origin/Serve port. Keep scenario state, requester keys,
 recovery keys and logs under ignored `e2e/current/` with owner-only permissions. Never
 replace the configuration, database, keys or routes of an active deployment.
 
 1. Establish independent recovery access before enrolling Roger's CA.
 2. Set a fresh scenario broker config with its own absolute state directory.
    Validate it, start the broker, and expose only that listener over HTTPS.
-3. Put the scenario inventory in a private phone policy and select it through
-   `POLICY_FILE`. Keep the installed app's identifiers unchanged. Build/install
+3. Keep the installed app's identifiers unchanged. Build/install
    using the [signing guide](../../signing/README.md).
-4. Pair the phone, compare fingerprints, explicitly install the CA public key
+4. Pair the phone on the empty broker, compare fingerprints, install the CA public key
    and host-qualified principals on the disposable server, and pin its separate
    SSH host key in the requester's known-hosts file.
-5. Enroll a separate requester through `roger register`; approve its selected
-   SSH hosts/vault entries locally on the phone. Use the exact observed source
+5. Enroll a separate requester through `roger register` and verify its key
+   fingerprint on the phone. Use the exact observed source
    CIDR for each SSH request.
 
 ## SSH and broker lifecycle
@@ -33,7 +32,7 @@ host, account, complete source list and login window. Check that approval
 requires a fresh biometric prompt. Confirm a real SSH login succeeds. Inspection with `ssh-keygen -L` alone is not
 an authentication test.
 
-Exercise denial/notes, prompt cancellation, wrong requester/guardrails and expiry.
+Exercise denial/notes, prompt cancellation, wrong or revoked requester, malformed scope and expiry.
 Verify the phone distinguishes signed, durable and acknowledged; broker
 acknowledgment does not claim that a login occurred. Interrupt delivery and
 restart the app/broker: retries must reuse the identical stored artifact without
@@ -54,8 +53,8 @@ or default-routing restart checks.
 Create an isolated 1Password vault containing synthetic canaries, duplicate
 names, an empty item and representative extra/OTP/attachment properties. Create
 read-only service-account tokens with expiry for that vault. Never copy their
-values into policy, config, logs, screenshots or issues. Build the vault entry's
-actual provider ID into phone policy and grant only the scenario requester.
+values into configuration, logs, screenshots or issues. Enroll the entry and its
+exact provider vault ID in Settings.
 
 - With no token enrolled, inspect a request: approval is unavailable and Deny
   remains possible. Enrollment uses the system paste control or local QR scan;
@@ -71,8 +70,7 @@ actual provider ID into phone policy and grant only the scenario requester.
   perform no provider read or release. Rename/delete an item between review and
   approval and verify final name-mismatch/item-not-found behavior.
 - Exercise synthetic output boundaries, two-entry isolation, phone restart and
-  update/reinstall persistence. Successful Forget or changed/removed vault policy
-  must invalidate that entry without changing the SSH CA/transport identities.
+  update/reinstall persistence. Successful Forget or a token generation change must invalidate the old review without changing the SSH CA/transport identities.
 - Interrupt delivery before acceptance and after commit/lost acknowledgment.
   Recovery must retain one read and byte-identical ciphertext. On acknowledgment
   or the next active/startup expiry pass, phone ciphertext is gone; history keeps
@@ -87,36 +85,17 @@ The operator designated relaunch token checks, cancelled Replace/Forget, and
 provider-token revocation/replacement recovery as optional; see issue #0008.
 That choice does not waive fresh authorization or implementation isolation.
 
-## Published metadata
-
-Begin with discovery disabled: publication/requester reads are refused. Enable
-`discovery.enabled` and restart the scenario broker. In vault Settings, explicitly
-Publish/Refresh and review the retention disclosure. Cancellation must read and
-upload nothing; successful publication must use fresh biometrics.
-
-Run `roger secrets discover --vault ENTRY` with the phone offline. Verify the
-last-published time and only ID/name/category metadata, no per-query approval and
-no access for another requester without a current grant. Restart the broker and
-reopen Settings: publication status persists. Change the vault: the snapshot
-stays unchanged until explicit republication. A failed/oversized publication
-preserves the prior snapshot; a successful full replacement removes old entries.
-
-Disable discovery and verify retained catalogs become inaccessible. Verify route
-changes/revoked uploaders cannot expose a prior catalog. Removal is an
-administrative API operation, not a Settings button. Actual secret release still
-requires approval and compares the current name independently of the catalog.
-
 ## AWS SSO compatibility
 
 This check is separate from AWS enrollment. It obtains/discards an SSO access
 token, not role credentials, and performs no trust-anchor mutation. Follow
-[the current contract](../spec/08-aws-sso-check.md). Physical results remain under
+[the current contract](../design/aws-sso.md). Physical results remain under
 #0014 until actually observed.
 
 1. Have the AWS operator verify the Identity Center Issuer URL and SSO region
    against the active instance (console or documented live-instance derivation). Keep the value on the phone/private coordination surface; do not
    infer it from the portal start URL or copy credentials into a fixture.
-2. Build/install with the existing identifiers and policy through the signing
+2. Build/install with the existing identifiers through the signing
    guide. Do not run setup/identity replacement or change a running broker.
 3. Open Settings → AWS setup and status. Accept/review the intended
    public profile if necessary; profile acceptance still grants no requester.
@@ -141,9 +120,8 @@ or credential delivery from this compatibility check. Those remain under #0012.
 
 ## Recovery and destructive drills
 
-Run independent recovery, CA overlap/removal, KRL revocation and broker phone
-revocation only against prepared scenario state. Existing certificates retain
-their cryptographic lifetime; broker revocation does not revoke a provider token.
+Run independent recovery, CA overlap/removal, KRL revocation and fresh setup after simulated phone loss only against prepared scenario state. Existing certificates retain
+their cryptographic lifetime; requester revocation does not revoke a provider token.
 Verify retained tokens and SSH key identities follow the documented boundaries.
 
 Perform biometric enrollment/key invalidation last, after the other device work,
@@ -169,7 +147,7 @@ AWS generations; never use the action merely to clean up an ordinary source test
 3. Repeat with the exact phrase and successful fresh biometrics. Confirm the app
    reports completion, disconnects locally, offers CA creation again, reports no
    enrolled vault token, has empty histories/requester trust/AWS configuration,
-   and retains only the bundled phone policy after relaunch.
+   and still shows empty stores after relaunch.
 4. Using a permitted metadata-only diagnostic, confirm Roger's exact private
    Keychain access group contains no Secure Enclave key and its wrapped-token
    service has no record. Do not export or read private material.

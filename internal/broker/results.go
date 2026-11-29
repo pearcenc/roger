@@ -80,7 +80,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Preserve structural rejection before looking up a request. This first
-	// pass grants nothing; the configured kind is enforced after ownership.
+	// pass grants nothing; the stored operation is enforced after ownership.
 	var syntax api.Decision
 	if err := api.DecodeV1(requestBody(r), &syntax); err != nil {
 		decodeProblem(w, err)
@@ -103,7 +103,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "internal", "")
 		return
 	}
-	if stored.PhoneID != c.PhoneID || !s.hostRoutedTo(r.Context(), stored.HostID, c.PhoneID) {
+	if stored.PhoneID != c.PhoneID || strings.HasPrefix(stored.HostID, awsTargetPrefix) {
 		problem(w, 404, "not_found", "")
 		return
 	}
@@ -117,7 +117,17 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "internal", "")
 		return
 	}
-	kind := s.registry.Hosts[stored.HostID].Kind
+	var envelope struct {
+		Operation string `json:"operation"`
+	}
+	if json.Unmarshal(stored.Body, &envelope) != nil {
+		problem(w, 500, "internal", "")
+		return
+	}
+	kind := "ssh"
+	if envelope.Operation == api.VaultListOperation || envelope.Operation == api.VaultReadOperation {
+		kind = "vault"
+	}
 	decision, canonical, err := validDecisionKind(requestBody(r), kind)
 	if err != nil {
 		decodeProblem(w, err)

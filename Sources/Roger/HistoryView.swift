@@ -162,7 +162,7 @@ struct HistoryView: View {
         PlainValue(title: "Decision", value: record.decision == "denied" ? "Denied" : "Approved")
         PlainValue(title: "Account", value: record.request.account)
         ForEach(record.request.sourceAddresses, id: \.self) { Text($0).font(.body.monospaced()) }
-        PlainValue(title: "Policy SHA256", value: record.policyDigest)
+        PlainValue(title: "Intent SHA256", value: record.intentDigest ?? "Unavailable")
         Text(Date(timeIntervalSince1970: Double(record.decidedAt)).formatted())
         if let ca = record.caFingerprint { PlainValue(title: "CA fingerprint", value: ca) }
         if let serial = record.serial { PlainValue(title: "Serial", value: serial) }
@@ -177,12 +177,16 @@ struct HistoryView: View {
     @ViewBuilder private func vaultDetails(_ record: SecretHistoryRecord) -> some View {
         PlainValue(title: "Request ID", value: record.id)
         PlainValue(title: "Vault entry", value: record.request.hostId)
+        if let credential = record.reviewedCredential {
+            PlainValue(title: "1Password vault ID", value: credential.entry.vaultID)
+            PlainValue(title: "Token generation", value: credential.generation.uuidString)
+        }
         if let id = record.request.itemId { PlainValue(title: "Item ID", value: id) }
         if let name = record.request.itemName { PlainValue(title: "Reviewed item name", value: name) }
         PlainValue(title: "Decision", value: HistoryEntry.vault(record).status.rawValue)
         if let code = record.denialCode { PlainValue(title: "Denial code", value: code) }
         PlainValue(title: "Delivery", value: record.delivery.rawValue)
-        PlainValue(title: "Policy SHA256", value: record.policyDigest)
+        PlainValue(title: "Intent SHA256", value: record.intentDigest ?? "Unavailable")
         if let time = record.decidedAt { Text(Date(timeIntervalSince1970: Double(time)).formatted()) }
         if let note = record.denialReason { PlainValue(title: "Denial note", value: note) }
         if let digest = record.sealedDigest { PlainValue(title: "Sealed SHA256", value: digest) }

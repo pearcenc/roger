@@ -167,7 +167,7 @@ func TestAWSProposalOnlineModesAndExactSubmission(t *testing.T) {
 	var submitted []byte
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if r.Method != "POST" || r.URL.Path != "/v1/aws/profile-proposals" || r.Header.Get("Authorization") == "" {
+		if r.Method != "POST" || r.URL.Path != "/v2/aws/profile-proposals" || r.Header.Get("Authorization") == "" {
 			t.Error("wrong submission")
 		}
 		data, err := io.ReadAll(r.Body)

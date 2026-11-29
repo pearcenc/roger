@@ -7,24 +7,19 @@ import (
 
 // Resolve on each use: bootstrap may finish after startup. A missing or revoked
 // default must never fall back to another phone, including after deletion.
-const routedPhoneQuery = `SELECT id FROM phones WHERE revoked=0 AND
- ((?<>'' AND ca_fingerprint=?) OR (?='' AND id=(SELECT default_phone_id FROM meta)))`
+const routedPhoneQuery = "SELECT id FROM phones WHERE revoked=0 AND id=(SELECT default_phone_id FROM meta)"
 
 type rowQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func routedPhone(ctx context.Context, db rowQuerier, fingerprint string) (string, error) {
+func routedPhone(ctx context.Context, db rowQuerier) (string, error) {
 	var id string
-	err := db.QueryRowContext(ctx, routedPhoneQuery, fingerprint, fingerprint, fingerprint).Scan(&id)
+	err := db.QueryRowContext(ctx, routedPhoneQuery).Scan(&id)
 	return id, err
 }
 
-func (s *Server) hostRoutedTo(ctx context.Context, hostID, phoneID string) bool {
-	host, ok := s.registry.Hosts[hostID]
-	if !ok {
-		return false
-	}
-	id, err := routedPhone(ctx, s.store.read, host.CAFingerprint)
+func phoneAvailable(ctx context.Context, store *Store, phoneID string) bool {
+	id, err := routedPhone(ctx, store.read)
 	return err == nil && id == phoneID
 }

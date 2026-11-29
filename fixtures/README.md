@@ -23,7 +23,6 @@ messages, keys and opening/verification match the current inputs.
 | --- | --- |
 | `certs/` | OpenSSH parser inputs, malformed mutations and independently generated fixed-shape certificate prefixes |
 | `der/` | ECDSA signature conversion cases |
-| `policy/` | Valid/invalid phone policy and exact-byte digests |
 | `broker/` | Valid/invalid consolidated broker configuration, including forbidden credential/legacy fields |
 | `vectors/certificate-*` | Canonical certificate bytes and independently signed software-CA vectors |
 | `vectors/messages-*` | HTTP authentication, certificate/secret intents and sealing context bytes |

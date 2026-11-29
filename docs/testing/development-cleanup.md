@@ -4,7 +4,7 @@ Roger's one-button reset is deliberately local. On the phone, open **Settings â†
 Device retirement â†’ Erase all local Roger data**, type `ERASE ROGER DATA`, and
 complete fresh Face ID or Touch ID. The action deletes all keys, credentials,
 configuration, histories, trust decisions, exports and preferences created by
-Roger after installation, then reloads the bundled phone policy. It does not wait
+Roger after installation. It does not wait
 for or perform any external cleanup.
 
 External test state can be cleaned up independently, before or after the phone:

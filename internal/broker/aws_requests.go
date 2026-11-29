@@ -32,7 +32,7 @@ func (s *Server) createAWSRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	intent, err := intents.AWS(request, s.config.AdvertisedOrigin)
-	key, keyErr := parseKey(c.Requester.PublicKey)
+	key, keyErr := parseKey(c.Enrollment.PublicKey)
 	if err != nil || keyErr != nil || request.RequesterID != c.RequesterID ||
 		!wire.VerifyApplicationSignature(key.Marshal(), intent.Message(), request.IntentSignature) {
 		problem(w, 400, "bad_request", "")
@@ -44,10 +44,10 @@ func (s *Server) createAWSRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if stored, lookup := s.store.getRequest(r.Context(), request.RequestID); lookup == nil {
 		if !bytes.Equal(stored.Body, body) || stored.HostID != awsTargetPrefix+request.ProfileID {
-			problem(w, 409, "conflict", stored.State)
+			problem(w, 409, "conflict", "")
 			return
 		}
-		writeJSON(w, 200, s.stateResponse(stored))
+		s.writeRequesterState(w, r, 200, stored)
 		return
 	} else if !errors.Is(lookup, sql.ErrNoRows) {
 		problem(w, 500, "internal", "")
@@ -71,9 +71,14 @@ func (s *Server) createAWSRequest(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		var phone string
-		err = tx.QueryRowContext(r.Context(), `SELECT e.phone_id FROM requester_enrollments e
- JOIN phones p ON p.id=e.phone_id WHERE e.id=? AND e.state='approved' AND p.revoked=0`, c.RequesterID).Scan(&phone)
+		active, err := requesterActive(r.Context(), tx, c.RequesterID, c.Enrollment.Fingerprint)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return errForbidden
+		}
+		phone, err := routedPhone(r.Context(), tx)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errForbidden
 		}
@@ -128,7 +133,7 @@ func (s *Server) createAWSRequest(w http.ResponseWriter, r *http.Request) {
 		s.audit(r.Context(), "aws.request.created", "created", auditFields{RequestID: request.RequestID, RequesterID: request.RequesterID, HostID: request.ProfileID})
 		s.schedulePush(request.RequestID)
 	}
-	writeJSON(w, status, s.stateResponse(stored))
+	s.writeRequesterState(w, r, status, stored)
 }
 
 func (s *Server) awsRequestStatus(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +167,7 @@ func (s *Server) awsRequestStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if stored.State != "pending" || wait == 0 {
-			writeJSON(w, 200, s.stateResponse(stored))
+			s.writeRequesterState(w, r, 200, stored)
 			return
 		}
 		select {
@@ -308,8 +313,8 @@ func (s *Server) decideAWSRequest(w http.ResponseWriter, r *http.Request) {
 			return errExpired
 		}
 		var active int
-		if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM requester_enrollments e JOIN phones p ON p.id=e.phone_id
- WHERE e.id=? AND e.state='approved' AND e.phone_id=? AND p.revoked=0`, requester, phone).Scan(&active); err != nil {
+		if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM requester_enrollments
+ WHERE id=? AND state='approved' AND EXISTS (SELECT 1 FROM phones p WHERE p.id=? AND p.revoked=0)`, requester, phone).Scan(&active); err != nil {
 			return err
 		}
 		if active != 1 || phone != c.PhoneID {

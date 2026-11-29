@@ -7,11 +7,13 @@ import OnePasswordCore
 
 struct VaultTokenSettings: View {
     @Bindable var model: AppModel
-    private var vaults: [PhonePolicy.Host] { model.policy?.hosts.filter { $0.kind == "vault" } ?? [] }
+    private var vaults: [VaultEntry] {
+        model.tokenStates.values.map { $0.credential.entry }.sorted { $0.id < $1.id }
+    }
     var body: some View {
         ForEach(vaults, id: \.id) { host in
             Section("1Password · " + DisplayText.sanitize(host.name)) {
-                PlainValue(title: "Vault ID", value: host.vaultId ?? "")
+                PlainValue(title: "Vault ID", value: host.vaultID)
                 if let status = model.tokenStates[host.id] {
                     PlainValue(title: "Token", value: status.invalidated ? "Invalidated — enroll again" : "Enrolled")
                     PlainValue(title: "Enrolled", value: status.enrolledAt.formatted())
@@ -42,8 +44,12 @@ struct VaultTokenSettings: View {
                     NavigationLink("Enroll token") { TokenEnrollmentView(model: model, host: host) }
                         .disabled(model.busy || !model.tokenStorageReady)
                 }
-                VaultCatalogSettings(model: model, host: host)
             }
+        }
+        Section("1Password vaults") {
+            NavigationLink("Enroll a vault") { VaultSetupView(model: model) }
+                .disabled(model.busy || !model.tokenStorageReady)
+            if let message = model.tokenMessage { Text(message).foregroundStyle(.red) }
         }
         if !vaults.isEmpty {
             Section("1Password SDK") {
@@ -57,9 +63,30 @@ struct VaultTokenSettings: View {
     }
 }
 
+private struct VaultSetupView: View {
+    @Bindable var model: AppModel
+    @State private var id = ""
+    @State private var name = ""
+    @State private var vaultID = ""
+
+    var body: some View {
+        Form {
+            TextField("Entry ID", text: $id).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField("Display name", text: $name)
+            TextField("1Password vault ID", text: $vaultID).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Text("Share the entry ID with requesters. Use a distinct ID for each vault entry.")
+            if let entry = try? VaultEntry(id: id, name: name, vaultID: vaultID), model.tokenStates[id] == nil {
+                NavigationLink("Continue to token") { TokenEnrollmentView(model: model, host: entry) }
+            } else if model.tokenStates[id] != nil {
+                Text("This entry ID is already enrolled. Use its vault settings to replace the token.")
+            }
+        }.navigationTitle("Enroll vault")
+    }
+}
+
 struct TokenEnrollmentView: View {
     @Bindable var model: AppModel
-    let host: PhonePolicy.Host
+    let host: VaultEntry
     @State private var scanning = false
     @State private var ready = false
     @State private var replacementPermit: UUID?
@@ -70,7 +97,7 @@ struct TokenEnrollmentView: View {
             Section {
                 Text("Create a 1Password service account with read-only access to this vault and an expiry. Its token is shown once. Roger stores it encrypted on this phone.")
                 PlainValue(title: "Vault", value: host.name)
-                PlainValue(title: "Vault ID", value: host.vaultId ?? "")
+                PlainValue(title: "Vault ID", value: host.vaultID)
             }
             Section {
                 PasteButton(payloadType: String.self) { values in
@@ -88,7 +115,7 @@ struct TokenEnrollmentView: View {
                 Text("Pasting can expose the token to clipboard managers and Universal Clipboard. A QR code is visible to anything watching the screen; create it locally, never with a website, and clear the screen afterward.")
             }
             Section {
-                Text("A token extracted from the phone works without Roger until its service account is deleted. Forgetting a token or revoking this phone at the broker does not revoke it in 1Password. For a lost phone, delete the service account in 1Password.")
+                Text("A token extracted from the phone works without Roger until its service account is deleted. Manage upstream token revocation in 1Password. For a lost phone, revoke the service account in 1Password.")
                 if let message = model.tokenMessage { Text(message).foregroundStyle(.red) }
                 if model.busy { ProgressView("Protecting token…") }
             }
@@ -115,7 +142,7 @@ struct TokenEnrollmentView: View {
         }
     }
     private func enroll(_ token: String) async {
-        if await model.enrollToken(token, entryID: host.id, replacementPermit: replacementPermit) { dismiss() }
+        if await model.enrollToken(token, entry: host, replacementPermit: replacementPermit) { dismiss() }
     }
 }
 

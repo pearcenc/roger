@@ -1,5 +1,5 @@
 // Package sshcert parses and verifies Roger's fixed OpenSSH certificate shape.
-// It is for CA-side and broker validation, not roger's deliberately weaker checks.
+// It is shared by the broker and requester.
 package sshcert
 
 import (

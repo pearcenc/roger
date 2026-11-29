@@ -7,7 +7,6 @@ import (
 	"os"
 	"regexp"
 
-	"github.com/joshpearce/roger/internal/api"
 	"github.com/joshpearce/roger/internal/wire"
 )
 
@@ -15,13 +14,40 @@ var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 var requestPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type config struct {
-	Label           string              `json:"label,omitempty"`
-	EnrollmentCA    string              `json:"enrollmentCA,omitempty"`
-	BrokerURL       string              `json:"brokerUrl"`
-	RequesterID     string              `json:"requesterId"`
-	IdentityFile    string              `json:"identityFile"`
-	SourceAddresses map[string][]string `json:"sourceAddresses"`
-	KnownHostsFile  string              `json:"knownHostsFile"`
+	Label           string               `json:"label,omitempty"`
+	BrokerURL       string               `json:"brokerUrl"`
+	RequesterID     string               `json:"requesterId"`
+	IdentityFile    string               `json:"identityFile"`
+	SourceAddresses map[string][]string  `json:"sourceAddresses"`
+	KnownHostsFile  string               `json:"knownHostsFile"`
+	SSHTargets      map[string]sshTarget `json:"sshTargets,omitempty"`
+}
+
+type sshTarget struct {
+	Address          string   `json:"address"`
+	Port             int      `json:"port"`
+	Account          string   `json:"account,omitempty"`
+	SourceAddresses  []string `json:"sourceAddresses,omitempty"`
+	SourcePreserving bool     `json:"sourcePreserving,omitempty"`
+}
+
+var addressPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$`)
+
+func (target sshTarget) validate() error {
+	if !addressPattern.MatchString(target.Address) || target.Port < 1 || target.Port > 65535 {
+		return errors.New("invalid SSH target address or port")
+	}
+	if target.Account != "" {
+		if _, err := wire.ParseAccount(target.Account); err != nil {
+			return errors.New("invalid SSH target account")
+		}
+	}
+	if target.SourceAddresses != nil {
+		if _, err := canonicalSources(target.SourceAddresses); err != nil {
+			return errors.New("invalid SSH target source addresses")
+		}
+	}
+	return nil
 }
 
 func loadConfig(path string) (config, error) {
@@ -57,10 +83,21 @@ func loadConfig(path string) (config, error) {
 			return c, err
 		}
 	}
+	for id, target := range c.SSHTargets {
+		if !idPattern.MatchString(id) {
+			return c, errors.New("invalid SSH target ID")
+		}
+		if err := target.validate(); err != nil {
+			return c, err
+		}
+	}
 	return c, nil
 }
 
-type host = api.Host
+type host struct {
+	ID, Address string
+	Port        int
+}
 
 func canonicalSources(values []string) ([]string, error) {
 	prefixes := make(map[netip.Prefix]bool)

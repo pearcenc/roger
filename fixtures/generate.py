@@ -204,7 +204,7 @@ def generated(producer='all'):
     fingerprint = 'SHA256:' + base64.b64encode(hashlib.sha256(leaf_blob).digest()).decode().rstrip('=')
     for algorithm in ['ssh-ed25519', 'ecdsa-sha2-nistp256']:
         for body in [b'', b'{"v":1,"reason":"caf\xc3\xa9"}']:
-            for target in ['/v1/requests', '/v1/requests?wait=30&opaque=%2f%2F+&wait=0']:
+            for target in ['/v2/requests', '/v2/requests?wait=30&opaque=%2f%2F+&wait=0']:
                 message_inputs.append({'name': algorithm + ('-body' if body else '-empty') + ('-query' if '?' in target else '-path'),
                                        'algorithm': algorithm, 'http': {
                     'audience': 'https://broker.example:8443', 'key': fingerprint,
@@ -263,39 +263,6 @@ def generated(producer='all'):
             subprocess.run(command, cwd=ROOT.parent, env=environment, check=True)
             emit(path, json.loads(destination.read_bytes()))
 
-    requester = {'id': 'test-agent', 'label': 'Synthetic requester',
-                 'publicKey': ' '.join((ROOT / 'leaf.pub').read_text().split()[:2])}
-    host = {'id': 'test-host', 'name': 'Synthetic host', 'kind': 'ssh',
-            'requesters': [{'id': 'test-agent'}]}
-    policy = {'v': 1, 'requesters': [requester], 'hosts': [host]}
-    policies = {'absent': copy.deepcopy(policy)}
-    for name, value in [('null', None), ('empty', []), ('populated', ['agent', 'deploy'])]:
-        variant = copy.deepcopy(policy)
-        guard = variant['hosts'][0]['requesters'][0]
-        guard['allowedAccounts'] = value
-        guard['allowedSourceCIDRs'] = ['192.0.2.0/24', '198.51.100.0/24'] if name == 'populated' else value
-        policies[name] = variant
-    for count in [1, 2]:
-        variant = copy.deepcopy(policy)
-        for i in range(count):
-            variant['hosts'].append({'id': f'test-vault-{i}', 'name': f'Synthetic vault {i}', 'kind': 'vault',
-                                      'vaultId': f'test-vault-id-{i}', 'requesters': [{'id': 'test-agent'}]})
-        policies[f'{count}-vaults'] = variant
-    digests = {}
-    for name, value in policies.items():
-        path = 'policy/valid/' + name + '.json'
-        emit(path, value)
-        digests[name + '.json'] = 'SHA256:' + base64.b64encode(hashlib.sha256(output[path]).digest()).decode().rstrip('=')
-    emit('policy/digests.json', digests)
-    for name in ['legacy-prefix', 'unknown-requester', 'token-member']:
-        value = copy.deepcopy(policy)
-        if name == 'legacy-prefix':
-            value['hosts'][0]['principalPrefix'] = 'example:test-host'
-        elif name == 'unknown-requester':
-            value['hosts'][0]['requesters'][0]['id'] = 'unknown'
-        elif name == 'token-member':
-            value['token'] = 'ROGER-CANARY-synthetic-token-not-a-credential'
-        emit('policy/invalid/' + name + '.json', value)
     emit('onepassword/item.json', {
         'id': 'synthetic-item', 'title': 'Synthetic fixture', 'category': 'Login',
         'vaultId': 'synthetic-vault', 'sections': [], 'tags': [], 'websites': [], 'files': [],
@@ -338,48 +305,22 @@ def generated(producer='all'):
         {'file': name + '.json', 'outputLimit': name == 'oversize'}
         for name in ['rich', 'duplicate', 'empty', 'otp-only', 'oversize']]})
 
-    # Host inventory and requester registration live in one private broker config
-    # and phone-approved SQLite enrollment respectively; no legacy sibling files.
     broker = {'brokerId': 'fixture-broker', 'advertisedOrigin': 'https://broker.example',
               'listen': '127.0.0.1:8443', 'stateDir': '/var/lib/roger',
               'limits': {'pendingPerRequester': 5, 'pendingTotal': 100, 'createPerMinute': 6},
-              'apns': {'enabled': False}, 'log': {'level': 'info'},
-              'hosts': [{'id': 'test-host', 'name': 'Synthetic host', 'kind': 'ssh',
-                         'address': 'host.example', 'port': 22}]}
-    for name, accounts in [('absent', 'absent'), ('null', None), ('empty', []), ('populated', ['agent', 'deploy'])]:
-        value = copy.deepcopy(broker)
-        if accounts != 'absent':
-            value['hosts'][0]['accounts'] = accounts
-        emit('broker/valid/' + name + '.json', value)
-    vault_config = copy.deepcopy(broker)
-    vault_config['hosts'] = [{'id': 'test-vault', 'name': 'Synthetic vault', 'kind': 'vault'}]
-    emit('broker/valid/vault.json', vault_config)
-    for name, value in [('address', ''), ('port', 0), ('accounts', None), ('vaultId', 'provider-vault')]:
-        invalid_vault = copy.deepcopy(vault_config)
-        invalid_vault['hosts'][0][name] = value
-        emit('broker/invalid/vault-' + name + '.json', invalid_vault)
-    invalid = {
-        'unknown-kind': ('kind', 'unknown'), 'vault-with-address': ('kind', 'vault'),
-        'missing-address': ('address', None), 'invalid-port': ('port', 0),
-        'invalid-id': ('id', 'Invalid'), 'invalid-account': ('accounts', ['bad account']),
-        'duplicate-accounts': ('accounts', ['agent', 'agent']),
-        'invalid-ca': ('caFingerprint', 'SHA256:invalid'),
-        'unknown-host-field': ('extra', True),
-    }
-    for name, (field, replacement) in invalid.items():
-        value = copy.deepcopy(broker)
-        value['hosts'][0][field] = replacement
-        emit('broker/invalid/' + name + '.json', value)
+              'apns': {'enabled': False}, 'log': {'level': 'info'}}
+    emit('broker/valid/mailbox.json', broker)
     for name, field, replacement in [
         ('legacy-config-dir', 'configDir', '/tmp'), ('bootstrap-requesters', 'requesters', []),
         ('legacy-audit', 'audit', {}), ('credential', 'onePasswordToken', 'ROGER-CANARY-not-a-token'),
-        ('null-hosts', 'hosts', None), ('duplicate-hosts', 'hosts', broker['hosts'] * 2),
+        ('legacy-hosts', 'hosts', []), ('legacy-discovery', 'discovery', {'enabled': True}),
         ('non-https', 'advertisedOrigin', 'http://broker.example'),
         ('public-listen', 'listen', '0.0.0.0:8443'),
     ]:
         value = copy.deepcopy(broker)
         value[field] = replacement
         emit('broker/invalid/' + name + '.json', value)
+
     emit('inventory.json', {'generated': sorted(output)})
     return output
 

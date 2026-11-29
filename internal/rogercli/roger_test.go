@@ -2,7 +2,9 @@ package rogercli
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
 	"io"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/joshpearce/roger/internal/intents"
+	"github.com/joshpearce/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -23,7 +26,7 @@ func testConfig(t *testing.T) (string, config) {
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	c := config{BrokerURL: "https://broker.example", RequesterID: "test-agent", IdentityFile: filepath.Join(dir, "identity"), KnownHostsFile: filepath.Join(dir, "known_hosts"), SourceAddresses: map[string][]string{"test-host": {"192.0.2.9/32"}}}
+	c := config{BrokerURL: "https://broker.example", RequesterID: "test-agent", IdentityFile: filepath.Join(dir, "identity"), KnownHostsFile: filepath.Join(dir, "known_hosts"), SSHTargets: map[string]sshTarget{"test-host": {Address: "127.0.0.1", Port: 2222, Account: "agent"}}, SourceAddresses: map[string][]string{"test-host": {"192.0.2.9/32"}}}
 	body, err := json.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
@@ -54,12 +57,12 @@ func TestRequestPreparation(t *testing.T) {
 	if err := sweep(root, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	r, body, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, requestOptions{account: "agent", reason: "test", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"198.51.100.0/24", "192.0.2.9/32", "192.0.2.9/32"}})
+	r, body, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host"}, requestOptions{account: "agent", reason: "test", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"198.51.100.0/24", "192.0.2.9/32", "192.0.2.9/32"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	second, _, secondDir, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, requestOptions{account: "agent", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"192.0.2.9/32"}})
+	second, _, secondDir, err := prepareRequest(t.Context(), c, root, host{ID: "test-host"}, requestOptions{account: "agent", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"192.0.2.9/32"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +124,7 @@ func TestCachedAccessRequiresExactIdentityBrokerAndScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := requestOptions{account: "agent", timeout: 300 * time.Second, duration: 20 * time.Minute, sources: []string{"192.0.2.9/32"}}
-	r, _, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host", Kind: "ssh"}, options)
+	r, _, directory, err := prepareRequest(t.Context(), c, root, host{ID: "test-host"}, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +136,7 @@ func TestCachedAccessRequiresExactIdentityBrokerAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, caPrivate, err := ed25519.GenerateKey(rand.Reader)
+	caPrivate, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +144,8 @@ func TestCachedAccessRequiresExactIdentityBrokerAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now, validBefore := uint64(time.Now().Unix()), uint64(time.Now().Add(time.Hour).Unix())
-	cert := &ssh.Certificate{Key: leaf.PublicKey(), CertType: ssh.UserCert, KeyId: "roger:" + r.RequestID, ValidAfter: now - 60, ValidBefore: validBefore}
+	validBefore := r.CreatedAt + uint64(r.DurationSeconds)
+	cert := &ssh.Certificate{Key: leaf.PublicKey(), Serial: 1, CertType: ssh.UserCert, KeyId: "roger:" + r.RequestID, ValidAfter: r.CreatedAt - 60, ValidBefore: validBefore, ValidPrincipals: []string{r.HostID + ":" + r.Account}, Permissions: ssh.Permissions{CriticalOptions: map[string]string{"source-address": strings.Join(r.SourceAddresses, ",")}, Extensions: map[string]string{"permit-pty": ""}}}
 	if err = cert.SignCert(rand.Reader, ca); err != nil {
 		t.Fatal(err)
 	}
@@ -152,25 +155,25 @@ func TestCachedAccessRequiresExactIdentityBrokerAndScope(t *testing.T) {
 	if err = writeState(directory, accessRecord{Request: r, State: "ready", ValidBefore: validBefore}); err != nil {
 		t.Fatal(err)
 	}
-	if cached, ok := findCachedAccess(root, c, "test-host", options); !ok || cached.request.RequestID != r.RequestID {
+	if cached, ok := findCachedAccess(root, c, "test-host", options, ssh.FingerprintSHA256(ca.PublicKey())); !ok || cached.request.RequestID != r.RequestID {
 		t.Fatal("exact access was not reused")
 	}
-	if cached, ok := findCachedAccess(root, c, "test-host", options); !ok || cached.request.RequestID != r.RequestID {
+	if cached, ok := findCachedAccess(root, c, "test-host", options, ssh.FingerprintSHA256(ca.PublicKey())); !ok || cached.request.RequestID != r.RequestID {
 		t.Fatal("same approval was not reusable for a second connection")
 	}
 	changed := options
 	changed.sources = []string{"198.51.100.1/32"}
-	if _, ok := findCachedAccess(root, c, "test-host", changed); ok {
+	if _, ok := findCachedAccess(root, c, "test-host", changed, ssh.FingerprintSHA256(ca.PublicKey())); ok {
 		t.Fatal("access reused across source scopes")
 	}
 	changed = options
 	changed.account = "root"
-	if _, ok := findCachedAccess(root, c, "test-host", changed); ok {
+	if _, ok := findCachedAccess(root, c, "test-host", changed, ssh.FingerprintSHA256(ca.PublicKey())); ok {
 		t.Fatal("access reused across accounts")
 	}
 	other := c
 	other.BrokerURL = "https://other.example"
-	if _, ok := findCachedAccess(root, other, "test-host", options); ok {
+	if _, ok := findCachedAccess(root, other, "test-host", options, ssh.FingerprintSHA256(ca.PublicKey())); ok {
 		t.Fatal("access reused across brokers")
 	}
 	replacementPEM, _, err := keyPEM()
@@ -180,7 +183,7 @@ func TestCachedAccessRequiresExactIdentityBrokerAndScope(t *testing.T) {
 	if err = os.WriteFile(c.IdentityFile, replacementPEM, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := findCachedAccess(root, c, "test-host", options); ok {
+	if _, ok := findCachedAccess(root, c, "test-host", options, ssh.FingerprintSHA256(ca.PublicKey())); ok {
 		t.Fatal("access reused across requester keys")
 	}
 }
@@ -199,6 +202,32 @@ func TestPrivateFilesAndSources(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredSSHSourceAndAccountSelection(t *testing.T) {
+	t.Parallel()
+	target := sshTarget{Address: "127.0.0.1", Port: 22, Account: "configured", SourcePreserving: true}
+	c := config{SSHTargets: map[string]sshTarget{"test-host": target}}
+	options := requestOptions{}
+	id, selected, err := resolveSSHTarget(t.Context(), c, "test-host", &options)
+	if err != nil || id != "test-host" || selected.Address != "127.0.0.1" ||
+		options.account != "configured" || strings.Join(options.sources, ",") != "127.0.0.1/32" {
+		t.Fatalf("direct route inference: %s %v %v %v", id, selected, options, err)
+	}
+	target.SourcePreserving = false
+	c.SSHTargets["test-host"] = target
+	if _, _, err := resolveSSHTarget(t.Context(), c, "test-host", &requestOptions{}); err == nil {
+		t.Fatal("inferred a source on a path whose visible source is unknown")
+	}
+	options = requestOptions{account: "override", sources: []string{"192.0.2.9/32"}}
+	if _, _, err := resolveSSHTarget(t.Context(), c, "named@test-host", &options); err != nil ||
+		options.account != "override" || strings.Join(options.sources, ",") != "192.0.2.9/32" {
+		t.Fatalf("explicit NAT source and account override: %v %v", options, err)
+	}
+	options.account = ""
+	if _, _, err := resolveSSHTarget(t.Context(), c, "named@test-host", &options); err != nil || options.account != "named" {
+		t.Fatalf("destination account override: %v %v", options, err)
+	}
+}
 func TestCertificateChecksAndSSHArguments(t *testing.T) {
 	t.Parallel()
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
@@ -209,7 +238,7 @@ func TestCertificateChecksAndSSHArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, caPriv, err := ed25519.GenerateKey(rand.Reader)
+	caPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,28 +246,30 @@ func TestCertificateChecksAndSSHArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := request{RequestID: strings.Repeat("a", 32), HostID: "test-host", Account: "agent"}
-	cert := &ssh.Certificate{Key: leaf, CertType: ssh.UserCert, KeyId: "roger:" + r.RequestID, ValidAfter: 900, ValidBefore: 1300}
+	r := request{RequestID: strings.Repeat("a", 32), HostID: "test-host", Account: "agent", CreatedAt: 900, ExpiresAt: 1200, DurationSeconds: wire.MinCertificateDurationSeconds, SourceAddresses: []string{"192.0.2.9/32"}}
+	cert := &ssh.Certificate{Key: leaf, Serial: 1, CertType: ssh.UserCert, KeyId: "roger:" + r.RequestID, ValidAfter: 900, ValidBefore: 1260, ValidPrincipals: []string{"test-host:agent"}, Permissions: ssh.Permissions{CriticalOptions: map[string]string{"source-address": "192.0.2.9/32"}, Extensions: map[string]string{"permit-pty": ""}}}
 	if err = cert.SignCert(rand.Reader, ca); err != nil {
 		t.Fatal(err)
 	}
-	// roger intentionally does not enforce any phone/CA fingerprint or signature trust.
-	cert.Signature.Blob[0] ^= 1
-	if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), r, leaf, 1000); err != nil {
+	if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), r, leaf, ssh.FingerprintSHA256(ca.PublicKey()), 1000); err != nil {
 		t.Fatal(err)
 	}
-	for _, now := range []uint64{899, 1300} {
-		if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), r, leaf, now); err == nil {
+	for _, now := range []uint64{899, 1260} {
+		if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), r, leaf, ssh.FingerprintSHA256(ca.PublicKey()), now); err == nil {
 			t.Fatal("invalid validity accepted")
 		}
 	}
 	other := r
 	other.RequestID = strings.Repeat("b", 32)
-	if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), other, leaf, 1000); err == nil {
+	if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), other, leaf, ssh.FingerprintSHA256(ca.PublicKey()), 1000); err == nil {
 		t.Fatal("wrong ID accepted")
 	}
+	cert.Signature.Blob[0] ^= 1
+	if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), r, leaf, ssh.FingerprintSHA256(ca.PublicKey()), 1000); err == nil {
+		t.Fatal("tampered certificate accepted")
+	}
 	cert.CertType = ssh.HostCert
-	if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), r, leaf, 1000); err == nil {
+	if _, err = checkCertificate(ssh.MarshalAuthorizedKey(cert), r, leaf, ssh.FingerprintSHA256(ca.PublicKey()), 1000); err == nil {
 		t.Fatal("host cert accepted")
 	}
 	args := sshArgs(host{Address: "127.0.0.1", Port: 2222}, r, "/private/key", "/private/known", []string{"printf", "hello world", "$(id)"})

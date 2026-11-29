@@ -58,56 +58,53 @@ private final class TestNoRedirects: NSObject, URLSessionTaskDelegate, Sendable 
     }
     struct Registration: Encodable { let v = 1; let deviceLabel: String; let transportKey: String; let caKey: String }
     let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-    _ = try await call("POST", "/v1/phones", body: encoder.encode(Registration(deviceLabel: "Swift test phone", transportKey: transportPublic.text, caKey: publicCA.text)))
+    _ = try await call("POST", "/v2/phones", body: encoder.encode(Registration(deviceLabel: "Swift test phone", transportKey: transportPublic.text, caKey: publicCA.text)))
     try Data().write(to: directory.appendingPathComponent("registered"))
     struct Queue: Decodable {
         struct Entry: Decodable { let requestId: String; let createdAt: UInt64; let expiresAt: UInt64 }
         let v: Int; let serverTime: UInt64; let approvals: [Entry]
     }
-    let basePolicy = try PhonePolicy.load(Data(contentsOf: directory.appendingPathComponent("policy.json")))
-    #expect(basePolicy.requesters.isEmpty)
     struct EnrollmentQueue: Decodable { let v: Int; let enrollments: [RequesterEnrollment] }
-    struct EnrollmentDecision: Encodable { let v = 1; let decision = "approved"; let hosts = ["test-host"] }
+    struct EnrollmentDecision: Encodable { let v = 1; let decision = "approved"; let fingerprint: String; let expiresAt: UInt64 }
     var trusts: [RequesterTrust] = []
     var requestID: String?
     while Date() < deadline {
-        let enrollments = try StrictJSON.decode(EnrollmentQueue.self, from: await call("GET", "/v1/enrollments"))
+        let enrollments = try StrictJSON.decode(EnrollmentQueue.self, from: await call("GET", "/v2/enrollments"))
         if let enrollment = enrollments.enrollments.first {
-            let trust = try RequesterTrust(origin: origin, enrollment: enrollment, decision: "approved", hosts: ["test-host"])
+            let trust = try RequesterTrust(origin: origin, enrollment: enrollment, decision: "approved")
             let url = directory.appendingPathComponent("phone-requesters.json")
             try encoder.encode([trust]).write(to: url, options: .atomic)
             trusts = try JSONDecoder().decode([RequesterTrust].self, from: Data(contentsOf: url))
-            _ = try basePolicy.enrolling(trusts, origin: origin)
-            let decision = try encoder.encode(EnrollmentDecision())
+            try RequesterRegistry.validate(trusts)
+            let decision = try encoder.encode(EnrollmentDecision(fingerprint: enrollment.fingerprint, expiresAt: enrollment.expiresAt))
             // Commit, discard the acknowledgment, reload local trust and replay.
-            _ = try await call("POST", "/v1/enrollments/" + enrollment.id + "/result", body: decision)
-            let after = try StrictJSON.decode(EnrollmentQueue.self, from: await call("GET", "/v1/enrollments"))
+            _ = try await call("POST", "/v2/enrollments/" + enrollment.id + "/result", body: decision)
+            let after = try StrictJSON.decode(EnrollmentQueue.self, from: await call("GET", "/v2/enrollments"))
             #expect(after.enrollments.isEmpty)
             trusts = try JSONDecoder().decode([RequesterTrust].self, from: Data(contentsOf: url))
-            let acknowledged = try StrictJSON.decode(RequesterEnrollment.self, from: await call("POST", "/v1/enrollments/" + enrollment.id + "/result", body: decision))
-            #expect(acknowledged.state == "approved" && acknowledged.publicKey == enrollment.publicKey && acknowledged.hosts == ["test-host"])
+            let acknowledged = try StrictJSON.decode(RequesterEnrollment.self, from: await call("POST", "/v2/enrollments/" + enrollment.id + "/result", body: decision))
+            #expect(acknowledged.state == "approved" && acknowledged.publicKey == enrollment.publicKey)
         }
-        let queue = try StrictJSON.decode(Queue.self, from: await call("GET", "/v1/approvals"))
+        let queue = try StrictJSON.decode(Queue.self, from: await call("GET", "/v2/approvals"))
         if let entry = queue.approvals.first { requestID = entry.requestId; break }
         try await Task.sleep(for: .milliseconds(100))
     }
     let id = try #require(requestID)
     guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw WireError.invalid }
     struct Envelope: Decodable { let v: Int; let serverTime: UInt64; let state: String; let request: CertificateRequest }
-    let envelope = try StrictJSON.decode(Envelope.self, from: await call("GET", "/v1/approvals/" + id))
-    let policy = try basePolicy.enrolling(trusts, origin: origin)
-    let review = try CertificateReview(request: envelope.request, policy: policy, audience: origin,
+    let envelope = try StrictJSON.decode(Envelope.self, from: await call("GET", "/v2/approvals/" + id))
+    let review = try CertificateReview(request: envelope.request, requesters: trusts.filter(\.isActive).map { $0.enrollment.identity }, audience: origin,
         serverTime: envelope.serverTime, now: UInt64(Date().timeIntervalSince1970))
     let disk = SoftwarePhoneHistory(url: directory.appendingPathComponent("phone-history.json"))
     let ledger = try ApprovalLedger(records: [], storage: disk)
-    let signed = try await ledger.approve(review, signer: ca, digest: PhonePolicy.digest(Data(contentsOf: directory.appendingPathComponent("policy.json"))),
+    let signed = try await ledger.approve(review, signer: ca,
         now: UInt64(Date().timeIntervalSince1970))
     let certificate = try #require(signed.certificate)
     struct Result: Encodable { let v = 1; let decision = "approved"; let certificate: String }
     let resultBody = try encoder.encode(Result(certificate: certificate))
     // The broker commits, but the phone deliberately discards the acknowledgment.
-    _ = try await call("POST", "/v1/approvals/" + id + "/result", body: resultBody)
-    let afterCommit = try StrictJSON.decode(Queue.self, from: await call("GET", "/v1/approvals"))
+    _ = try await call("POST", "/v2/approvals/" + id + "/result", body: resultBody)
+    let afterCommit = try StrictJSON.decode(Queue.self, from: await call("GET", "/v2/approvals"))
     #expect(!afterCommit.approvals.contains(where: { $0.requestId == id }))
     let archive = try await disk.load()
     let restarted = try ApprovalLedger(records: archive.records, retiredRequestIDs: archive.retiredRequestIDs, storage: disk)
@@ -116,7 +113,7 @@ private final class TestNoRedirects: NSObject, URLSessionTaskDelegate, Sendable 
     #expect(stored.certificate == certificate && stored.isDurable)
     let replay = try encoder.encode(Result(certificate: #require(stored.certificate)))
     #expect(replay == resultBody)
-    let response = try await call("POST", "/v1/approvals/" + id + "/result", body: replay)
+    let response = try await call("POST", "/v2/approvals/" + id + "/result", body: replay)
     struct State: Decodable { let v: Int; let requestId: String; let state: String; let certificate: String?; let serial: String? }
     let accepted = try StrictJSON.decode(State.self, from: response)
     #expect(accepted.state == "issued" && accepted.requestId == id && accepted.serial == signed.serial)

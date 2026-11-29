@@ -26,4 +26,4 @@ and requesters receive notes larger than the contract allows.
 - Regression cases in `internal/broker/aws_requests_test.go` cover an empty,
   whitespace-only, 4097-byte and valid note.
 - Remove the known-gap note under the AWS release routes in
-  `docs/spec/07-aws-intent.md`.
+  [AWS request reference](../docs/reference/aws-requests.md).

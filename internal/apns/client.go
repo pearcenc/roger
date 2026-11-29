@@ -141,6 +141,7 @@ func (c *Client) Send(ctx context.Context, n Notification) Outcome {
 				Body  string `json:"body"`
 			} `json:"alert"`
 			Sound string `json:"sound"`
+			Badge int    `json:"badge"`
 		} `json:"aps"`
 		Roger struct {
 			V         int    `json:"v"`
@@ -150,6 +151,7 @@ func (c *Client) Send(ctx context.Context, n Notification) Outcome {
 	payload.APS.Alert.Title = "Roger"
 	payload.APS.Alert.Body = "An approval is waiting."
 	payload.APS.Sound = "default"
+	payload.APS.Badge = 1
 	payload.Roger.V = 1
 	payload.Roger.RequestID = n.RequestID
 	body, _ := json.Marshal(payload)
