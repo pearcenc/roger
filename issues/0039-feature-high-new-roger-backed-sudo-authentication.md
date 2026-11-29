@@ -38,12 +38,18 @@ certificate could grant unauthorized root access.
 - Give `sudo-auth` its own broker validation, immutable decision handling, audit
   metadata and phone review. The phone must describe opening a normal sudo
   credential window, state that sudo controls later reuse, and never claim that
-  Roger verified or approved the final command.
-- Add an explicit phone signing path that constructs and verifies the certificate
-  from the reviewed sudo intent. Reuse the existing strict OpenSSH certificate
-  wire shape and CA only if the design establishes that host policy, authenticated
-  key-ID extraction and the dedicated callback principal preserve its boundaries;
-  do not accept opaque certificate bytes or a generic certificate profile.
+  Roger verified or approved the final command. Explain that unrestricted sudo
+  permits root actions whose effects can persist after the timestamp expires.
+- The phone derives a reserved principal such as `<host-id>:sudo-auth:<callback-account>`
+  only from a verified, biometrically approved sudo intent. Ordinary SSH issuance
+  derives `<host-id>:<account>` from fields that exclude colons. The callback
+  account admits only the sudo principal, and ordinary login accounts must reject it.
+- Bind the issued certificate to the complete review. Specify a sudo-specific
+  signed key ID containing the PAM request ID and a digest of the canonical sudo
+  intent. The broker and requester verify the sudo certificate against that
+  intent. Keep the existing SSH principal and key-ID rules strict in their own
+  signing and verification paths. Include a negative test with a valid ordinary
+  SSH certificate for the same host, callback account, leaf and request ID.
 - Keep denial, retry and result ownership on the existing request lifecycle while
   preventing an SSH request, secret request or sudo request from being decoded or
   signed as another operation.
@@ -71,10 +77,18 @@ certificate could grant unauthorized root access.
 
 ### One-shot root proof
 
-- The privileged PAM parent must validate the expected PAM service, effective
-  root execution, configured invoking identity, `PAM_RUSER` and `PAM_TTY`; create
-  a random request ID and a one-shot Unix socket beneath a fixed root-owned
-  directory; and retain the authoritative expected context.
+- At authentication time, require the configured PAM service and root execution.
+  Resolve both `PAM_USER` (authentication subject) and `PAM_RUSER` (invoker)
+  to the configured agent UID. A missing or mismatched identity, including a
+  sudoers setting that changes the authentication subject, fails before submission.
+  Capture the terminal from `PAM_TTY` when present. Represent an absent terminal
+  explicitly in the signed context and phone review.
+- The PAM parent creates a random request ID and a one-shot socket under a fixed
+  root-owned directory. It retains the attempt context and enforces the request
+  lifetime with a monotonic deadline that also bounds the callback exchange.
+  The parent and its requester child exchange setup data over a private inherited
+  channel. Before submission, pin the expected intent digest using the parent's
+  local context, deployment policy and the fresh public leaf from that child.
 - The requester helper must always create a fresh sudo approval. It must not read
   the agent's Roger configuration, reuse or publish a cached certificate, accept
   a caller-selected destination, inherit OpenSSH configuration or expose the
@@ -84,23 +98,32 @@ certificate could grant unauthorized root access.
   Roger principal and certificate authentication, run one root-owned forced
   callback, and disable passwords, ordinary authorized keys, TTYs, forwarding,
   user rc files and all unrelated session capabilities.
-- On the pinned macOS OpenSSH, establish and test that `ExposeAuthInfo` records the
-  exact certificate used for authentication. The forced callback must strictly
-  parse that bounded root/sshd-created record and derive the request ID only from
-  the authenticated certificate key ID `roger:<requestId>`, never from a client
-  command, argument, environment claim or standard input.
+- On the pinned macOS OpenSSH, verify that `ExposeAuthInfo` supplies the public
+  certificate used for the login. The forced callback reads the bounded record
+  as its own UID and passes the certificate bytes to the proof helper. Treat the
+  record, its path and everything supplied by the callback UID as untrusted.
 - The callback account may invoke only the root-owned proof helper with the exact
   reviewed sudoers command and no arguments. The proof helper must accept a
-  strictly bounded request ID through its fixed input protocol, derive the socket
-  path under the root-owned directory, connect once and complete a challenge. It
+  bounded certificate through its fixed input protocol. It verifies the phone
+  signature against the independently pinned, root-owned CA, the reserved local
+  principal, certificate validity, loopback scope and strict sudo certificate
+  shape. Only then may it derive the socket name from the signed request ID and
+  return the verified intent digest in the one-shot challenge exchange. It
   must not accept an arbitrary path, execute another command, proxy data or open a
   shell.
-- The PAM parent must require the matching unused request ID and challenge and
-  verify the connected peer's effective UID is root with macOS peer credentials.
-  A replayed certificate can address only its original request socket; success,
-  denial, expiry, malformed input, disconnect, cancellation, signal or child
-  failure must terminate the process group, remove credentials and socket state,
-  and fail closed.
+- The parent checks root peer credentials, the challenge, request ID and locally
+  pinned digest. It acknowledges receipt so the callback and SSH client can exit.
+  Return `PAM_SUCCESS` exactly once, after both a matching proof and successful
+  completion of the parent's own requester/SSH child, while the attempt is live.
+  An invalid proof, failed child, denial, cancellation or deadline closes the
+  attempt with an authentication error. Terminal states reject late or duplicate
+  proofs. On every exit close the socket and remove transient state. Terminate
+  and reap outstanding helper processes on failure.
+- Exercise a fabricated callback record, a valid certificate substituted from a
+  concurrent attempt, and correct proof racing cancellation, expiry or child
+  failure. With two pending attempts and one approval, only the matching live
+  attempt may succeed. Callback-UID input and a root socket peer alone must
+  never suffice.
 
 ### PAM, sudo and recovery behavior
 
@@ -123,6 +146,15 @@ certificate could grant unauthorized root access.
   and the no-terminal case on the pinned sudo/PAM versions. Disable any invocation
   mode that cannot be routed through the dedicated service without fallback or
   repeated approval prompts.
+- On the pinned host, first use or cold `sudo -v` must require one phone approval.
+  Within the configured five-minute sliding window, permitted commands on that
+  terminal reuse and refresh the timestamp. A second terminal requires its own
+  approval. Both `sudo -k` and inactivity expiry must cause the next permitted
+  interactive command to request fresh approval. Verify sudo's parent-process
+  timestamp scope without a terminal, including isolation between parents.
+- With a warm timestamp, verify that sudoers still rejects a disallowed command
+  under a restricted test rule. With Roger unavailable, verify that a cold agent
+  request fails and the independent administrator can still use recovery sudo.
 
 ### Tests and enduring documentation
 
