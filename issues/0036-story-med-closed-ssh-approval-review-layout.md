@@ -27,3 +27,10 @@ both actions quickly, including with longer text or larger type.
 - Preserve biometric approval, optional denial notes and decision retry.
   Verify on an iPhone that both actions stay visible when the reason expands,
   including at an accessibility text size.
+
+## Outcome
+
+The operator tested and accepted the revised SSH review on the physical
+iPhone. The review pins the original icons and their color-matched labels
+above the scrolling summary. The operator accepted closure based on that
+walkthrough. The accessibility text-size variant has no separate observation.

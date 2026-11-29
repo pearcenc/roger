@@ -12,9 +12,6 @@ parallel progress lists. Historical work is available through Git.
 
 ### Personal SSH access goes live first
 
-[Verify the revised SSH approval layout (#0036)](0036-story-med-in-progress-ssh-approval-review-layout.md).
-[Verify the pending-approval badge (#0037)](0037-story-med-in-progress-badge-pending-approvals.md).
-
 [Verify SSH recovery, rotation and revocation (#0003)](0003-story-med-new-rotation-revocation-and-recovery.md).
 Before relying on Roger on the first host, verify independent admin access and
 complete the [per-host SSH rollout checks](../docs/design/ssh.md#4-host-configuration).
@@ -42,6 +39,8 @@ covers [enrollment and anchor reconciliation (#0019)](0019-story-med-paused-aws-
 [denial-note bounds (#0027)](0027-bug-low-paused-aws-denial-note-bounds.md)
 and [HTTPS loopback exploration (#0015)](0015-story-low-paused-https-loopback-callback.md).
 Remaining AWS hardening and Caddy/ACME integration are tracked in #0012.
+The [same-account multi-role profile design (#0038)](0038-story-med-paused-design-same-account-aws-role-selection.md)
+is part of that paused work.
 
 ```sh
 ls issues/[0-9]*-new-*
