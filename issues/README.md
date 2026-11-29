@@ -16,6 +16,13 @@ parallel progress lists. Historical work is available through Git.
 Before relying on Roger on the first host, verify independent admin access and
 complete the [per-host SSH rollout checks](../docs/design/ssh.md#4-host-configuration).
 
+### Roger-backed local sudo authentication
+
+[Approve sudo credential windows through Roger (#0039)](0039-feature-high-new-roger-backed-sudo-authentication.md)
+adds a dedicated approval operation, PAM module and constrained same-host SSH
+callback. It requires independent administrator recovery and pinned macOS PAM,
+sudo and OpenSSH validation before any agent sudo rule is activated.
+
 ### 1Password goes live after request-driven approval
 
 1. [Validate phone custody and run-time vault approval (#0001)](0001-story-med-new-device-validation.md)
