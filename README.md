@@ -43,8 +43,8 @@ build/roger-broker --version
 
 ### Nix packages
 
-The locked flake provides the requester and broker on Apple silicon and Intel
-macOS and on ARM64 and x86-64 Linux. From a checkout:
+The locked flake provides the requester and broker on Apple silicon macOS
+and on ARM64 and x86-64 Linux. From a checkout:
 
 ```sh
 nix build                 # requester only
@@ -54,9 +54,7 @@ nix build .#roger-pam     # macOS only
 ```
 
 To consume Roger from another flake, add the input and let it follow a
-compatible `nixpkgs` with the Go toolchain required by `go.mod`. For Intel
-macOS, use an input that still supports `x86_64-darwin`, such as the locked
-Nixpkgs 26.05 Darwin release branch.
+compatible `nixpkgs` with the Go toolchain required by `go.mod`.
 
 ```nix
 inputs.roger = {

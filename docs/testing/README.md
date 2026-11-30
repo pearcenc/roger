@@ -28,7 +28,7 @@ fault-code boundary and CGO-free Darwin/Linux builds. Network lookup and loopbac
 access must be available. Linux can verify Go-produced fixtures with
 `./fixtures/generate.sh --check --producer go`; macOS verifies both producers.
 
-`./scripts/ci-nix.sh` checks formatting and evaluates the four flake systems.
+`./scripts/ci-nix.sh` checks formatting and evaluates the three flake systems.
 It builds the requester and broker on the current platform and the PAM bundle
 on macOS, checks their release versions, and builds the requester from a clean
 downstream flake with a shared Nixpkgs input. The CI jobs use the trusted Linux

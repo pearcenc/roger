@@ -26,8 +26,8 @@ preserves the existing signing and activation boundaries.
 
 ## What would close this
 
-- Add a locked Nix flake supporting `aarch64-darwin`, `x86_64-darwin`,
-  `aarch64-linux` and `x86_64-linux`. Let downstream consumers make Roger's
+- Add a locked Nix flake supporting `aarch64-darwin`, `aarch64-linux` and
+  `x86_64-linux`. Let downstream consumers make Roger's
   `nixpkgs` input follow their own compatible input without adding development
   dependencies to ordinary package evaluation.
 - Export `packages.<system>.roger` for the requester CLI and make it
@@ -80,7 +80,6 @@ should provide a consumer surface equivalent to this outline:
     let
       systems = [
         "aarch64-darwin"
-        "x86_64-darwin"
         "aarch64-linux"
         "x86_64-linux"
       ];
@@ -261,7 +260,7 @@ sources.
 
 ## Outcome
 
-The locked flake exposes the standalone requester and broker on four systems
-and the PAM bundle on Darwin. All four package sets evaluated, the portable
-packages built on both Linux architectures, and the Apple silicon builds
-passed the PAM load check and the downstream flake build.
+The locked flake exposes the standalone requester and broker on three systems
+and the PAM bundle on Apple silicon macOS. All three package sets evaluated.
+The portable packages built on both Linux architectures, and the Apple
+silicon builds passed the PAM load check and the downstream flake build.
