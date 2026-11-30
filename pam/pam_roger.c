@@ -7,7 +7,6 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/spawn.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -15,23 +14,24 @@
 #include <security/pam_appl.h>
 #include <security/pam_modules.h>
 
-static const char helper[] = "/private/etc/roger-pam/bin/roger-pam";
+#include "bundle.h"
 
-static bool protected_path(const char *path, mode_t type)
-{
-    struct stat st;
-    return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == type &&
-        st.st_uid == 0 && (st.st_mode & (S_IWGRP | S_IWOTH | S_ISUID | S_ISGID)) == 0;
-}
+static const char image_anchor;
 
-static bool trusted_helper(void)
+static bool trusted_helper(char helper[PATH_MAX])
 {
-    return protected_path("/", S_IFDIR) &&
-        protected_path("/private", S_IFDIR) &&
-        protected_path("/private/etc", S_IFDIR) &&
-        protected_path("/private/etc/roger-pam", S_IFDIR) &&
-        protected_path("/private/etc/roger-pam/bin", S_IFDIR) &&
-        protected_path(helper, S_IFREG);
+    if (!sibling_helper(&image_anchor, helper))
+        return false;
+    int root = open("/", O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+    if (root < 0)
+        return false;
+    int fd = open_bundle_file(root, helper, 0);
+    (void)close(root);
+    if (fd < 0)
+        return false;
+    bool compatible = matches_helper(fd, ROGER_PAM_HELPER_SHA256);
+    (void)close(fd);
+    return compatible;
 }
 
 static const char *item(pam_handle_t *handle, int name)
@@ -42,9 +42,9 @@ static const char *item(pam_handle_t *handle, int name)
     return value;
 }
 
-static int start_helper(pid_t *pid, const char *subject, const char *invoker, const char *tty)
+static int start_helper(pid_t *pid, char *helper, const char *subject, const char *invoker, const char *tty)
 {
-    char *const args[] = {(char *)helper, "supervise", (char *)subject,
+    char *const args[] = {helper, "supervise", (char *)subject,
         (char *)invoker, (char *)tty, NULL};
     char *const env[] = {"PATH=/usr/bin:/bin", "HOME=/var/empty", "LANG=C", NULL};
     posix_spawnattr_t attr;
@@ -117,13 +117,14 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *handle, int flags, int argc, co
     const char *subject = item(handle, PAM_USER);
     const char *invoker = item(handle, PAM_RUSER);
     const char *tty = item(handle, PAM_TTY);
+    char helper[PATH_MAX];
     if (geteuid() != 0 || argc != 0 || service == NULL || strcmp(service, "roger-sudo") != 0 ||
         subject == NULL || subject[0] == '\0' || strnlen(subject, 65) > 64 ||
         invoker == NULL || invoker[0] == '\0' || strnlen(invoker, 65) > 64 ||
-        (tty != NULL && strnlen(tty, 97) > 96) || !trusted_helper())
+        (tty != NULL && strnlen(tty, 97) > 96) || !trusted_helper(helper))
         return PAM_AUTH_ERR;
     pid_t pid;
-    if (start_helper(&pid, subject, invoker, tty == NULL ? "" : tty) != 0)
+    if (start_helper(&pid, helper, subject, invoker, tty == NULL ? "" : tty) != 0)
         return PAM_AUTH_ERR;
     return wait_for_helper(pid);
 }

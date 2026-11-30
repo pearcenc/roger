@@ -28,6 +28,12 @@ fault-code boundary and CGO-free Darwin/Linux builds. Network lookup and loopbac
 access must be available. Linux can verify Go-produced fixtures with
 `./fixtures/generate.sh --check --producer go`; macOS verifies both producers.
 
+`./scripts/ci-nix.sh` checks formatting and evaluates the four flake systems.
+It builds the requester and broker on the current platform and the PAM bundle
+on macOS, checks their release versions, and builds the requester from a clean
+downstream flake with a shared Nixpkgs input. The CI jobs use the trusted Linux
+and macOS runners with Nix available.
+
 ## Suite map
 
 | Location | Coverage |
@@ -67,7 +73,8 @@ concurrent refresh, scope rejection and broker outage using disposable
 OpenSSH and synthetic approval state.
 
 On macOS, `scripts/test-pam.sh` builds both sudo artifacts, checks the module
-exports by loading it in a standalone test program, runs the local proof tests
+exports and sibling discovery with a standalone load probe, exercises path
+ownership, mode, ACL, symlink and helper digest checks, runs the local proof tests
 and starts a disposable loopback OpenSSH session with
 synthetic keys. It checks whether `ExposeAuthInfo` carries the sudo
 certificate accepted by the server and whether the same server rejects an

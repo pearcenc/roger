@@ -49,7 +49,7 @@ func (c config) verifyProof(text string, now uint64) (verifiedProof, error) {
 	return result, nil
 }
 
-func callback(ctx context.Context, c config) error {
+func callback(ctx context.Context, c config, executable string) error {
 	uid, _, err := userIDs(c.CallbackAccount)
 	if err != nil || uid != uint32(os.Getuid()) || uid != uint32(os.Geteuid()) {
 		return errAuthentication
@@ -60,7 +60,7 @@ func callback(ctx context.Context, c config) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "--", proof)
+	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "--", executable)
 	cmd.Dir = "/"
 	cmd.Env = childEnvironment()
 	cmd.Stdin = strings.NewReader(text)

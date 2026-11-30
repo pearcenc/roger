@@ -17,8 +17,6 @@ import (
 
 const (
 	configDir = "/private/etc/roger-pam"
-	binary    = configDir + "/bin/roger-pam"
-	proof     = configDir + "/bin/roger-pam-proof"
 	sockets   = "/private/var/db/roger-pam/run"
 )
 
@@ -83,6 +81,14 @@ func protectedDir(path string) error {
 		}
 		path = filepath.Dir(path)
 	}
+}
+
+func validHelperPath(path string) bool {
+	var stat unix.Stat_t
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && filepath.Base(path) == "roger-pam" &&
+		protectedDir(filepath.Dir(path)) == nil && unix.Lstat(path, &stat) == nil &&
+		stat.Uid == 0 && stat.Mode&unix.S_IFMT == unix.S_IFREG &&
+		stat.Mode&06022 == 0 && stat.Mode&0100 != 0
 }
 
 func readProtected(path string, owner uint32, disallowed uint16, max int64) ([]byte, error) {

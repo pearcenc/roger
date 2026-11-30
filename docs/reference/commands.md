@@ -134,8 +134,11 @@ credentials while the host accepts them.
 ## Local sudo authentication
 
 Invoke sudo through the host's installed `sudo` and configured policy.
-`scripts/build-pam.sh` builds `pam_roger.so` and `roger-pam` on macOS.
+`scripts/build-pam.sh` builds `pam_roger.so` and `roger-pam` together in
+`build/pam/libexec/roger` on macOS. The Darwin flake's `roger-pam` output
+uses the same layout under its store path.
 `roger-pam --version` reports the Roger release version. The remaining
 helper entry points are invoked by PAM, the dedicated SSH listener, and the
-callback's exact sudoers rule. Their configuration and installation paths
+callback's sudoers rule for the package's absolute helper path with an
+empty argument list for proof. Their configuration and installation paths
 are documented in [Roger-backed sudo](../design/sudo.md).

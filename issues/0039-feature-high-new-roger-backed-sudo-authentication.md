@@ -63,12 +63,13 @@ certificate could grant unauthorized root access.
   requester, forced-callback and root-proof entry points. Refactor broker signing,
   polling and certificate verification into internal packages shared with the
   public `roger` CLI; the PAM path must not execute or parse the public CLI.
-- The PAM module must spawn the fixed supervisor using Darwin's
-  `POSIX_SPAWN_CLOEXEC_DEFAULT`, absolute root-owned paths, a minimal
-  explicit environment and standard descriptors redirected to `/dev/null`.
+- The PAM module must spawn the validated sibling supervisor from the same
+  package using Darwin's `POSIX_SPAWN_CLOEXEC_DEFAULT`, absolute root-owned
+  paths, a minimal explicit environment and standard descriptors redirected
+  to `/dev/null`.
   The privileged supervisor owns the attempt and launches the requester with
   dropped credentials. The supervisor and requester run outside sudo's PAM
-  process, and all executable paths are fixed.
+  process, and the executable paths are bound to the installed bundle.
 - Use distinct locked service accounts for the requester and SSH callback. The
   PAM child permanently drops supplementary groups, GID and UID to the requester
   account, whose enrolled Roger identity and private runtime are inaccessible to

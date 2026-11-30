@@ -35,23 +35,25 @@ func userIDs(name string) (uid, gid uint32, err error) {
 	return uint32(u), uint32(g), nil
 }
 
-// Run selects a fixed entry point. The root proof path accepts zero arguments.
+// Run dispatches entry points of the helper at its absolute package path.
+// The root proof entry point accepts no arguments.
 func Run(ctx context.Context, executable string, args []string) error {
+	if !validHelperPath(executable) {
+		return errAuthentication
+	}
 	c, err := load()
 	if err != nil {
 		return err
 	}
 	switch {
-	case executable == proof && len(args) == 0:
+	case len(args) == 0:
 		return returnProof(ctx, c)
-	case executable != binary:
-		return errAuthentication
 	case len(args) == 1 && args[0] == "callback":
-		return callback(ctx, c)
+		return callback(ctx, c, executable)
 	case len(args) == 1 && args[0] == "request":
 		return requestApproval(ctx, c)
 	case len(args) == 4 && args[0] == "supervise":
-		return supervise(ctx, c, args[1], args[2], args[3])
+		return supervise(ctx, c, executable, args[1], args[2], args[3])
 	default:
 		return errAuthentication
 	}
@@ -73,10 +75,9 @@ func validateIdentities(c config, subject, invoker string) (uint32, uint32, erro
 	return worker, group, nil
 }
 
-func supervise(ctx context.Context, c config, subject, invoker, terminal string) error {
+func supervise(ctx context.Context, c config, executable, subject, invoker, terminal string) error {
 	var dir unix.Stat_t
-	if os.Geteuid() != 0 || protectedDir(sockets) != nil || unix.Lstat(sockets, &dir) != nil || dir.Mode&0077 != 0 ||
-		protectedDir(configDir+"/bin") != nil {
+	if os.Geteuid() != 0 || protectedDir(sockets) != nil || unix.Lstat(sockets, &dir) != nil || dir.Mode&0077 != 0 {
 		return errAuthentication
 	}
 	uid, gid, err := validateIdentities(c, subject, invoker)
@@ -104,7 +105,7 @@ func supervise(ctx context.Context, c config, subject, invoker, terminal string)
 	defer listener.Close()
 	stopListener := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	defer stopListener()
-	child := exec.CommandContext(ctx, binary, "request")
+	child := exec.CommandContext(ctx, executable, "request")
 	child.Dir, child.Env = "/", childEnvironment()
 	child.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uid, Gid: gid}, Setpgid: true}
 	child.WaitDelay = time.Second

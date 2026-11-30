@@ -32,7 +32,7 @@ Docker and Tailscale are used by the optional interoperability harnesses.
 ## Clone and build
 
 ```sh
-git clone https://github.com/joshpearce/roger.git
+git clone https://github.com/pearcenc/roger.git
 cd roger
 mkdir -p build
 CGO_ENABLED=0 go build -o build/roger ./cmd/roger
@@ -40,6 +40,38 @@ CGO_ENABLED=0 go build -o build/roger-broker ./cmd/roger-broker
 build/roger --version
 build/roger-broker --version
 ```
+
+### Nix packages
+
+The locked flake provides the requester and broker on Apple silicon and Intel
+macOS and on ARM64 and x86-64 Linux. From a checkout:
+
+```sh
+nix build                 # requester only
+nix build .#roger-broker
+nix run . -- --version
+nix build .#roger-pam     # macOS only
+```
+
+To consume Roger from another flake, add the input and let it follow a
+compatible `nixpkgs` with the Go toolchain required by `go.mod`. For Intel
+macOS, use an input that still supports `x86_64-darwin`, such as the locked
+Nixpkgs 26.05 Darwin release branch.
+
+```nix
+inputs.roger = {
+  url = "github:pearcenc/roger";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+Use `inputs.roger.packages.${system}.default` for the requester and
+`inputs.roger.packages.${system}.roger-broker` for the broker. The Darwin
+`roger-pam` package provides the [PAM bundle](docs/design/sudo.md#executable-bundle)
+under `libexec/roger`. Host activation remains a separate operator task.
+The iPhone app uses the explicit Swift and signing workflow below.
+
+### Source build and iPhone app
 
 To build for another machine, set the target platform. CI builds
 `darwin/arm64`, `linux/amd64` and `linux/arm64`:

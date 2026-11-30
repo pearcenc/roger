@@ -9,10 +9,10 @@ Commands allowed by sudoers can have effects that survive the window.
 ## Authority and lifetime
 
 The `roger-sudo` PAM module reads the authentication subject, invoking user and
-terminal from PAM. It uses Darwin's descriptor-safe `posix_spawn` to launch a
-fixed root-owned supervisor with a small environment. The supervisor checks
-both identities against the configured agent UID and establishes a monotonic
-deadline and a root-only socket for a random request ID.
+terminal from PAM. It uses Darwin's descriptor-safe `posix_spawn` to launch its
+package's supervisor by absolute path with a small environment. The supervisor
+checks both identities against the configured agent UID and establishes a
+monotonic deadline and a root-only socket for a random request ID.
 
 The supervisor starts a dedicated requester under its own UID and GID with
 supplementary groups removed. The requester creates an in-memory Ed25519 leaf.
@@ -40,6 +40,36 @@ deadline and refers to its original socket. It cannot authenticate another
 attempt or extend a sudo timestamp by itself. The broker's receipt records an
 artifact, and only sudo can report the local authentication outcome.
 
+## Executable bundle
+
+The macOS PAM package contains two files in `libexec/roger` under its package
+prefix, `pam_roger.so` and `roger-pam`. The module derives the single sibling
+helper path from its absolute loaded image path. It opens each component from
+the filesystem root without following symlinks. Each directory must be owned
+by root and forbid group and other writes. The helper must be a root-owned,
+owner-executable regular file with no group or other writes or set-ID bits.
+The module rejects extended ACLs on this chain. It hashes the helper and
+compares it with the SHA-256 digest embedded when the module was built. A
+mismatched pair fails before the helper starts. The protected ancestors and
+file prevent unprivileged changes between verification and absolute-path spawn.
+
+The helper derives the worker and proof commands from its own package path.
+The SSH forced command uses that same versioned path with the argument
+`callback`. Callback sudo policy authorizes the same path with an empty
+argument list for the proof entry point. The proof step requires root and
+validates the phone certificate. The config, requester identity and socket
+directory use separate data paths and supply no executable paths.
+
+For direct use of an immutable package prefix, every ancestor, including the
+store directory itself, must meet these checks. For example, a group-writable
+`/nix/store` will fail even if the individual output is read-only. In that
+case build the Nix output and stage the two files together under a compliant
+root-owned prefix. A Homebrew formula, cask or other installer can distribute
+the bundle. An operator must stage it in a compliant root-owned location before
+enabling authentication. A user-writable Cellar is unsuitable for direct use.
+Use the actual versioned path in all host policy, and keep a Nix output rooted
+for as long as host policy refers to it.
+
 ## Staging and recovery
 
 This feature requires explicit host setup. Verify the module loading and
@@ -50,12 +80,14 @@ open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger
 1. Verify an independent administrator can use conventional sudo from the
    console with Roger unavailable. Keep that account on its existing PAM
    service. Save a known-good copy of affected policy for rollback.
-2. Build `scripts/build-pam.sh`. Stage the native module and two root-owned
-   copies of the Go binary at
-   `/private/etc/roger-pam/bin/roger-pam` and
-   `/private/etc/roger-pam/bin/roger-pam-proof`. Use regular files and
-   root-owned directories. Neither binary is setuid. Keep the trusted paths
-   free of symlinks and write grants to unprivileged users, including ACLs.
+2. Run `scripts/build-pam.sh` for `build/pam/libexec/roger`, or build the
+   `roger-pam` flake output. For a traditional install, stage both files in a
+   new versioned prefix such as
+   `/Library/Roger/<bundle-id>/libexec/roger`. Install them as root-owned
+   mode `0755` files in root-owned directories with no extended ACLs. Use
+   the same two artifacts without modifying the helper after the module is
+   built. Examples below use `/Library/Roger/example-build/libexec/roger`
+   as the bundle directory.
    Where the pinned system rejects third-party PAM modules under library
    validation, leave the agent rule disabled and retain normal OS protections.
 3. Provision two separate, password-disabled service accounts with distinct
@@ -99,16 +131,16 @@ open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger
    and key commands, password and keyboard-interactive login, forwarding,
    TTY allocation, user rc and user-managed environment. Enable
    `ExposeAuthInfo` and force the absolute action
-   `/private/etc/roger-pam/bin/roger-pam callback`. Keep the callback account
-   inaccessible through ordinary SSH listeners and ensure only this listener
-   accepts the reserved principal. Inspect the effective configuration with
-   `sshd -t` and `sshd -T -C` on the target.
-6. Use `visudo` to stage the callback's exact rule with empty arguments and
-   no broader grant. The callback runs the proof with `sudo -n`. The
-   `""` matches an empty argument list.
+   `/Library/Roger/example-build/libexec/roger/roger-pam callback`. Keep the
+   callback account inaccessible through ordinary SSH listeners and ensure
+   only this listener accepts the reserved principal. Inspect the effective
+   configuration with `sshd -t` and `sshd -T -C` on the target.
+6. Use `visudo` to stage the callback's exact rule with empty arguments.
+   The callback runs this command with `sudo -n`. The `""` matches an empty
+   argument list, which selects the proof entry point.
 
    ```sudoers
-   _roger_callback ALL=(root) NOPASSWD: /private/etc/roger-pam/bin/roger-pam-proof ""
+   _roger_callback ALL=(root) NOPASSWD: /Library/Roger/example-build/libexec/roger/roger-pam ""
    ```
 
 7. Stage a dedicated `/etc/pam.d/roger-sudo` whose authentication stack
@@ -135,7 +167,14 @@ open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger
    agent ALL=(root) PASSWD: /usr/bin/true ""
    ```
 
-For rollback, use the independent console administrator to remove the agent
+For upgrade or rollback, disable the agent rule and let outstanding attempts
+stop. Stage a complete bundle at a new versioned path, or select the retained
+previous bundle. Switch the PAM module, SSH forced command and callback sudo
+grant together. Validate integration with the independent administrator
+before re-enabling the agent rule. Keep the previous bundle until validation
+finishes.
+
+For removal, use the independent console administrator to remove the agent
 sudo rule first and invalidate its cached credentials. Then remove the
 callback proof grant and listener, the dedicated PAM service, and the staged
 files. Revoke the dedicated requester on the phone and remove the service

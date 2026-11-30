@@ -258,3 +258,10 @@ The macOS job must confirm that evaluating the Linux package set does not expose
 `roger-pam`, and the Linux job must not fetch or require SwiftPM, Xcode, an iOS
 SDK, signing configuration, `third_party/onepassword/core.wasm` or the phone app
 sources.
+
+## Outcome
+
+The locked flake exposes the standalone requester and broker on four systems
+and the PAM bundle on Darwin. All four package sets evaluated, the portable
+packages built on both Linux architectures, and the Apple silicon builds
+passed the PAM load check and the downstream flake build.

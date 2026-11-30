@@ -69,3 +69,10 @@ user substitute code that sudo executes as root.
   guidance with the new executable identity invariant and installation layout.
   Preserve the independent administrator path and the rule that source changes
   do not authorize live PAM or sudo activation.
+
+## Outcome
+
+The native module verifies a root-controlled sibling helper against its embedded
+SHA-256 digest before spawning it. The same helper provides the worker, callback
+and zero-argument proof entry points. Native tests cover the path policy and
+matching and mismatched bundles. The pinned-host activation checks remain in #0039.
