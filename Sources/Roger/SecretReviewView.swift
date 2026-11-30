@@ -44,26 +44,25 @@ struct SecretReviewView: View {
                 if let attempt = record?.attempts.last { Text("Last attempt: " + attempt.outcome).font(.caption).foregroundStyle(.secondary) }
             }.padding()
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 12) {
-                if record?.decision != nil {
-                    Button("Retry saving and delivery") { Task { await model.retrySecret(request) } }
-                        .buttonStyle(.borderedProminent).disabled(model.busy)
-                } else {
-                    if model.busy { ProgressView("Authorizing, reading and delivering…") }
-                    HStack(spacing: 24) {
-                        Button {
-                            if let review { Task { await model.approveSecret(review) } }
-                        } label: {
-                            DecisionMark(approved: true).frame(width: 60, height: 60).frame(maxWidth: .infinity, minHeight: 76)
-                        }.accessibilityLabel("Approve").buttonStyle(.plain)
-                            .disabled(model.busy || !reviewIsCurrent)
-                        Button(role: .destructive) { note = ""; denying = true; model.busy = true } label: {
-                            DecisionMark(approved: false).frame(width: 60, height: 60).frame(maxWidth: .infinity, minHeight: 76)
-                        }.accessibilityLabel("Deny").buttonStyle(.plain).disabled(model.busy)
-                    }
+        .approvalBar {
+            if record?.decision != nil {
+                Button("Retry saving and delivery") { Task { await model.retrySecret(request) } }
+                    .buttonStyle(.borderedProminent).disabled(model.busy)
+            } else {
+                ApprovalButtons(
+                    busy: model.busy,
+                    approveDisabled: !reviewIsCurrent,
+                    approveLabel: "Approve 1Password request",
+                    approveHint: "Uses biometric authorization to read from 1Password"
+                ) {
+                    if let review { Task { await model.approveSecret(review) } }
+                } deny: {
+                    note = ""
+                    denying = true
+                    model.busy = true
                 }
-            }.padding().background(.bar)
+                if model.busy && !denying { Text("Authorizing, reading and delivering…").font(.callout) }
+            }
         }
         .sheet(isPresented: $denying, onDismiss: { model.busy = false; model.expire() }) {
             NavigationStack {

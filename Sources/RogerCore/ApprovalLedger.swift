@@ -4,9 +4,50 @@ public enum DecisionDeliveryStatus: String, Codable, Sendable {
     case pending, acknowledged, rejected
 }
 
+/// The archive stores the original request body for either certificate operation.
+public enum CertificateApprovalRequest: Codable, Equatable, Sendable {
+    case ssh(CertificateRequest)
+    case sudo(SudoRequest)
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: JSONKey.self)
+        if try c.decodeIfPresent(String.self, forKey: JSONKey(stringValue: "operation")!) == "sudo-auth" {
+            self = .sudo(try SudoRequest(from: decoder))
+        } else {
+            self = .ssh(try CertificateRequest(from: decoder))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .ssh(let request): try request.encode(to: encoder)
+        case .sudo(let request): try request.encode(to: encoder)
+        }
+    }
+
+    public var requestId: String {
+        switch self { case .ssh(let r): r.requestId; case .sudo(let r): r.requestId }
+    }
+
+    public var expiresAt: UInt64 {
+        switch self { case .ssh(let r): r.expiresAt; case .sudo(let r): r.expiresAt }
+    }
+
+    func checkTime(_ now: UInt64) throws {
+        switch self { case .ssh(let r): try r.checkTime(now); case .sudo(let r): try r.checkTime(now) }
+    }
+
+    func intentDigest(audience: String) throws -> String {
+        switch self {
+        case .ssh(let r): try RogerCore.digest(r.intent(audience: audience).message)
+        case .sudo(let r): try RogerCore.digest(r.intent(audience: audience).message)
+        }
+    }
+}
+
 public struct HistoryRecord: Codable, Identifiable, Sendable {
     public var id: String { request.requestId }
-    public let request: CertificateRequest
+    public let request: CertificateApprovalRequest
     public let offline: Bool
     public let audience: String?
     public let decision: String
@@ -82,7 +123,10 @@ public actor ApprovalLedger {
         guard !busy else { throw ApprovalError.alreadyDecided }
         busy = true; defer { busy = false }
         guard let index = records.firstIndex(where: { $0.id == id }) else { throw ApprovalError.invalidRequest }
-        records[index].delivery = "Broker acknowledged; requester receipt and SSH login unknown"
+        switch records[index].request {
+        case .ssh: records[index].delivery = "Broker acknowledged; requester receipt and SSH login unknown"
+        case .sudo: records[index].delivery = "Broker acknowledged; local sudo result unknown"
+        }
         records[index].deliveryStatus = .acknowledged
         unsaved = true; try await flush()
     }
@@ -113,18 +157,32 @@ public actor ApprovalLedger {
         unsaved = false
     }
     public func approve(_ review: CertificateReview, signer: any P256MessageSigner, now: UInt64) async throws -> HistoryRecord {
+        try await approve(.ssh(review.request), audience: review.audience, now: now) {
+            try await review.approve(using: signer, now: now)
+        }
+    }
+
+    public func approve(_ review: SudoReview, signer: any P256MessageSigner, now: UInt64) async throws -> HistoryRecord {
+        try await approve(.sudo(review.request), audience: review.audience, now: now) {
+            try await review.approve(using: signer, now: now)
+        }
+    }
+
+    private func approve(_ request: CertificateApprovalRequest, audience: String, now: UInt64,
+                         sign: () async throws -> SSHCertificate) async throws -> HistoryRecord {
         guard !busy else { throw ApprovalError.alreadyDecided }
         busy = true; defer { busy = false }
-        guard !retired.contains(review.request.requestId) else { throw ApprovalError.alreadyDecided }
-        if let index = records.firstIndex(where: { $0.id == review.request.requestId }) {
+        guard !retired.contains(request.requestId) else { throw ApprovalError.alreadyDecided }
+        if let index = records.firstIndex(where: { $0.id == request.requestId }) {
             let old = records[index]
-            guard old.request == review.request, old.certificate != nil else { throw ApprovalError.alreadyDecided }
+            guard old.request == request, old.certificate != nil else { throw ApprovalError.alreadyDecided }
             if unsaved { try await flush() }
             return records[index]
         }
-        let cert = try await review.approve(using: signer, now: now)
-        let record = HistoryRecord(request: review.request, offline: false, audience: review.audience, decision: "signed", decidedAt: now,
-            intentDigest: try RogerCore.digest(review.request.intent(audience: review.audience).message), caFingerprint: cert.contents.caKey.fingerprint, serial: String(cert.contents.serial),
+        let intentDigest = try request.intentDigest(audience: audience)
+        let cert = try await sign()
+        let record = HistoryRecord(request: request, offline: false, audience: audience, decision: "signed", decidedAt: now,
+            intentDigest: intentDigest, caFingerprint: cert.contents.caKey.fingerprint, serial: String(cert.contents.serial),
             certificate: cert.text, validBefore: cert.contents.validBefore, delivery: "Signed and stored; awaiting broker acknowledgment", deliveryStatus: .pending, isDurable: false,
             denialCode: nil, denialReason: nil)
         records.append(record); unsaved = true
@@ -132,6 +190,10 @@ public actor ApprovalLedger {
         return records.last!
     }
     public func deny(_ request: CertificateRequest, note: String, now: UInt64, audience: String? = nil, code: String = "user_denied") async throws {
+        try await deny(.ssh(request), note: note, now: now, audience: audience, code: code)
+    }
+
+    public func deny(_ request: CertificateApprovalRequest, note: String, now: UInt64, audience: String? = nil, code: String = "user_denied") async throws {
         guard !busy else { throw ApprovalError.alreadyDecided }
         busy = true; defer { busy = false }
         guard !retired.contains(request.requestId), !records.contains(where: { $0.id == request.requestId }) else {
@@ -142,7 +204,7 @@ public actor ApprovalLedger {
         guard note.utf8.count <= 4096 else { throw ApprovalError.invalidRequest }
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
         records.append(HistoryRecord(request: request, offline: false, audience: audience, decision: "denied", decidedAt: now,
-            intentDigest: audience.flatMap { origin in (try? request.intent(audience: origin)).map { RogerCore.digest($0.message) } }, caFingerprint: nil, serial: nil, certificate: nil, validBefore: nil,
+            intentDigest: audience.flatMap { try? request.intentDigest(audience: $0) }, caFingerprint: nil, serial: nil, certificate: nil, validBefore: nil,
             delivery: "Denial recorded; awaiting broker acknowledgment", deliveryStatus: .pending, isDurable: false, denialCode: code, denialReason: note))
         unsaved = true; try await flush()
     }

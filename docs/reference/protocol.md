@@ -119,7 +119,7 @@ The Security framework returns an X9.62 DER `SEQUENCE { INTEGER r, INTEGER s }`.
 | PRO-010 | The signature MUST cover fields 1 through 13 and be computed with ECDSA over SHA-256, hashing exactly once. The DER converter MUST reject long-form lengths, trailing bytes, negative or zero integers, non-minimal integers, and integers longer than 33 bytes. |
 | PRO-011 | The strict decoder MUST reject: any algorithm other than `ssh-ed25519-cert-v01@openssh.com`; a type other than `1`; serial `0`; no principals, an empty principal, or more than one principal; `validAfter ≥ validBefore`; a non-empty reserved field; a signature key that is not a P-256 blob; a signature algorithm other than `ecdsa-sha2-nistp256`; and trailing bytes at any nesting level. |
 | PRO-012 | The text form is the algorithm name, a space, the base64 of fields 1 through 14, and an optional comment. `roger` stores it as `<keyfile>-cert.pub`. A certificate blob MUST NOT exceed 4096 bytes. |
-| PRO-013 | The key ID MUST be `roger:<requestId>`. The serial MUST be a uniformly random nonzero `uint64`. |
+| PRO-013 | The SSH login profile key ID MUST be `roger:<requestId>`. The sudo profile uses PRO-052. Both profiles MUST use a uniformly random nonzero `uint64` serial. |
 
 ## 5. Roger signed messages
 
@@ -129,13 +129,14 @@ Every application signature covers a message built from wire primitives that beg
 | --- | --- | --- | --- |
 | `roger.http-auth.v1` | Requester identity key, transport key | Broker | One HTTP request (section 6.2) |
 | `roger.request-intent.v2` | Requester identity key | Broker, phone | The certificate a requester asks for (section 7.2) |
+| `roger.sudo-intent.v1` | Requester identity key | Broker, phone | One local sudo authentication attempt (section 7.3) |
 | `roger.secret-intent.v1` | Requester identity key | Broker, phone | The release or list a requester asks for (section 7.2) |
 
-An OpenSSH certificate prefix begins with the string `ssh-ed25519-cert-v01@openssh.com`, so it cannot collide with any tag. A fourth tag, `roger.secret-release.v1`, begins the context string of a sealed result (section 9.2). Nothing signs it.
+An OpenSSH certificate prefix begins with the string `ssh-ed25519-cert-v01@openssh.com`, so it cannot collide with any tag. The `roger.secret-release.v1` tag begins the unsigned context string of a sealed result (section 9.2).
 
 | ID | Requirement |
 | --- | --- |
-| PRO-014 | A key MUST sign only the message types listed for it. The CA key MUST sign only certificate prefixes that the phone itself encoded. A verifier MUST check the domain tag and reject unknown tags, so that SSH signatures, HTTP signatures, and the two kinds of intent signature are never interchangeable. |
+| PRO-014 | A key MUST sign only the message types listed for it. The CA key MUST sign only certificate prefixes that the phone itself encoded. A verifier MUST check the domain tag and reject unknown tags. Certificate signatures, HTTP signatures and each kind of intent signature are distinct. |
 | PRO-015 | An Ed25519 signature is 64 raw bytes. A P-256 application signature is 64 raw bytes: `r` then `s`, each 32 bytes big-endian. Verifiers MUST reject other lengths and MUST reject `r` or `s` equal to zero or not less than the group order. |
 
 ## 6. HTTP API
@@ -242,7 +243,10 @@ The phone's connection to 1Password during an approved read is 1Password's own p
 
 ### 7.1 Creating and reading
 
-The operation member selects SSH issuance (`ssh`), an approved vault listing (`vault-list`), or an approved item read (`vault-read`). It must agree with the strict shape and signed message.
+The operation member selects SSH issuance (`ssh`), sudo authentication
+(`sudo-auth`, section 7.3), an approved vault listing (`vault-list`), or an
+approved item read (`vault-read`). It must agree with the strict shape and
+signed message.
 
 For a certificate request, `POST /v2/requests` takes:
 
@@ -320,7 +324,7 @@ A denied request carries `denialCode` in place of those members, and `denialReas
 
 ### 7.2 Intent
 
-The requester signs one of two messages with its identity key. For a certificate request:
+The requester signs the intent for the selected operation with its identity key. For an SSH login request:
 
 ```text
 string  "roger.request-intent.v2"
@@ -360,6 +364,38 @@ Certificate requests use the broker’s exact advertised HTTPS origin as their a
 | ID | Requirement |
 | --- | --- |
 | PRO-024 | The requester MUST sign the intent message for the kind of request it makes. The broker and the phone MUST each select the typed message from the explicit `operation` and reject fields from another operation, rebuild it from the typed request fields, and verify it against their own independently enrolled copy of the requester's public key. A certificate intent therefore never authorizes a release, nor the reverse. The phone's check is the one that authority rests on. A request member that the intent does not cover MUST NOT influence what is displayed, encoded, or authorized. A protocol revision that adds an authorizing member adds it to the intent, under a new domain tag. |
+
+### 7.3 Sudo authentication
+
+`sudo-auth` uses the existing certificate request and result routes. Its
+strict POST body requires `operation` (`sudo-auth`), `v` (1), `requestId`,
+`requesterId`, `createdAt`, `expiresAt`, `hostId`, `invoker`, `terminal`,
+`callbackAccount`, `publicKey` (bare Ed25519 OpenSSH key) and
+`intentSignature` (canonical base64 of 64 bytes). Both account names use
+PRO-004 and must be distinct. The terminal is zero to 96 ASCII characters
+from `[A-Za-z0-9/._-]`. An empty string explicitly represents an absent
+terminal. The normal requester enrollment, skew, lifetime, owner retrieval,
+denial and immutable decision rules apply.
+
+```text
+string  "roger.sudo-intent.v1"
+string  requestId
+string  audience                 exact HTTPS broker origin
+string  requesterId
+uint64  createdAt
+uint64  expiresAt
+string  hostId
+string  invoker
+string  terminal
+string  callbackAccount
+string  "127.0.0.1/32"
+string  leaf public key          32 raw Ed25519 bytes
+```
+
+| ID | Requirement |
+| --- | --- |
+| PRO-052 | The phone issues the sudo profile with its existing SSH CA after biometric approval of a verified sudo intent. The sole principal is `<hostId>:sudo-auth:<callbackAccount>`. The key ID is `roger:sudo-auth:<requestId>:<lowercase hex SHA-256 of the canonical intent>`. The sole critical option is `source-address=127.0.0.1/32` and the extensions field is empty. Validity begins at approval time minus 60 seconds and ends at the request's `expiresAt`. The wire layout and signature otherwise follow section 4. |
+| PRO-053 | Sudo certificate verification selects the sudo profile explicitly. The broker and request helper require the trusted CA, exact signed key ID, principal, leaf and expiry for the stored request, current validity and the strict sudo shape. The root proof helper pins the host's configured phone CA and local principal. PAM compares the verified request ID, intent digest and leaf to its own live attempt. Ordinary SSH and sudo certificates must be rejected by the other operation's verifier. |
 
 ## 8. Phone routes
 

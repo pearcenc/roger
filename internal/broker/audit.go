@@ -11,6 +11,7 @@ import (
 // auditFields is the complete allowlist. Request bodies, notes, labels, provider
 // errors and credentials have no field and cannot be passed to the emitter.
 type auditFields struct {
+	Operation                                                                 string
 	ProposalID, RequestID, RequesterID, HostID                                string
 	ApproverFingerprint, CAFingerprint, LeafFingerprint, RequesterFingerprint string
 	ItemID, SealedDigest, Serial, DenialCode, ConfigDigest                    string
@@ -21,6 +22,7 @@ func auditAttrs(details ...auditFields) []slog.Attr {
 	var attrs []slog.Attr
 	for _, f := range details {
 		for _, field := range []struct{ key, value string }{
+			{"operation", f.Operation},
 			{"proposalId", f.ProposalID}, {"requestId", f.RequestID}, {"requesterId", f.RequesterID}, {"hostId", f.HostID},
 			{"approverFingerprint", f.ApproverFingerprint}, {"caFingerprint", f.CAFingerprint},
 			{"leafFingerprint", f.LeafFingerprint}, {"requesterFingerprint", f.RequesterFingerprint},

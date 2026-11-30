@@ -110,7 +110,9 @@ Parse at the boundary and carry validated types inward.
 
 ## 12. Subprocesses
 
-`roger`'s `ssh` invocation is the only subprocess call site.
+Subprocess entry points include the requester CLI's SSH and secret delivery
+commands and the macOS PAM helper. A local sudo request keeps its SSH leaf in
+the in-process client and opens a pinned connection to the system SSH server.
 
 - Use `exec.CommandContext` with an absolute, configured executable path and an explicit argument slice. Never invoke a shell, and never join arguments into one string.
 - Set `cmd.Env` explicitly.

@@ -10,11 +10,11 @@
 | D6 | Application signature format | Raw 64-byte Ed25519, or raw 64-byte `r‖s` for P-256 | Fixed width, trivial to verify in Go and CryptoKit |
 | D7 | Phone authority | The first valid registration pairs the only phone for this installation. | Anyone who reaches an empty broker first can pair. Recovery starts with empty state. |
 | D8 | Broker identity authentication | Normal HTTPS validation of the typed broker origin; no pairing QR code or mTLS | The operator supplies a stable HTTPS endpoint |
-| D9 | Requester trust | The paired phone stores locally approved requester keys and permanent revocations for the exact origin. | This permits asking for SSH and vault approvals. AWS also requires its profile grant. |
+| D9 | Requester trust | The paired phone stores locally approved requester keys and permanent revocations for the exact origin. | This permits asking for SSH, sudo and vault approvals. AWS also requires its profile grant. |
 | D10 | Broker storage | SQLite in WAL mode through a pure-Go driver, plus protected files | Portable across macOS and Linux service accounts without cgo |
 | D11 | Idempotency key | The requester-chosen request ID | It is already random and bound into the intent |
 | D12 | Requester provenance | An enrolled intent signature is mandatory; unsigned requests cannot be approved | A compromised broker cannot relabel a request as a known machine |
-| D13 | Certificate validity | 300 to 21,600 signed seconds from approval, with 60 seconds backdating. The CLI defaults to 1,200 seconds | The operator reviews the bounded login window |
+| D13 | Certificate validity | SSH login uses 300 to 21,600 signed seconds from approval. The CLI defaults to 1,200 seconds. Sudo proof expires with its pending request. Both profiles backdate the start by 60 seconds. | The operator reviews the SSH login window or the one pending sudo authentication attempt. |
 | D14 | `RogerCore` dependencies | Foundation and CryptoKit only; the one third-party package, WasmKit, is confined to `OnePasswordCore` | CryptoKit supplies hashing, signature verification, and HPKE sealing on macOS and iOS; key use and vault reads stay injected |
 | D15 | Minimum iOS | iOS 18.0 | Observation and current SwiftUI; earlier versions are untested |
 | D16 | Diagram notation | Mermaid UML in Markdown | Renders in common repository viewers without a build step |
@@ -23,7 +23,7 @@
 | D19 | Vault request scope | Any registered requester may ask for any runtime vault entry and any item. | The operator approves the exact read every time. |
 | D20 | Vault review | The phone displays the signed item ID and claimed name alongside the resolved local vault. It compares the actual item name byte for byte after the approved read. | Reading before review would use the provider credential before approval. |
 | D21 | How the phone runs 1Password's client | 1Password's SDK core, the WebAssembly module from its Go SDK, pinned by digest and run in an interpreter inside the app | 1Password publishes no iOS library; the core is the code its own SDKs run, so Roger implements none of 1Password's cryptography |
-| D22 | What a certificate permits | One fixed shape, an interactive shell; no profiles | One operator and one homelab need no permission language, and a fixed shape cannot be widened by a policy mistake |
+| D22 | What a certificate permits | Two fixed profiles, interactive SSH and a loopback sudo callback | Separate signed principals and strict profile verifiers keep ordinary logins and sudo approval distinct. |
 | D23 | How item names are listed | By the phone, after an approval, sealed to the requester like an item | Item names can be sensitive, and nothing but the phone holds a credential that can read them |
 | D24 | Certificate verification | The phone verifies what it signs. The broker verifies before storing, the CLI checks against the broker's paired CA and original request, and sshd verifies at login. | The host is the authority for login and its deployed trust. |
 | D25 | Replay protection | A 90-second HTTP signature window, durable immutable decisions and request IDs, and permanent revoked keys. | Identical retries survive lost responses. |

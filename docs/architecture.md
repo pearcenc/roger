@@ -1,6 +1,7 @@
 # Roger architecture
 
-Roger lets one operator approve short-lived SSH access and 1Password reads.
+Roger lets one operator approve short-lived SSH access, local sudo
+authentication on macOS, and 1Password reads.
 The requester submits signed intent. The broker authenticates senders, queues
 work, and returns the paired phone's stored decision. The phone verifies
 requesters and performs the approved operation. AWS Roles Anywhere remains
@@ -40,6 +41,13 @@ flowchart LR
   source CIDRs and certificate expiry. The CLI contacts the broker before
   reporting ready or using a cached result. Credentials handed off to native
   OpenSSH follow host trust and their original signed validity.
+- For local sudo authentication, a native PAM module launches a short-lived
+  privileged supervisor. A dedicated unprivileged requester obtains a
+  sudo-profile certificate and uses it on a restricted loopback SSH service.
+  The supervisor accepts a root-peer proof only when it matches the phone
+  certificate for that attempt and its own requester exits successfully.
+  Sudoers still controls command authorization and timestamp reuse.
+  See [sudo authentication](design/sudo.md).
 - The operator enrolls exact provider vault IDs and per-entry token generations
   at runtime. The phone shows the signed item ID and claimed name before
   approval, checks the verified scope before reading, and seals the supported

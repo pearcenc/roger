@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshpearce/roger/internal/api"
+	"github.com/joshpearce/roger/internal/intents"
 	"github.com/joshpearce/roger/internal/sshcert"
 	"github.com/joshpearce/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
@@ -127,6 +128,8 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 	kind := "ssh"
 	if envelope.Operation == api.VaultListOperation || envelope.Operation == api.VaultReadOperation {
 		kind = "vault"
+	} else if envelope.Operation == api.SudoOperation {
+		kind = api.SudoOperation
 	}
 	decision, canonical, err := validDecisionKind(requestBody(r), kind)
 	if err != nil {
@@ -174,6 +177,18 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var certificate *ssh.Certificate
+	if decision.Decision == "approved" && kind == api.SudoOperation {
+		var request api.SudoRequest
+		if err := api.DecodeV1(stored.Body, &request); err != nil || request.RequestID != id {
+			problem(w, 400, "bad_request", "")
+			return
+		}
+		certificate, err = intents.VerifySudoCertificate(*decision.Certificate, request, s.config.AdvertisedOrigin, c.CAFingerprint, s.now())
+		if err != nil {
+			problem(w, 400, "bad_request", "")
+			return
+		}
+	}
 	if decision.Decision == "approved" && kind == "ssh" {
 		certificate, err = sshcert.ParseText(*decision.Certificate)
 		var request api.CertificateRequest
@@ -268,11 +283,21 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if certificate != nil {
-			s.audit(r.Context(), "ssh.certificate.stored", "stored", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, CAFingerprint: c.CAFingerprint, Serial: uintText(certificate.Serial), LeafFingerprint: ssh.FingerprintSHA256(certificate.Key)})
+			event := "ssh.certificate.stored"
+			fields := auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, CAFingerprint: c.CAFingerprint, Serial: uintText(certificate.Serial), LeafFingerprint: ssh.FingerprintSHA256(certificate.Key)}
+			if kind == api.SudoOperation {
+				event = "sudo.certificate.stored"
+				fields.Operation = api.SudoOperation
+			}
+			s.audit(r.Context(), event, "stored", fields)
 		} else if sealed != nil {
 			s.audit(r.Context(), "secret.result.stored", "stored", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, ItemID: itemID, SealedDigest: digest(sealed)})
 		} else {
-			s.audit(r.Context(), "request.denied", "denied", auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, DenialCode: *decision.DenialCode})
+			fields := auditFields{RequestID: id, RequesterID: stored.RequesterID, HostID: stored.HostID, ApproverFingerprint: c.PhoneID, DenialCode: *decision.DenialCode}
+			if kind == api.SudoOperation {
+				fields.Operation = api.SudoOperation
+			}
+			s.audit(r.Context(), "request.denied", "denied", fields)
 		}
 		if resultFault(w, r, "after-event") {
 			return

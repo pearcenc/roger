@@ -1,11 +1,11 @@
 # Roger 0.1
 
-Roger lets one operator approve short-lived SSH access and 1Password secret
-release from an iPhone. The phone holds the SSH CA and vault credentials; a
+Roger lets one operator approve short-lived SSH access, local sudo authentication
+on macOS, and 1Password secret release from an iPhone. The phone holds the SSH CA and vault credentials; a
 self-hosted broker queues requests and relays results. The requester CLI uses
 certificates for SSH or gives approved secret fields to a command it runs.
 
-Roger's development version is **0.1.0**. The iPhone app and both Go binaries
+Roger's development version is **0.1.0**. The iPhone app and Go binaries
 share [`internal/version/VERSION`](internal/version/VERSION). The HTTP/wire
 protocol uses version 2 independently of the software release version.
 
@@ -22,6 +22,7 @@ up again.
 | Roger app | Physical iPhone | iOS 18+, biometrics, developer provisioning |
 | `roger-broker` | macOS or Linux | Private state/config, operator-supplied HTTPS endpoint |
 | `roger` | Requester machine, macOS or Linux | An enrolled identity, HTTPS access to the broker, OpenSSH for SSH requests |
+| `pam_roger.so` and `roger-pam` | macOS sudo host | Dedicated PAM, sudoers, and loopback SSH configuration. See [sudo authentication](docs/design/sudo.md). |
 
 Go builds use the toolchain pinned in `go.mod` and need no cgo. App development
 requires macOS, Xcode selected by `xcode-select`, Swift 6.3+ and a paid Apple
@@ -31,7 +32,7 @@ Docker and Tailscale are used by the optional interoperability harnesses.
 ## Clone and build
 
 ```sh
-git clone https://github.com/joshpearce/roger.git
+git clone https://github.com/pearcenc/roger.git
 cd roger
 mkdir -p build
 CGO_ENABLED=0 go build -o build/roger ./cmd/roger
@@ -39,6 +40,36 @@ CGO_ENABLED=0 go build -o build/roger-broker ./cmd/roger-broker
 build/roger --version
 build/roger-broker --version
 ```
+
+### Nix packages
+
+The locked flake provides the requester and broker on Apple silicon macOS
+and on ARM64 and x86-64 Linux. From a checkout:
+
+```sh
+nix build                 # requester only
+nix build .#roger-broker
+nix run . -- --version
+nix build .#roger-pam     # macOS only
+```
+
+To consume Roger from another flake, add the input and let it follow a
+compatible `nixpkgs` with the Go toolchain required by `go.mod`.
+
+```nix
+inputs.roger = {
+  url = "github:pearcenc/roger";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+Use `inputs.roger.packages.${system}.default` for the requester and
+`inputs.roger.packages.${system}.roger-broker` for the broker. The Darwin
+`roger-pam` package provides the [PAM bundle](docs/design/sudo.md#executable-bundle)
+under `libexec/roger`. Host activation remains a separate operator task.
+The iPhone app uses the explicit Swift and signing workflow below.
+
+### Source build and iPhone app
 
 To build for another machine, set the target platform. CI builds
 `darwin/arm64`, `linux/amd64` and `linux/arm64`:

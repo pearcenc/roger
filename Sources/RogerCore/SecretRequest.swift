@@ -88,19 +88,21 @@ public struct SecretReview: Sendable {
     }
 }
 
-/// Dispatch by the explicit operation, then strictly decode that shape. Mixed SSH/vault bodies fail closed.
+/// Dispatch by the explicit operation, then strictly decode the selected shape.
 public enum ApprovalRequest: Decodable, Sendable {
     case certificate(CertificateRequest)
+    case sudo(SudoRequest)
     case secret(SecretRequest)
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: JSONKey.self)
         switch try c.decode(String.self, forKey: JSONKey(stringValue: "operation")!) {
         case "ssh": self = .certificate(try CertificateRequest(from: decoder))
+        case "sudo-auth": self = .sudo(try SudoRequest(from: decoder))
         case "vault-list", "vault-read": self = .secret(try SecretRequest(from: decoder))
         default: throw ApprovalError.invalidRequest
         }
     }
     public var requestId: String {
-        switch self { case .certificate(let r): r.requestId; case .secret(let r): r.requestId }
+        switch self { case .certificate(let r): r.requestId; case .sudo(let r): r.requestId; case .secret(let r): r.requestId }
     }
 }

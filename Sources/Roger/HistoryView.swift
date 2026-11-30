@@ -20,13 +20,19 @@ private enum HistoryEntry: Identifiable {
     }
     var title: String {
         switch self {
-        case .ssh(let record): record.request.account + " on " + record.request.hostId
+        case .ssh(let record):
+            switch record.request {
+            case .ssh(let request): request.account + " on " + request.hostId
+            case .sudo(let request): request.invoker + " on " + request.hostId
+            }
         case .vault(let record): (record.request.itemName ?? "List item names") + " · " + record.request.hostId
         }
     }
     var kind: String {
         switch self {
-        case .ssh(let record): record.offline ? "SSH · historical file exchange" : "SSH"
+        case .ssh(let record):
+            if case .sudo = record.request { "sudo" }
+            else { record.offline ? "SSH · historical file exchange" : "SSH" }
         case .vault(let record): record.request.itemId == nil ? "1Password list" : "1Password item"
         }
     }
@@ -160,15 +166,21 @@ struct HistoryView: View {
     @ViewBuilder private func sshDetails(_ record: HistoryRecord) -> some View {
         PlainValue(title: "Request ID", value: record.id)
         PlainValue(title: "Decision", value: record.decision == "denied" ? "Denied" : "Approved")
-        PlainValue(title: "Account", value: record.request.account)
-        ForEach(record.request.sourceAddresses, id: \.self) { Text($0).font(.body.monospaced()) }
+        switch record.request {
+        case .ssh(let request):
+            PlainValue(title: "Account", value: request.account)
+            ForEach(request.sourceAddresses, id: \.self) { Text($0).font(.body.monospaced()) }
+        case .sudo(let request):
+            PlainValue(title: "Invoking user", value: request.invoker)
+            PlainValue(title: "Terminal", value: request.terminal.isEmpty ? "No terminal" : request.terminal)
+        }
         PlainValue(title: "Intent SHA256", value: record.intentDigest ?? "Unavailable")
         Text(Date(timeIntervalSince1970: Double(record.decidedAt)).formatted())
         if let ca = record.caFingerprint { PlainValue(title: "CA fingerprint", value: ca) }
         if let serial = record.serial { PlainValue(title: "Serial", value: serial) }
         PlainValue(title: "Delivery", value: record.deliveryDescription)
         if record.needsDelivery, record.audience == model.configuredOrigin {
-            Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retry(record.request) } }.disabled(model.busy)
+            Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(record.id) } }.disabled(model.busy)
         }
         if let note = record.denialReason { PlainValue(title: "Denial note", value: note) }
         if let expiry = record.validBefore { Text("Certificate valid until \(Date(timeIntervalSince1970: Double(expiry)).formatted()). Revocation requires the CA and serial.") }

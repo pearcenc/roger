@@ -47,6 +47,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 | Access | `auth.failed`, `authz.denied`, `ratelimit.rejected` | Caller and resource IDs |
 | Requests and decisions | `request.created`, `request.denied`, `request.expired`, `request.result.invalid`, `request.result.conflict` | Request ID, denial code; the item ID when the request names one |
 | SSH | `ssh.certificate.stored` | CA fingerprint, serial, leaf fingerprint |
+| Sudo authentication | `sudo.certificate.stored` | Operation `sudo-auth`, CA fingerprint, serial and leaf fingerprint. Sudo request creation and denial also carry the operation. The terminal, invoking account and certificate bytes are omitted. |
 | Secret release | `secret.result.stored` | Vault entry ID; the item ID for a release; the SHA-256 of the sealed result |
 | AWS release | `aws.request.created`, `aws.request.denied`, `aws.result.stored` | Request ID, requester ID and profile ID in `hostId`; the approving phone's fingerprint and the denial code or the SHA-256 of the sealed result |
 
@@ -61,7 +62,7 @@ roger-broker serve → stdout (JSON Lines) → system logger → operator proces
 | --- | --- |
 | AUD-005 | Events reporting successful state changes are emitted only after the database transaction commits. A rolled-back transaction emits no success event. Database commits and stdout writes are separate operations; there is no atomic or exactly-once delivery guarantee across them. |
 | AUD-006 | Each process writes its events directly to stdout as they occur, without a disk spool, replay cursor, or background export service. A normal shutdown flushes application buffers within the shutdown grace period. A successful stdout write does not prove the system logger persisted the line. |
-| AUD-007 | The broker commits a result, then attempts to emit `ssh.certificate.stored` or `secret.result.stored`, then sends the response. Reading an already stored certificate or sealed result emits no new event. A crash after commit and before emission can leave an issued certificate or a stored sealed result without a corresponding log event; retries do not reconstruct missing events. |
+| AUD-007 | The broker commits a result, attempts to emit the corresponding stored-result event, then sends the response. Reading an already stored certificate or sealed result emits no new event. A crash after commit and before emission can leave the result without a corresponding log event. Retries do not reconstruct missing events. |
 | AUD-008 | A stdout write error produces a bounded diagnostic on stderr and does not roll back committed state or revoke a certificate. Logging is best-effort and is not an authorization prerequisite. Implementations use bounded buffering and bounded write waits; if the logger blocks, they may drop lines and report the count on stderr. They MUST NOT allocate an unbounded queue or block issuance indefinitely. |
 
 ## 5. Collection and retention

@@ -28,6 +28,12 @@ fault-code boundary and CGO-free Darwin/Linux builds. Network lookup and loopbac
 access must be available. Linux can verify Go-produced fixtures with
 `./fixtures/generate.sh --check --producer go`; macOS verifies both producers.
 
+`./scripts/ci-nix.sh` checks formatting and evaluates the three flake systems.
+It builds the requester and broker on the current platform and the PAM bundle
+on macOS, checks their release versions, and builds the requester from a clean
+downstream flake with a shared Nixpkgs input. The CI jobs use the trusted Linux
+and macOS runners with Nix available.
+
 ## Suite map
 
 | Location | Coverage |
@@ -39,6 +45,7 @@ access must be available. Linux can verify Go-produced fixtures with
 | `internal/broker/*_test.go` | SQLite migrations, auth and enrollment, queues, audit/privacy, pairing/APNs, retired-route rejection, concurrency and fault behavior |
 | `internal/cli/`, `internal/rogercli/command_test.go`, `internal/broker/cli_test.go` | State-free help/completion, scoped and interspersed flags, usage diagnostics, exact commands, and verbatim child arguments; existing requester/broker suites preserve lifecycle and exit-status compatibility |
 | `internal/rogercli/*_test.go` | Authenticated requester paths, key lifetimes, env/file bindings, redaction, process groups/terminals, signals and discovery |
+| `internal/pamroger/*_test.go` | Certificate trust, bounded callback input, proof attempt isolation and optional real OpenSSH authentication record check on macOS |
 | `scripts/tests/` | Synthetic signing/provisioning and build workflow; no Apple account or device |
 | `fixtures/` | Reproducible public parser, SDK and cross-language vectors |
 
@@ -65,6 +72,16 @@ This checks real authentication through a stable alias, interruption,
 concurrent refresh, scope rejection and broker outage using disposable
 OpenSSH and synthetic approval state.
 
+On macOS, `scripts/test-pam.sh` builds both sudo artifacts, checks the module
+exports and sibling discovery with a standalone load probe, exercises path
+ownership, mode, ACL, symlink and helper digest checks, runs the local proof tests
+and starts a disposable loopback OpenSSH session with
+synthetic keys. It checks whether `ExposeAuthInfo` carries the sudo
+certificate accepted by the server and whether the same server rejects an
+ordinary SSH certificate with the same request ID. The staging and
+recovery checks in [Roger-backed sudo](../design/sudo.md#staging-and-recovery)
+exercise the actual privileged integration separately.
+
 - `scripts/interop.sh`: fresh Swift software-CA certificates, independent Go
   checks and real Linux SSH logins in disposable Docker containers. Exercises
   account/source scope, expiry, forwarding and revocation controls. Uses
@@ -74,6 +91,21 @@ OpenSSH and synthetic approval state.
   pairing/enrollment, signed intent, delivery/retry and certificate reuse without a
   physical phone. Requires macOS, Docker and Tailscale; it removes only its own
   route/container and keeps logs under ignored `build/`.
+- `python3 scripts/online-interop.py --sudo`: drives a signed `sudo-auth`
+  request through the real HTTPS broker and Swift software phone. The
+  disposable Docker client connects over the container's own IPv4 loopback.
+  OpenSSH runs the forced callback and exposes the exact signed certificate.
+  An ordinary SSH certificate with the same CA, leaf and request ID is denied.
+  This covers the online protocol and callback. Device biometrics and macOS PAM
+  timestamp behavior require their own observations.
+- `python3 scripts/online-interop.py --sudo --device`: runs the positive sudo
+  callback case with the installed iPhone app. In Roger Settings, record the
+  current broker URL before switching to the printed temporary URL. Register
+  using the existing phone CA, compare its fingerprint with the driver, then
+  confirm the match on the terminal. Compare and approve the synthetic
+  requester, then review and approve its sudo window on the phone. Restore
+  the prior broker connection after the test. The driver removes its own
+  temporary route, broker state, and Docker resources.
 - `scripts/e2e.sh --origin HTTPS-ORIGIN up`: prepares an owner-only local device
   scenario, recovery identity and disposable SSH server under
   `e2e/current/`.

@@ -127,7 +127,11 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	status := 200
 	if created {
 		status = 201
-		s.audit(r.Context(), "request.created", "created", auditFields{RequestID: request.RequestID, RequesterID: request.RequesterID, HostID: request.HostID, ItemID: itemID})
+		fields := auditFields{RequestID: request.RequestID, RequesterID: request.RequesterID, HostID: request.HostID, ItemID: itemID}
+		if request.Operation == api.SudoOperation {
+			fields.Operation = api.SudoOperation
+		}
+		s.audit(r.Context(), "request.created", "created", fields)
 		s.schedulePush(request.RequestID)
 	}
 	s.writeRequesterState(w, r, status, stored)
@@ -146,6 +150,19 @@ func (s *Server) requestIntent(body []byte) (requestMetadata, []byte, []byte, st
 	}
 	if json.Unmarshal(body, &header) != nil {
 		return requestMetadata{}, nil, nil, "", errInvalid
+	}
+	if header.Operation == api.SudoOperation {
+		var r api.SudoRequest
+		if err := api.DecodeV1(body, &r); err != nil {
+			return requestMetadata{}, nil, nil, "", err
+		}
+		intent, err := intents.Sudo(r, s.config.AdvertisedOrigin)
+		if err != nil {
+			return requestMetadata{}, nil, nil, "", err
+		}
+		common := requestMetadata{RequestID: r.RequestID, RequesterID: r.RequesterID, HostID: r.HostID,
+			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Operation: r.Operation}
+		return common, intent.Message(), r.IntentSignature, "", nil
 	}
 	if header.Operation == api.VaultListOperation || header.Operation == api.VaultReadOperation {
 		var r api.SecretRequest
