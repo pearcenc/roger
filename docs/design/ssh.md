@@ -13,7 +13,7 @@ This document defines what a Roger certificate contains, what each field really 
 | `source-address` | Always present: the CIDRs the requester asked for and the operator reviewed | Restricts source, not destination; NAT and jump hosts change the observed source; `0.0.0.0/0` restricts nothing |
 | `permit-pty` | Always present | An interactive shell is as powerful as its account |
 
-Roger never emits `force-command`, `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, or `permit-user-rc`, and its codec cannot encode them (PRO-009). For a login that needs to pass through another host, an operator can use `roger cert` and invoke `ssh` with `ProxyJump` and independently supplied jump-host access. `roger ssh` does not inherit SSH proxy configuration (MNT-006).
+Roger never emits `force-command`, `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, or `permit-user-rc`, and its codec cannot encode them (PRO-009). For a login that needs to pass through another host, an operator can use `roger cert` and invoke `ssh` with `ProxyJump` and independently supplied jump-host access. `roger ssh` does not inherit SSH proxy configuration (MNT-006). The separate [sudo authentication profile](sudo.md) uses the same wire and CA with its own principal, key ID, fixed source and expiry.
 
 | ID | Requirement |
 | --- | --- |
@@ -22,13 +22,13 @@ Roger never emits `force-command`, `permit-port-forwarding`, `permit-agent-forwa
 
 ## 2. Certificate shape
 
-Roger issues one set of certificate options. The signed request supplies the login window the operator reviews.
+For SSH login requests, Roger issues the fixed shell profile. The signed request supplies the login window the operator reviews.
 
 | Shape | Host `kind` | Options | Validity | Server-side boundary |
 | --- | --- | --- | --- | --- |
 | Shell | `ssh` | `source-address`, `permit-pty` | 300 to 21,600 seconds from approval | The account's own permissions. Roger claims no command restriction |
 
-The certificate has one fixed shape. A certificate limited to one named command on an ordinary host is out of scope for v1. Secret release issues no certificate at all ([05](secret-release.md)): vault operations use a different signed domain and no CA operation.
+A certificate limited to one named command on an ordinary host is out of scope for v1. Secret release issues no certificate at all ([05](secret-release.md)): vault operations use a different signed domain and no CA operation.
 
 | ID | Requirement |
 | --- | --- |

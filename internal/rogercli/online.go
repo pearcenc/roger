@@ -22,6 +22,7 @@ import (
 
 	"github.com/joshpearce/roger/internal/api"
 	"github.com/joshpearce/roger/internal/intents"
+	"github.com/joshpearce/roger/internal/requester"
 	"github.com/joshpearce/roger/internal/wire"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
@@ -612,60 +613,5 @@ func removeCredentialFiles(directory string) {
 	}
 }
 func waitForDecision(ctx context.Context, client *brokerClient, r request, body []byte) (api.State, int, error) {
-	var state api.State
-	created := false
-	backoff := 200 * time.Millisecond
-	for {
-		if ctx.Err() != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return state, 3, errors.New("request expired")
-			}
-			return state, 1, ctx.Err()
-		}
-		var err error
-		if !created {
-			err = client.call(ctx, http.MethodPost, "/v2/requests", body, &state)
-			if err == nil {
-				created = true
-			}
-		} else {
-			err = client.call(ctx, http.MethodGet, "/v2/requests/"+r.RequestID+"?wait=30", nil, &state)
-		}
-		if err == nil {
-			if state.RequestID != r.RequestID || state.V != 1 {
-				return state, 5, errors.New("mismatched broker response")
-			}
-			if state.State != "pending" {
-				return state, 0, nil
-			}
-			backoff = 200 * time.Millisecond
-			continue
-		}
-		var remote *brokerError
-		if errors.As(err, &remote) {
-			if remote.status == 400 || remote.status == 401 || remote.status == 403 || remote.status == 409 {
-				return state, 5, err
-			}
-			if remote.status == 404 {
-				created = false
-			}
-		}
-		if !errors.As(err, &remote) || remote.status != 404 {
-			created = true
-		} // Recover a lost create response by querying the same ID.
-		var entropy [1]byte
-		if _, randomErr := rand.Read(entropy[:]); randomErr != nil {
-			return state, 1, randomErr
-		}
-		delay := backoff + time.Duration(entropy[0])*time.Millisecond
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-		case <-timer.C:
-		}
-		if backoff < 3*time.Second {
-			backoff *= 2
-		}
-	}
+	return requester.WaitForDecision(ctx, client.call, r.RequestID, body)
 }

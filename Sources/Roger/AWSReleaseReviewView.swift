@@ -42,19 +42,22 @@ struct AWSReleaseReviewView: View {
                     .disabled(model.awsReleaseRecord(request.requestId)?.decision != nil)
             }.padding()
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 12) {
-                if let record = model.awsReleaseRecord(request.requestId), record.decision != nil {
-                    Button("Retry stored decision") { Task { await model.retryAWS(request) } }
-                        .buttonStyle(.borderedProminent).disabled(model.busy)
-                } else {
-                    Button("Approve 15-minute AWS session") { Task { await model.approveAWS(request) } }
-                        .buttonStyle(.borderedProminent).disabled(model.busy || profile == nil)
-                        .accessibilityHint("Uses fresh biometric authorization for this AWS request")
-                    Button("Deny request", role: .destructive) { Task { await model.denyAWS(request, note: note) } }
-                        .disabled(model.busy)
+        .approvalBar {
+            if let record = model.awsReleaseRecord(request.requestId), record.decision != nil {
+                Button("Retry stored decision") { Task { await model.retryAWS(request) } }
+                    .buttonStyle(.borderedProminent).disabled(model.busy)
+            } else {
+                ApprovalButtons(
+                    busy: model.busy,
+                    approveDisabled: profile == nil,
+                    approveLabel: "Approve 15-minute AWS session",
+                    approveHint: "Uses fresh biometric authorization for this AWS request"
+                ) {
+                    Task { await model.approveAWS(request) }
+                } deny: {
+                    Task { await model.denyAWS(request, note: note) }
                 }
-            }.frame(maxWidth: .infinity).padding().background(.bar)
+            }
         }
     }
 }

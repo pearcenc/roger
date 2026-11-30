@@ -130,7 +130,7 @@ func registerRequester(ctx context.Context, path string, options registerOptions
 func registrationRetryable(err error) bool {
 	var failure *brokerError
 	if errors.As(err, &failure) {
-		return failure.status == 429 || failure.status >= 500
+		return failure.Status == 429 || failure.Status >= 500
 	}
 	return err.Error() == "broker network failure"
 }

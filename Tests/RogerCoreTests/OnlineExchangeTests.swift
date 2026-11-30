@@ -91,14 +91,23 @@ private final class TestNoRedirects: NSObject, URLSessionTaskDelegate, Sendable 
     }
     let id = try #require(requestID)
     guard id.wholeMatch(of: /[0-9a-f]{32}/) != nil else { throw WireError.invalid }
-    struct Envelope: Decodable { let v: Int; let serverTime: UInt64; let state: String; let request: CertificateRequest }
+    struct Envelope: Decodable { let v: Int; let serverTime: UInt64; let state: String; let request: ApprovalRequest }
     let envelope = try StrictJSON.decode(Envelope.self, from: await call("GET", "/v2/approvals/" + id))
-    let review = try CertificateReview(request: envelope.request, requesters: trusts.filter(\.isActive).map { $0.enrollment.identity }, audience: origin,
-        serverTime: envelope.serverTime, now: UInt64(Date().timeIntervalSince1970))
+    let requesters = trusts.filter(\.isActive).map { $0.enrollment.identity }
+    let now = UInt64(Date().timeIntervalSince1970)
     let disk = SoftwarePhoneHistory(url: directory.appendingPathComponent("phone-history.json"))
     let ledger = try ApprovalLedger(records: [], storage: disk)
-    let signed = try await ledger.approve(review, signer: ca,
-        now: UInt64(Date().timeIntervalSince1970))
+    let signed: HistoryRecord
+    switch envelope.request {
+    case .certificate(let request):
+        let review = try CertificateReview(request: request, requesters: requesters, audience: origin, serverTime: envelope.serverTime, now: now)
+        signed = try await ledger.approve(review, signer: ca, now: now)
+    case .sudo(let request):
+        let review = try SudoReview(request: request, requesters: requesters, audience: origin, serverTime: envelope.serverTime, now: now)
+        signed = try await ledger.approve(review, signer: ca, now: now)
+    case .secret:
+        throw WireError.invalid
+    }
     let certificate = try #require(signed.certificate)
     struct Result: Encodable { let v = 1; let decision = "approved"; let certificate: String }
     let resultBody = try encoder.encode(Result(certificate: certificate))
@@ -122,4 +131,15 @@ private final class TestNoRedirects: NSObject, URLSessionTaskDelegate, Sendable 
     #expect(try await restarted.pendingDeliveries(audience: origin).isEmpty)
     #expect(await ca.count == 1)
     try Data((certificate + "\n").utf8).write(to: directory.appendingPathComponent("certificate.pub"))
+    if case .sudo(let request) = envelope.request {
+        // A deliberately ordinary SSH certificate with the same CA, leaf and
+        // request ID lets the container exercise its profile boundary.
+        let ordinary = try SSHCertificatePrefix(requestId: request.requestId,
+            leafKey: SSHPublicKey(text: request.publicKey), hostID: request.hostId,
+            account: SSHAccount(request.callbackAccount), sources: SourceAddresses(["127.0.0.1/32"]),
+            approvalTime: now, durationSeconds: 300, caKey: publicCA)
+        let der = try await ca.sign(ordinary.data, reason: "Ordinary SSH fixture")
+        let wrong = try ordinary.sign(usingDER: { _ in der })
+        try Data((wrong.text + "\n").utf8).write(to: directory.appendingPathComponent("ordinary.pub"))
+    }
 }

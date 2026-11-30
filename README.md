@@ -1,11 +1,11 @@
 # Roger 0.1
 
-Roger lets one operator approve short-lived SSH access and 1Password secret
-release from an iPhone. The phone holds the SSH CA and vault credentials; a
+Roger lets one operator approve short-lived SSH access, local sudo authentication
+on macOS, and 1Password secret release from an iPhone. The phone holds the SSH CA and vault credentials; a
 self-hosted broker queues requests and relays results. The requester CLI uses
 certificates for SSH or gives approved secret fields to a command it runs.
 
-Roger's development version is **0.1.0**. The iPhone app and both Go binaries
+Roger's development version is **0.1.0**. The iPhone app and Go binaries
 share [`internal/version/VERSION`](internal/version/VERSION). The HTTP/wire
 protocol uses version 2 independently of the software release version.
 
@@ -22,6 +22,7 @@ up again.
 | Roger app | Physical iPhone | iOS 18+, biometrics, developer provisioning |
 | `roger-broker` | macOS or Linux | Private state/config, operator-supplied HTTPS endpoint |
 | `roger` | Requester machine, macOS or Linux | An enrolled identity, HTTPS access to the broker, OpenSSH for SSH requests |
+| `pam_roger.so` and `roger-pam` | macOS sudo host | Dedicated PAM, sudoers, and loopback SSH configuration. See [sudo authentication](docs/design/sudo.md). |
 
 Go builds use the toolchain pinned in `go.mod` and need no cgo. App development
 requires macOS, Xcode selected by `xcode-select`, Swift 6.3+ and a paid Apple

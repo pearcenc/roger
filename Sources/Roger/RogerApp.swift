@@ -76,11 +76,11 @@ struct MainView: View {
                         AWSReleaseReviewView(model: model, request: request)
                     }
                 } else if model.pending.count == 1 && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty && model.enrollments.isEmpty, let request = model.pending.first {
-                    ReviewView(model: model, request: request)
+                    certificateReview(request)
                 } else if let selected = model.selected, let request = model.pending.first(where: { $0.requestId == selected }) {
                     VStack(spacing: 0) {
                         Button("All requests") { model.selected = nil }.padding().frame(maxWidth: .infinity, alignment: .leading).disabled(model.busy)
-                        ReviewView(model: model, request: request)
+                        certificateReview(request)
                     }
                 } else {
                     List {
@@ -113,13 +113,18 @@ struct MainView: View {
                             }
                         }
                         ForEach(model.pending, id: \.requestId) { request in
-                        Button { model.selected = request.requestId } label: {
-                            VStack(alignment: .leading) {
-                                Text(DisplayText.sanitize(request.account + " on " + request.hostId)).lineLimit(2)
-                                Text(request.requestId).font(.caption).lineLimit(1)
-                                if model.isDuplicate(request) { Text("Possible duplicate").foregroundStyle(.orange) }
+                            Button { model.selected = request.requestId } label: {
+                                VStack(alignment: .leading) {
+                                    switch request {
+                                    case .ssh(let ssh):
+                                        Text(DisplayText.sanitize(ssh.account + " on " + ssh.hostId)).lineLimit(2)
+                                        if model.isDuplicate(ssh) { Text("Possible duplicate").foregroundStyle(.orange) }
+                                    case .sudo(let sudo):
+                                        Text("sudo · " + sudo.invoker + " on " + sudo.hostId).lineLimit(2)
+                                    }
+                                    Text(request.requestId).font(.caption).lineLimit(1)
+                                }
                             }
-                        }
                         }
                     }
                 }
@@ -213,6 +218,13 @@ struct MainView: View {
             }
         }
     }
+    @ViewBuilder private func certificateReview(_ request: CertificateApprovalRequest) -> some View {
+        switch request {
+        case .ssh(let ssh): ReviewView(model: model, request: ssh)
+        case .sudo(let sudo): SudoReviewView(model: model, request: sudo)
+        }
+    }
+
     private func presentRejectionIfReady() {
         guard !model.busy, !showingRejectionNotice, let notice = queuedRejectionNotice else { return }
         queuedRejectionNotice = nil
@@ -250,7 +262,7 @@ struct EnrollmentView: View {
                 PlainValue(title: "Requester ID", value: enrollment.id)
                 PlainValue(title: "Identity fingerprint", value: enrollment.fingerprint)
                 Text("Compare the fingerprint with the output of roger register on the requester. The requester supplied the name.")
-                Text("Registration lets this requester ask for SSH access and reads from any enrolled vault. Each request requires biometric approval.")
+                Text("Registration lets this requester ask for SSH access, sudo authentication, and reads from enrolled vaults. Approval requires biometrics.")
             }.padding()
         }
         .safeAreaInset(edge: .bottom) {
@@ -298,37 +310,6 @@ struct PlainValue: View {
             }
         }
         .onChange(of: value) { _, _ in expanded = false }
-    }
-}
-
-struct DecisionMark: View {
-    let approved: Bool
-    static func color(approved: Bool) -> Color {
-        approved ? Color(red: 34.0 / 255, green: 166.0 / 255, blue: 58.0 / 255) : .red
-    }
-    var body: some View {
-        let color = Self.color(approved: approved)
-        GeometryReader { geometry in
-            let size = min(geometry.size.width, geometry.size.height)
-            let scale = size / 100
-            let transform = CGAffineTransform(scaleX: scale, y: scale)
-            ZStack {
-                Path { path in
-                    path.addArc(center: CGPoint(x: 50, y: 50), radius: 38,
-                        startAngle: .degrees(74), endAngle: .degrees(388), clockwise: false)
-                    if approved {
-                        path.move(to: CGPoint(x: 31, y: 51)); path.addLine(to: CGPoint(x: 43, y: 63)); path.addLine(to: CGPoint(x: 69, y: 37))
-                    } else {
-                        path.move(to: CGPoint(x: 37, y: 37)); path.addLine(to: CGPoint(x: 63, y: 63))
-                        path.move(to: CGPoint(x: 63, y: 37)); path.addLine(to: CGPoint(x: 37, y: 63))
-                    }
-                }.applying(transform).stroke(color, style: StrokeStyle(lineWidth: 8 * scale, lineCap: .round, lineJoin: .round))
-                Path { path in
-                    path.move(to: CGPoint(x: 75.8, y: 63.7)); path.addLine(to: CGPoint(x: 75.3, y: 83.4))
-                    path.addLine(to: CGPoint(x: 91.3, y: 72)); path.closeSubpath()
-                }.applying(transform).fill(color)
-            }
-        }.aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
     }
 }
 
@@ -393,27 +374,25 @@ struct ReviewView: View {
                 }.font(.body)
             }.padding()
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                if let record = model.stored(request.requestId) {
-                    Text(record.deliveryDescription).font(.callout)
-                    Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retry(request) } }
-                        .buttonStyle(.borderedProminent).disabled(model.busy)
-                } else {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        approveButton
-                        Spacer(minLength: 0)
-                        denyButton
-                        Spacer(minLength: 0)
-                    }
+        .approvalBar {
+            if let record = model.stored(request.requestId) {
+                Text(record.deliveryDescription).font(.callout)
+                Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
+                    .buttonStyle(.borderedProminent).disabled(model.busy)
+            } else {
+                ApprovalButtons(
+                    busy: model.busy,
+                    approveDisabled: resolved == nil || model.ca == nil || model.keyInvalidated,
+                    approveLabel: "Approve SSH",
+                    approveHint: "Uses biometric authorization to approve this SSH request"
+                ) {
+                    Task { await model.approve(.ssh(request)) }
+                } deny: {
+                    note = ""
+                    denying = true
+                    model.busy = true
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal)
-            .padding(.vertical, 6)
-            .background(.bar)
-            .overlay(alignment: .bottom) { Divider() }
         }
         .sheet(isPresented: $denying, onDismiss: { model.busy = false; model.expire() }) {
             NavigationStack {
@@ -427,7 +406,7 @@ struct ReviewView: View {
                         Text("\(note.utf8.count) / 4096 UTF-8 bytes").font(.caption)
                         Button("Confirm denial", role: .destructive) {
                             model.busy = false
-                            Task { await model.deny(request, note: note); denying = false }
+                            Task { await model.deny(.ssh(request), note: note); denying = false }
                         }.disabled(note.utf8.count > 4096)
                     }
                 }
@@ -481,43 +460,6 @@ struct ReviewView: View {
             }
         }
         .foregroundStyle(.primary)
-    }
-
-    private var approveButton: some View {
-        Button { Task { await model.approve(request) } } label: {
-            decisionLabel(approved: true)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Approve SSH")
-        .accessibilityHint("Uses biometric authorization to approve this SSH request")
-        .disabled(model.busy || resolved == nil || model.ca == nil || model.keyInvalidated)
-    }
-
-    private var denyButton: some View {
-        Button(role: .destructive) { note = ""; denying = true; model.busy = true } label: {
-            decisionLabel(approved: false)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Deny")
-        .disabled(model.busy)
-    }
-
-    private func decisionLabel(approved: Bool) -> some View {
-        VStack(spacing: 2) {
-            Group {
-                if approved && model.busy { ProgressView().controlSize(.large).accessibilityHidden(true) }
-                else { DecisionMark(approved: approved) }
-            }
-            .frame(width: 60, height: 60)
-            Text(approved ? "Approve" : "Deny")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(DecisionMark.color(approved: approved))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .frame(width: 76)
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
     }
 }
 

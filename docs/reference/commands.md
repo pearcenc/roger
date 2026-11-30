@@ -130,3 +130,12 @@ credentials while the host accepts them.
 | MNT-017 | Reuse cached access only for the same origin, active requester key, current CA, host ID, account, canonical CIDRs and duration. Contact the broker before reuse or reporting ready. Acquire persists the leaf and signed request before submission. Access validates results. Cert exports to a fresh directory. Signed validity is never extended. |
 | MNT-018 | Init creates one dedicated config per requester profile path, host ID and login account. It requires an explicit pinned host key and rejects conflicting config at the managed path. The dedicated config enforces the certificate-only identity, Roger's host-key pins and direct IPv4 connection without multiplexing. Init uses no broker connection. |
 | MNT-019 | Refresh checks MNT-005 and reacquires the broker's paired CA before publishing. A single in-progress refresh owns the alias. Roger syncs a complete owner-only generation before atomically switching its active link, preserving the previous credential on unsuccessful approval or interruption before the switch. Stock OpenSSH uses published credentials under the original signed host scope and validity. |
+
+## Local sudo authentication
+
+Invoke sudo through the host's installed `sudo` and configured policy.
+`scripts/build-pam.sh` builds `pam_roger.so` and `roger-pam` on macOS.
+`roger-pam --version` reports the Roger release version. The remaining
+helper entry points are invoked by PAM, the dedicated SSH listener, and the
+callback's exact sudoers rule. Their configuration and installation paths
+are documented in [Roger-backed sudo](../design/sudo.md).

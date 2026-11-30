@@ -24,7 +24,7 @@ enum VaultConnectionStatus {
     private var loading = false
     var ca: SSHPublicKey?
     var keyInvalidated = false
-    var pending: [CertificateRequest] = []
+    var pending: [CertificateApprovalRequest] = []
     var pendingSecrets: [SecretRequest] = []
     var secretMessages: [String: String] = [:]
     var secretRejectionNotice: String?
@@ -473,6 +473,11 @@ enum VaultConnectionStatus {
         guard let origin = configuredOrigin, let serverTime else { throw ApprovalError.policyRejected }
         return try CertificateReview(request: request, requesters: activeRequesters.map(\.identity), audience: origin, serverTime: serverTime, now: now)
     }
+    func review(_ request: SudoRequest) throws -> SudoReview {
+        guard let origin = configuredOrigin, let serverTime else { throw ApprovalError.invalidRequest }
+        return try SudoReview(request: request, requesters: activeRequesters.map(\.identity),
+                              audience: origin, serverTime: serverTime, now: now)
+    }
     private func schedulePushTokenUpload() {
         guard !uploadingPushToken else { return }
         pushUploadTask = Task { await uploadPushToken() }
@@ -529,12 +534,21 @@ enum VaultConnectionStatus {
                 guard !busy, configuredOrigin == origin else { return }
                 serverTime = envelope.serverTime
                 guard envelope.state == "pending" else { continue }
-                if case .secret(let request) = envelope.request {
+                let request: CertificateApprovalRequest
+                switch envelope.request {
+                case .secret(let request):
                     await receiveSecret(request, origin: origin)
                     continue
+                case .certificate(let ssh): request = .ssh(ssh)
+                case .sudo(let sudo): request = .sudo(sudo)
                 }
-                guard case .certificate(let request) = envelope.request else { continue }
-                do { _ = try review(request); pending.append(request) }
+                do {
+                    switch request {
+                    case .ssh(let ssh): _ = try review(ssh)
+                    case .sudo(let sudo): _ = try review(sudo)
+                    }
+                    pending.append(request)
+                }
                 catch {
                     let code: String
                     switch error as? ApprovalError {
@@ -583,15 +597,20 @@ enum VaultConnectionStatus {
         }
     }
     func stored(_ id: String) -> HistoryRecord? { history.first { $0.id == id && !$0.offline } }
-    func approve(_ request: CertificateRequest) async {
+    func approve(_ request: CertificateApprovalRequest) async {
         guard !busy, let keys, let store else { return }
         logger.info("approval_started request_id=\(request.requestId, privacy: .public)")
         busy = true; approvalTime = now
         defer { busy = false; approvalTime = nil }
         do {
-            let review = try review(request)
             let signer = try await keys.signer()
-            let record = try await store.approve(review, signer: signer, now: approvalTime!)
+            let record: HistoryRecord
+            switch request {
+            case .ssh(let ssh):
+                record = try await store.approve(try review(ssh), signer: signer, now: approvalTime!)
+            case .sudo(let sudo):
+                record = try await store.approve(try review(sudo), signer: signer, now: approvalTime!)
+            }
             logger.info("certificate_stored request_id=\(request.requestId, privacy: .public)")
             history = await store.all()
             message = "Certificate signed and stored. Sending to broker."
@@ -602,7 +621,7 @@ enum VaultConnectionStatus {
             else { message = explain(error) }
         }
     }
-    func deny(_ request: CertificateRequest, note: String) async {
+    func deny(_ request: CertificateApprovalRequest, note: String) async {
         guard !busy, let store, let origin = configuredOrigin else { return }
         busy = true; defer { busy = false }
         do {
@@ -615,10 +634,10 @@ enum VaultConnectionStatus {
             else { message = explain(error) }
         }
     }
-    func retry(_ request: CertificateRequest) async {
+    func retryCertificate(_ id: String) async {
         guard !busy, let store else { return }
         busy = true; defer { busy = false }
-        do { if let record = try await store.record(request.requestId) { await deliver(record) } }
+        do { if let record = try await store.record(id) { await deliver(record) } }
         catch { message = explain(error) }
     }
     private func deliver(_ record: HistoryRecord) async {
@@ -698,7 +717,10 @@ enum VaultConnectionStatus {
         } catch { message = explain(error) }
     }
     func isDuplicate(_ r: CertificateRequest) -> Bool {
-        pending.filter { $0.requesterId == r.requesterId && $0.hostId == r.hostId && $0.account == r.account }.count > 1
+        pending.filter {
+            guard case .ssh(let request) = $0 else { return false }
+            return request.requesterId == r.requesterId && request.hostId == r.hostId && request.account == r.account
+        }.count > 1
     }
     func explain(_ error: Error) -> String {
         if let error = error as? ApprovalError {

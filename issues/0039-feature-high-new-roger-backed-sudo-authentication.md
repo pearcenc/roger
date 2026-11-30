@@ -63,9 +63,12 @@ certificate could grant unauthorized root access.
   requester, forced-callback and root-proof entry points. Refactor broker signing,
   polling and certificate verification into internal packages shared with the
   public `roger` CLI; the PAM path must not execute or parse the public CLI.
-- The PAM module must invoke the fixed helper with `fork` and `execve`, never a
-  shell, and must use absolute root-owned paths, a minimal explicit environment,
-  bounded file descriptors and an async-signal-safe child path before `execve`.
+- The PAM module must spawn the fixed supervisor using Darwin's
+  `POSIX_SPAWN_CLOEXEC_DEFAULT`, absolute root-owned paths, a minimal
+  explicit environment and standard descriptors redirected to `/dev/null`.
+  The privileged supervisor owns the attempt and launches the requester with
+  dropped credentials. The supervisor and requester run outside sudo's PAM
+  process, and all executable paths are fixed.
 - Use distinct locked service accounts for the requester and SSH callback. The
   PAM child permanently drops supplementary groups, GID and UID to the requester
   account, whose enrolled Roger identity and private runtime are inaccessible to
@@ -168,7 +171,9 @@ certificate could grant unauthorized root access.
   denial, malformed authentication records and every cleanup/failure path.
 - Add a disposable integration harness for the requester, sshd forced callback,
   authenticated certificate record and root-proof protocol using only synthetic
-  identities. A reviewed prototype must also verify the PAM ABI, module loading,
+  identities. A physical iPhone approved a synthetic request over the test
+  broker, and Docker OpenSSH returned the issued certificate from its forced
+  callback. A reviewed prototype must also verify the PAM ABI, module loading,
   signing/library-validation behavior, `SSH_USER_AUTH` contents and sudo service
   routing on the pinned physical macOS host; software tests must not be reported as
   those observations.

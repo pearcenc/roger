@@ -211,10 +211,10 @@ func waitForAWSDecision(ctx context.Context, client *brokerClient, id string, bo
 		}
 		var remote *brokerError
 		if errors.As(err, &remote) {
-			if remote.status == 400 || remote.status == 401 || remote.status == 403 || remote.status == 409 {
+			if remote.Status == 400 || remote.Status == 401 || remote.Status == 403 || remote.Status == 409 {
 				return state, 5, err
 			}
-			if remote.status == 404 {
+			if remote.Status == 404 {
 				created = false
 			} else {
 				created = true
