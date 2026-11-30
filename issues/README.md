@@ -23,6 +23,15 @@ adds a dedicated approval operation, PAM module and constrained same-host SSH
 callback. It requires independent administrator recovery and pinned macOS PAM,
 sudo and OpenSSH validation before any agent sudo rule is activated.
 
+### Packaging and trusted installation
+
+1. [Make PAM helper discovery package-relative (#0040)](0040-story-med-new-make-pam-helper-package-relative.md)
+   without weakening the root executable trust boundary or coupling packages to
+   one fixed installation prefix.
+2. After #0040, [publish Roger Nix flake packages (#0041)](0041-story-med-new-publish-nix-flake-packages.md)
+   for the requester, broker and Darwin-only PAM artifacts. The Nix outputs do
+   not build the iPhone app or activate PAM, sudo, SSH or broker services.
+
 ### 1Password goes live after request-driven approval
 
 1. [Validate phone custody and run-time vault approval (#0001)](0001-story-med-new-device-validation.md)
