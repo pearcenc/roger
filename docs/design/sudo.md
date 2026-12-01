@@ -13,6 +13,9 @@ terminal from PAM. It uses Darwin's descriptor-safe `posix_spawn` to launch its
 package's supervisor by absolute path with a small environment. The supervisor
 checks both identities against the configured agent UID and establishes a
 monotonic deadline and a root-only socket for a random request ID.
+The native module polls and reaps that supervisor; signals that interrupt its
+bounded polling sleep cause an immediate status recheck rather than an
+authentication failure.
 
 The supervisor starts a dedicated requester under its own UID and GID with
 supplementary groups removed. The requester creates an in-memory Ed25519 leaf.

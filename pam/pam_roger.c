@@ -1,20 +1,17 @@
-#include <errno.h>
 #include <fcntl.h>
 #include <paths.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
-#include <stdint.h>
 #include <string.h>
 #include <sys/spawn.h>
-#include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #include <security/pam_appl.h>
 #include <security/pam_modules.h>
 
 #include "bundle.h"
+#include "wait.h"
 
 static const char image_anchor;
 
@@ -78,37 +75,6 @@ static int start_helper(pid_t *pid, char *helper, const char *subject, const cha
     return err;
 }
 
-static int wait_for_helper(pid_t pid)
-{
-    int status;
-    const struct timespec polling = {.tv_nsec = 50000000};
-    const uint64_t started = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
-    for (;;) {
-        pid_t waited = waitpid(pid, &status, WNOHANG);
-        if (waited == pid)
-            return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? PAM_SUCCESS : PAM_AUTH_ERR;
-        if (waited == -1 && errno != EINTR)
-            return PAM_AUTH_ERR;
-        if (waited == -1 ||
-            clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) - started >= 305000000000ULL ||
-            nanosleep(&polling, NULL) != 0)
-            break;
-    }
-
-    // Cancel the supervisor and allow its own out-of-process worker to be reaped.
-    (void)kill(pid, SIGTERM);
-    const struct timespec interval = {.tv_nsec = 20000000};
-    for (int tries = 0; tries < 100; ++tries) {
-        pid_t waited = waitpid(pid, &status, WNOHANG);
-        if (waited == pid || (waited == -1 && errno != EINTR))
-            return PAM_AUTH_ERR;
-        (void)nanosleep(&interval, NULL);
-    }
-    (void)kill(pid, SIGKILL);
-    while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
-    return PAM_AUTH_ERR;
-}
-
 PAM_EXTERN int pam_sm_authenticate(pam_handle_t *handle, int flags, int argc, const char **argv)
 {
     (void)flags;
@@ -126,7 +92,7 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t *handle, int flags, int argc, co
     pid_t pid;
     if (start_helper(&pid, helper, subject, invoker, tty == NULL ? "" : tty) != 0)
         return PAM_AUTH_ERR;
-    return wait_for_helper(pid);
+    return wait_for_helper(pid) ? PAM_SUCCESS : PAM_AUTH_ERR;
 }
 
 PAM_EXTERN int pam_sm_setcred(pam_handle_t *handle, int flags, int argc, const char **argv)
