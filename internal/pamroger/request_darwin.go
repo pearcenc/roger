@@ -135,7 +135,7 @@ func connectCallback(ctx context.Context, c config, signer ssh.Signer) error {
 	defer session.Close()
 	session.Stdout, session.Stderr = io.Discard, io.Discard
 	if err = session.Run("roger-pam-proof"); err != nil || ctx.Err() != nil {
-		return errAuthentication
+		return failureAt("requester.callback_session")
 	}
 	return nil
 }

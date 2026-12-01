@@ -29,6 +29,7 @@ func main() {
 	err = pamroger.Run(ctx, executable, os.Args[1:])
 	stop()
 	if err != nil {
+		pamroger.WriteFailureDiagnostic(err)
 		os.Exit(1)
 	}
 }

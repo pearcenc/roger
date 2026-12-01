@@ -39,11 +39,11 @@ func userIDs(name string) (uid, gid uint32, err error) {
 // The root proof entry point accepts no arguments.
 func Run(ctx context.Context, executable string, args []string) error {
 	if !validHelperPath(executable) {
-		return errAuthentication
+		return failureAt("dispatch.helper_path")
 	}
 	c, err := load()
 	if err != nil {
-		return err
+		return failureAt("dispatch.config")
 	}
 	switch {
 	case len(args) == 0:
@@ -55,7 +55,7 @@ func Run(ctx context.Context, executable string, args []string) error {
 	case len(args) == 4 && args[0] == "supervise":
 		return supervise(ctx, c, executable, args[1], args[2], args[3])
 	default:
-		return errAuthentication
+		return failureAt("dispatch.arguments")
 	}
 }
 
@@ -78,18 +78,18 @@ func validateIdentities(c config, subject, invoker string) (uint32, uint32, erro
 func supervise(ctx context.Context, c config, executable, subject, invoker, terminal string) error {
 	var dir unix.Stat_t
 	if os.Geteuid() != 0 || protectedDir(sockets) != nil || unix.Lstat(sockets, &dir) != nil || dir.Mode&0077 != 0 {
-		return errAuthentication
+		return failureAt("supervisor.runtime")
 	}
 	uid, gid, err := validateIdentities(c, subject, invoker)
 	if err != nil {
-		return err
+		return failureAt("supervisor.identities")
 	}
 	if len(terminal) > 96 {
-		return errAuthentication
+		return failureAt("supervisor.terminal")
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
-		return err
+		return failureAt("supervisor.random")
 	}
 	created := time.Now()
 	ctx, cancel := context.WithDeadline(ctx, created.Add(time.Duration(c.TimeoutSeconds)*time.Second-time.Duration(created.Nanosecond())))
@@ -100,7 +100,7 @@ func supervise(ctx context.Context, c config, executable, subject, invoker, term
 	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath(a.ID), Net: "unix"})
 	if err != nil {
-		return errAuthentication
+		return failureAt("supervisor.listen")
 	}
 	defer listener.Close()
 	stopListener := context.AfterFunc(ctx, func() { _ = listener.Close() })
@@ -111,16 +111,16 @@ func supervise(ctx context.Context, c config, executable, subject, invoker, term
 	child.WaitDelay = time.Second
 	input, err := child.StdinPipe()
 	if err != nil {
-		return err
+		return failureAt("supervisor.requester_input")
 	}
 	defer input.Close()
 	output, err := child.StdoutPipe()
 	if err != nil {
-		return err
+		return failureAt("supervisor.requester_output")
 	}
 	defer output.Close()
 	if err := child.Start(); err != nil {
-		return errAuthentication
+		return failureAt("supervisor.requester_start")
 	}
 	parent := os.Getppid()
 	watched := make(chan struct{})
@@ -144,31 +144,31 @@ func supervise(ctx context.Context, c config, executable, subject, invoker, term
 	if err := json.NewEncoder(input).Encode(a); err != nil {
 		cancel()
 		_ = child.Wait()
-		return errAuthentication
+		return failureAt("supervisor.request_write")
 	}
 	var leaf [32]byte
 	if _, err := io.ReadFull(output, leaf[:]); err != nil {
 		cancel()
 		_ = child.Wait()
-		return errAuthentication
+		return failureAt("supervisor.leaf_read")
 	}
 	_ = output.Close()
 	key, err := ssh.NewPublicKey(ed25519.PublicKey(leaf[:]))
 	if err != nil {
 		cancel()
 		_ = child.Wait()
-		return errAuthentication
+		return failureAt("supervisor.leaf_key")
 	}
 	intent, err := intents.Sudo(c.requestBody(a, key), c.BrokerOrigin)
 	if err != nil {
 		cancel()
 		_ = child.Wait()
-		return errAuthentication
+		return failureAt("supervisor.intent")
 	}
 	if _, err := input.Write([]byte{ready}); err != nil {
 		cancel()
 		_ = child.Wait()
-		return errAuthentication
+		return failureAt("supervisor.request_acknowledgement")
 	}
 	_ = input.Close()
 	return finishAttempt(ctx, cancel, listener, child, a.ID, intent.KeyID()[len(intent.KeyID())-64:], leaf)
@@ -176,7 +176,13 @@ func supervise(ctx context.Context, c config, executable, subject, invoker, term
 
 func finishAttempt(ctx context.Context, cancel context.CancelFunc, listener *net.UnixListener, child *exec.Cmd, id, digest string, leaf [32]byte) error {
 	results := make(chan error, 2)
-	go func() { results <- child.Wait() }()
+	go func() {
+		if err := child.Wait(); err != nil {
+			results <- failureAt("supervisor.requester_exit")
+			return
+		}
+		results <- nil
+	}()
 	go func() { results <- acceptProof(ctx, listener, id, digest, leaf) }()
 	return waitForAttempt(ctx, cancel, results)
 }
@@ -184,15 +190,18 @@ func finishAttempt(ctx context.Context, cancel context.CancelFunc, listener *net
 // Both goroutines are joined even on failure. The context is checked after
 // both results so cancellation can win against a completed proof exchange.
 func waitForAttempt(ctx context.Context, cancel context.CancelFunc, results <-chan error) error {
-	failed := false
+	var failure error
 	for range 2 {
-		if err := <-results; err != nil {
-			failed = true
+		if err := <-results; err != nil && failure == nil {
+			failure = err
 			cancel()
 		}
 	}
-	if failed || ctx.Err() != nil {
-		return errAuthentication
+	if failure != nil {
+		return failure
+	}
+	if ctx.Err() != nil {
+		return failureAt("supervisor.context")
 	}
 	return nil
 }
@@ -200,17 +209,17 @@ func waitForAttempt(ctx context.Context, cancel context.CancelFunc, results <-ch
 func acceptProof(ctx context.Context, listener *net.UnixListener, id, digest string, leaf [32]byte) error {
 	conn, err := listener.AcceptUnix()
 	if err != nil {
-		return errAuthentication
+		return failureAt("supervisor.proof_accept")
 	}
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	if !rootPeer(conn) {
-		return errAuthentication
+		return failureAt("supervisor.proof_peer")
 	}
 	var challenge [32]byte
 	if _, err := rand.Read(challenge[:]); err != nil {
-		return errAuthentication
+		return failureAt("supervisor.challenge_random")
 	}
 	return readProof(conn, challenge, id, digest, leaf)
 }
