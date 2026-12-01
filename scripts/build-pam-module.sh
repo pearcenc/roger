@@ -12,4 +12,4 @@ digest="${digest%% *}"
 "$@" -std=c17 -Wall -Wextra -Werror -bundle \
   "-DROGER_PAM_HELPER_SHA256=\"$digest\"" \
   -Wl,-exported_symbol,_pam_sm_authenticate -Wl,-exported_symbol,_pam_sm_setcred \
-  -o "$bundle/pam_roger.so" pam/pam_roger.c pam/bundle.c "${ROGER_PAM_LINK:--lpam}"
+  -o "$bundle/pam_roger.so" pam/pam_roger.c pam/bundle.c pam/wait.c "${ROGER_PAM_LINK:--lpam}"
