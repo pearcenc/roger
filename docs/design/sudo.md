@@ -40,6 +40,15 @@ deadline and refers to its original socket. It cannot authenticate another
 attempt or extend a sudo timestamp by itself. The broker's receipt records an
 artifact, and only sudo can report the local authentication outcome.
 
+On failure, each root helper process makes a best-effort append to
+`/private/var/db/roger-pam/diagnostic.log`. The root-only regular file is bounded
+at 1 MiB, and each line contains only a timestamp, process ID and constant
+diagnostic stage. It contains no request ID, certificate, key, account,
+terminal, broker data or underlying error text. Unprivileged requester and
+callback roles cannot write it, and failure to open or write it does not change
+the authentication result. The operator may inspect and remove the file during
+local integration testing; Roger recreates it on the next root-side failure.
+
 ## Executable bundle
 
 The macOS PAM package contains two files in `libexec/roger` under its package

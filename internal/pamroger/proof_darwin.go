@@ -52,11 +52,11 @@ func (c config) verifyProof(text string, now uint64) (verifiedProof, error) {
 func callback(ctx context.Context, c config, executable string) error {
 	uid, _, err := userIDs(c.CallbackAccount)
 	if err != nil || uid != uint32(os.Getuid()) || uid != uint32(os.Geteuid()) {
-		return errAuthentication
+		return failureAt("callback.identity")
 	}
 	text, err := readAuthRecord(os.Getenv("SSH_USER_AUTH"), uid)
 	if err != nil {
-		return err
+		return failureAt("callback.auth_record")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -65,7 +65,10 @@ func callback(ctx context.Context, c config, executable string) error {
 	cmd.Env = childEnvironment()
 	cmd.Stdin = strings.NewReader(text)
 	cmd.WaitDelay = time.Second
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		return failureAt("callback.proof_exit")
+	}
+	return nil
 }
 
 func readAuthRecord(path string, uid uint32) (string, error) {
@@ -107,7 +110,7 @@ func certificateFromRecord(record []byte) (string, error) {
 
 func returnProof(ctx context.Context, c config) error {
 	if os.Geteuid() != 0 {
-		return errAuthentication
+		return failureAt("proof.privilege")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -116,31 +119,37 @@ func returnProof(ctx context.Context, c config) error {
 	deadline, _ := ctx.Deadline()
 	text, err := readProofInput(os.Stdin, deadline)
 	if err != nil {
-		return errAuthentication
+		return failureAt("proof.input")
 	}
 	token, err := c.verifyProof(string(text), uint64(time.Now().Unix()))
-	if err != nil || protectedDir(sockets) != nil {
-		return errAuthentication
+	if err != nil {
+		return failureAt("proof.certificate")
+	}
+	if protectedDir(sockets) != nil {
+		return failureAt("proof.runtime")
 	}
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", socketPath(token.id))
 	if err != nil {
-		return errAuthentication
+		return failureAt("proof.connect")
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(deadline); err != nil || !rootPeer(conn.(*net.UnixConn)) {
-		return errAuthentication
+	if err := conn.SetDeadline(deadline); err != nil {
+		return failureAt("proof.deadline")
+	}
+	if !rootPeer(conn.(*net.UnixConn)) {
+		return failureAt("proof.peer")
 	}
 	var challenge [32]byte
 	if _, err := io.ReadFull(conn, challenge[:]); err != nil {
-		return errAuthentication
+		return failureAt("proof.challenge_read")
 	}
 	if _, err := fmt.Fprintf(conn, "%s%s%s%s", challenge[:], token.id, token.digest, token.leaf[:]); err != nil {
-		return errAuthentication
+		return failureAt("proof.response_write")
 	}
 	var ack [1]byte
 	if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != ready {
-		return errAuthentication
+		return failureAt("proof.acknowledgement")
 	}
 	return nil
 }
@@ -184,14 +193,19 @@ func rootPeer(conn *net.UnixConn) bool {
 
 func readProof(conn io.ReadWriter, challenge [32]byte, id, digest string, leaf [32]byte) error {
 	if _, err := conn.Write(challenge[:]); err != nil {
-		return errAuthentication
+		return failureAt("supervisor.challenge_write")
 	}
 	var frame [32 + 32 + 64 + 32]byte
-	if _, err := io.ReadFull(conn, frame[:]); err != nil ||
-		subtle.ConstantTimeCompare(frame[:32], challenge[:]) != 1 ||
+	if _, err := io.ReadFull(conn, frame[:]); err != nil {
+		return failureAt("supervisor.response_read")
+	}
+	if subtle.ConstantTimeCompare(frame[:32], challenge[:]) != 1 ||
 		string(frame[32:64]) != id || string(frame[64:128]) != digest || !bytes.Equal(frame[128:], leaf[:]) {
-		return errAuthentication
+		return failureAt("supervisor.response_binding")
 	}
 	_, err := conn.Write([]byte{ready})
-	return err
+	if err != nil {
+		return failureAt("supervisor.acknowledgement_write")
+	}
+	return nil
 }
