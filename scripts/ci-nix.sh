@@ -27,6 +27,16 @@ for package in "${packages[@]}"; do
   else
     test "$("$output/bin/$package" --version)" = "$package $version"
   fi
+  if [[ "$package" == roger ]]; then
+    for agent in claude codex; do
+      cmp "integrations/$agent/roger/SKILL.md" "$output/share/roger/skills/$agent/roger/SKILL.md"
+    done
+    module_files="$(nix eval --raw .#homeManagerModules.roger-skills --apply "
+      module: let files = (module { pkgs.stdenv.hostPlatform.system = \"$system\"; }).home.file;
+      in files.\".claude/skills/roger/SKILL.md\".source + \"\\n\" + files.\".agents/skills/roger/SKILL.md\".source
+    ")"
+    test "$module_files" = "$(printf '%s\n' "$output/share/roger/skills/"{claude,codex}/roger/SKILL.md)"
+  fi
 done
 test "$(nix run . -- --version)" = "roger $version"
 test "$(nix run .#roger-broker -- --version)" = "roger-broker $version"
