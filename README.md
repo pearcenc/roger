@@ -69,6 +69,19 @@ Use `inputs.roger.packages.${system}.default` for the requester and
 under `libexec/roger`. Host activation remains a separate operator task.
 The iPhone app uses the explicit Swift and signing workflow below.
 
+The requester package includes the Claude Code and Codex skills under
+`share/roger/skills/{claude,codex}/roger/SKILL.md`. To make both discoverable
+for one user, import the module in that user's Home Manager configuration:
+
+```nix
+imports = [ inputs.roger.homeManagerModules.roger-skills ];
+```
+
+The module links the packaged files into `~/.claude/skills/roger/SKILL.md`
+and `~/.agents/skills/roger/SKILL.md`. Replace any existing Home Manager
+definitions for these two files when adopting the module. Keep the requester
+CLI on the user's PATH.
+
 ### Source build and iPhone app
 
 To build for another machine, set the target platform. CI builds

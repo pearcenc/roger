@@ -54,6 +54,10 @@ in
   roger = mkGoPackage {
     pname = "roger";
     description = "Requester CLI for Roger approvals";
+    postInstall = ''
+      install -Dm444 ${../integrations/claude/roger/SKILL.md} "$out/share/roger/skills/claude/roger/SKILL.md"
+      install -Dm444 ${../integrations/codex/roger/SKILL.md} "$out/share/roger/skills/codex/roger/SKILL.md"
+    '';
   };
 
   roger-broker = mkGoPackage {

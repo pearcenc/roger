@@ -186,3 +186,9 @@ certificate could grant unauthorized root access.
   timestamp limitation, certificate replay analysis, installation order and
   recovery procedure. Keep machine-specific activation in the deployment project,
   not in Roger's source tree.
+
+## Downstream review evidence
+
+At pearcenc/dot-nix-darwin revision `e78240dce10036e7c5259539b0f8fb82325a75a3`, the agent receives unrestricted sudo after authentication. The five-minute per-terminal timestamp slides with activity, and a privileged process can outlive it. The phone review should make unrestricted host access prominent when its scope can be established from trustworthy policy. When scope is unknown, explain that host sudoers determines command authority. [Reviewed sudoers policy](https://github.com/pearcenc/dot-nix-darwin/blob/e78240dce10036e7c5259539b0f8fb82325a75a3/common/roger-agent-sudo.nix#L218-L234)
+
+The 14 downstream integration tests passed during the review. They cover declared configuration and wrapper behavior. Live denial, expiry, cross-terminal isolation, cold and warm sudo, and independent administrator recovery still require host observations. [Downstream verification procedure](https://github.com/pearcenc/dot-nix-darwin/blob/e78240dce10036e7c5259539b0f8fb82325a75a3/docs/roger-agent-sudo.md#deployment-verification)
