@@ -18,7 +18,8 @@ invoking account and terminal. Wait for the original command to finish. A valid
 sudo timestamp in that terminal can allow another command without a new prompt.
 If authentication fails or the operator denies the request, stop and report it.
 
-Use `sudo -v` only when you need to authenticate ahead of a command. Use
-`sudo -n <command>` when the command must fail immediately if authentication
-is needed. With the documented per-terminal policy, a script relying on
-preauthentication must run both steps in the same terminal.
+When the host enables `noninteractive_auth` for the Roger account, a cold
+`sudo -n <command>` can request phone approval and wait until the configured
+approval deadline. Use it when the command must run without terminal input.
+A warm timestamp can allow the command to run without another prompt. Use
+`sudo -v` when you need to authenticate ahead of a command in the same terminal.

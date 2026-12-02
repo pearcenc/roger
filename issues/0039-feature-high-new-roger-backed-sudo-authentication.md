@@ -143,9 +143,10 @@ certificate could grant unauthorized root access.
   rule in an order that never exposes a permissive intermediate state, with a
   tested console rollback path.
 - Pin and document the intended sudo timestamp policy, including per-terminal
-  behavior, timeout and retry count. Verify that noninteractive sudo cannot start
-  a phone approval when no timestamp exists, while the callback's exact
-  `NOPASSWD` proof remains noninteractive.
+  behavior, timeout and retry count. With `noninteractive_auth` scoped to the
+  agent, verify that cold `sudo -n` sends exactly one phone request, waits for
+  approval without terminal input, and fails on denial or expiry. Verify that
+  the callback's exact `NOPASSWD` proof runs without a phone request.
 - Verify `sudo`, `sudo -i`, `sudo -A`, `sudo -S`, `sudo -v`, `sudo -n`, `sudo -k`
   and the no-terminal case on the pinned sudo/PAM versions. Disable any invocation
   mode that cannot be routed through the dedicated service without fallback or
