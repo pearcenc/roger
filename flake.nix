@@ -23,17 +23,6 @@
         packages // { default = packages.roger; }
       );
 
-      homeManagerModules.roger-skills =
-        { pkgs, ... }:
-        let
-          requester = self.packages.${pkgs.stdenv.hostPlatform.system}.roger;
-          skills = "${requester}/share/roger/skills";
-        in
-        {
-          home.file.".claude/skills/roger/SKILL.md".source = "${skills}/claude/roger/SKILL.md";
-          home.file.".agents/skills/roger/SKILL.md".source = "${skills}/codex/roger/SKILL.md";
-        };
-
       apps = forAllSystems (
         system:
         let

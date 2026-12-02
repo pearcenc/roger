@@ -37,7 +37,7 @@ func newCommand(out, stderr io.Writer) *cobra.Command {
 	root.PersistentFlags().StringVar(&env.configPath, "config", env.configPath, "private requester configuration file")
 	env.addSetup(root)
 	env.addSSH(root)
-	root.AddCommand(env.secrets(), env.aws())
+	root.AddCommand(env.secrets(), env.aws(), env.hostsCommand(), sudoCommand(out))
 	return root
 }
 

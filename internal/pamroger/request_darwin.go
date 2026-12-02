@@ -72,14 +72,9 @@ func requestApproval(ctx context.Context, c config) error {
 	if ack, err := in.ReadByte(); err != nil || ack != ready {
 		return errAuthentication
 	}
-	identity, err := readProtected(configDir+"/requester/identity", uint32(os.Geteuid()), 0077, 8192)
+	signer, err := RequesterIdentity(uint32(os.Geteuid()))
 	if err != nil {
 		return err
-	}
-	defer clear(identity)
-	signer, err := ssh.ParsePrivateKey(identity)
-	if err != nil || signer.PublicKey().Type() != ssh.KeyAlgoED25519 {
-		return errAuthentication
 	}
 	signature, err := signer.Sign(rand.Reader, intent.Message())
 	if err != nil {

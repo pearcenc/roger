@@ -3,6 +3,7 @@ package rogercli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,6 +113,13 @@ func openNativeSSHRefresh(profile string, c config, id string, target sshTarget,
 	return &nativeSSHRefresh{nativeSSHLocation: location, root: root, directory: directory}, nil
 }
 
+// Record exactly which verified certificate was published for this requester.
+type publication struct {
+	Origin      string   `json:"origin"`
+	Requester   string   `json:"requester"`
+	Certificate [32]byte `json:"certificateSHA256"`
+}
+
 func finishNativeSSHRefresh(ctx context.Context, client *brokerClient, scope *nativeSSHRefresh, r request, ca string, validBefore uint64,
 	private, certificate []byte, out, stderr io.Writer) int {
 	// Check the enrollment and CA again after waiting for the approval.
@@ -124,7 +132,7 @@ func finishNativeSSHRefresh(ctx context.Context, client *brokerClient, scope *na
 		_, _ = fmt.Fprintln(stderr, "roger: paired CA changed during SSH credential refresh")
 		return 4
 	}
-	if err := scope.publish(ctx, r.RequestID, validBefore, private, certificate); err != nil {
+	if err := scope.publish(ctx, r.RequestID, validBefore, private, certificate, publication{client.origin, r.RequesterID, sha256.Sum256(certificate)}); err != nil {
 		_, _ = fmt.Fprintln(stderr, "roger:", err)
 		if errors.Is(err, errNativeCertificateExpired) {
 			return 3
@@ -152,7 +160,7 @@ func isNativeGeneration(name string) bool {
 
 // The config points through current; only the rename can make a staged
 // generation visible to SSH.
-func (s *nativeSSHRefresh) publish(ctx context.Context, id string, validBefore uint64, private, certificate []byte) error {
+func (s *nativeSSHRefresh) publish(ctx context.Context, id string, validBefore uint64, private, certificate []byte, receipt publication) error {
 	if !requestPattern.MatchString(id) {
 		return errors.New("invalid SSH credential request ID")
 	}
@@ -180,7 +188,7 @@ func (s *nativeSSHRefresh) publish(ctx context.Context, id string, validBefore u
 			_ = s.root.RemoveAll(generation)
 		}
 	}()
-	if err := s.writeGeneration(generation, private, certificate); err != nil {
+	if err := s.writeGeneration(generation, private, certificate, receipt); err != nil {
 		return err
 	}
 	if err := s.root.Symlink(generation, ".next"); err != nil {
@@ -220,16 +228,22 @@ func (s *nativeSSHRefresh) generationLink(name string) (string, error) {
 	return target, nil
 }
 
-func (s *nativeSSHRefresh) writeGeneration(name string, private, certificate []byte) error {
+func (s *nativeSSHRefresh) writeGeneration(name string, private, certificate []byte, receipt publication) error {
 	root, err := s.root.OpenRoot(name)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	for _, file := range []string{"identity", "identity.pub", "identity-cert.pub"} {
+	metadata, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	for _, file := range []string{"identity", "identity.pub", "identity-cert.pub", "publication.json"} {
 		data := certificate
 		if file == "identity" {
 			data = private
+		} else if file == "publication.json" {
+			data = metadata
 		}
 		handle, err := root.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {

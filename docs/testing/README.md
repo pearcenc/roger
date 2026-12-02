@@ -119,7 +119,7 @@ Retain only useful numeric/metadata summaries of manual runs. Local evidence can
 contain private state; do not add it to Git or recreate dated completion-report
 archives. Record issue outcomes in the closing commit.
 
-### Agent skill trials
+### Testing downstream agent guidance
 
 Build the requester into a fresh private directory under ignored `build/`.
 Set `ROGER_SKILL_FIXTURE_DIR` to an empty subdirectory and run
@@ -131,8 +131,8 @@ decisions and vault data. For calls to the built Roger only, set
 directory inside the fixture, and `GODEBUG=x509sslcertoverrideplatform=1` so
 the Go TLS client uses the fixture trust on macOS.
 
-Start fresh Claude Code and Codex sessions with their respective shipped
-skill files. Give each its own fixture profile, `claude.json` or `codex.json`,
+To test your integration, start fresh Claude Code and Codex sessions with
+your deployment’s agent instructions. Give each its own fixture profile, `claude.json` or `codex.json`,
 and the built Roger path. Use equivalent prompts without supplying Roger
 command syntax. Ask each to run a read-only command on `test-host` directly
 and through a native OpenSSH handoff, handle a denial on `denied-host`, and
@@ -146,7 +146,7 @@ Record first-attempt success, incorrect or duplicate commands, questions,
 and operator intervention. Create a `stop` file in the fixture directory
 to stop it and print a summary of synthetic request outcomes. Keep raw
 transcripts and test credentials out of Git. Rerun any affected tasks in
-fresh sessions after editing skill guidance.
+fresh sessions after editing your deployment’s guidance.
 
 ## AWS checks
 

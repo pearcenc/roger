@@ -43,19 +43,19 @@ func TestNativeSSHCredentialPublicationKeepsPreviousOnInterruption(t *testing.T)
 	firstID := strings.Repeat("1", 32)
 	nextID := strings.Repeat("2", 32)
 	expires := uint64(time.Now().Add(time.Minute).Unix())
-	if err := scope.publish(t.Context(), firstID, expires, []byte("first key"), []byte("first cert")); err != nil {
+	if err := scope.publish(t.Context(), firstID, expires, []byte("first key"), []byte("first cert"), publication{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := scope.publish(ctx, nextID, expires, []byte("second key"), []byte("second cert")); !errors.Is(err, context.Canceled) {
+	if err := scope.publish(ctx, nextID, expires, []byte("second key"), []byte("second cert"), publication{}); !errors.Is(err, context.Canceled) {
 		t.Fatal("publication did not stop", err)
 	}
 	assertCredentialFiles(t, directory, "first key", "first cert")
 	if _, err := os.Lstat(filepath.Join(directory, nativeGenerationPrefix+nextID)); !os.IsNotExist(err) {
 		t.Fatal("canceled staging was retained", err)
 	}
-	if err := scope.publish(t.Context(), nextID, 0, []byte("second key"), []byte("second cert")); !errors.Is(err, errNativeCertificateExpired) {
+	if err := scope.publish(t.Context(), nextID, 0, []byte("second key"), []byte("second cert"), publication{}); !errors.Is(err, errNativeCertificateExpired) {
 		t.Fatal("publication did not reject expiry", err)
 	}
 	assertCredentialFiles(t, directory, "first key", "first cert")
@@ -72,7 +72,7 @@ func TestNativeSSHCredentialPublicationKeepsPreviousOnInterruption(t *testing.T)
 		t.Fatal(err)
 	}
 	assertCredentialFiles(t, directory, "first key", "first cert")
-	if err := scope.publish(t.Context(), nextID, expires, []byte("second key"), []byte("second cert")); err != nil {
+	if err := scope.publish(t.Context(), nextID, expires, []byte("second key"), []byte("second cert"), publication{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := scope.removeOldGenerations(nextID); err != nil {
@@ -204,9 +204,21 @@ func TestNativeSSHCredentialRefreshWithOpenSSH(t *testing.T) {
 		}
 		return result
 	}
+	top := filepath.Join(t.TempDir(), "config")
+	if err := installNativeInclude(t.Context(), profile, top); err != nil {
+		t.Fatal(err)
+	}
+	inspect := func(now time.Time, want string) {
+		t.Helper()
+		state := inspectNative(profile, c, "test-host", c.SSHTargets["test-host"], account.Username, now)
+		if state.State != want {
+			t.Fatalf("got %+v; want %s", state, want)
+		}
+	}
+	inspect(time.Now(), "missing")
 	login := func(wantSuccess bool) {
 		t.Helper()
-		out, diagnostic, err := host.login(t, "-F", location.ConfigFile, location.Alias)
+		out, diagnostic, err := host.login(t, "-F", top, location.Alias)
 		if wantSuccess && (err != nil || out != "roger-login-ok\n" || diagnostic != "") {
 			t.Fatalf("native login failed: %v stdout=%q stderr=%q", err, out, diagnostic)
 		}
@@ -216,6 +228,24 @@ func TestNativeSSHCredentialRefreshWithOpenSSH(t *testing.T) {
 	}
 	login(false)
 	first := refresh("127.0.0.1/32", 0)
+	inspect(time.Now(), "usable")
+	inspect(time.Unix(int64(first.ValidBefore), 0), "expired")
+	liveKey := filepath.Join(filepath.Dir(location.ConfigFile), "current", "identity")
+	savedKey, err := readFile(liveKey, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelated, _, err := keyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(liveKey, unrelated, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inspect(time.Now(), "invalid")
+	if err = os.WriteFile(liveKey, savedKey, 0600); err != nil {
+		t.Fatal(err)
+	}
 	login(true)
 
 	broker.mu.Lock()

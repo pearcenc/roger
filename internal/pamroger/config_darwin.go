@@ -23,7 +23,8 @@ const (
 var identifier = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 var errConfig = errors.New("invalid Roger PAM configuration")
 
-type config struct {
+// Settings describes the validated public configuration used by Roger PAM.
+type Settings struct {
 	Version         int    `json:"v"`
 	BrokerOrigin    string `json:"brokerOrigin"`
 	RequesterID     string `json:"requesterId"`
@@ -38,10 +39,21 @@ type config struct {
 	ca, host        ssh.PublicKey
 }
 
+type config = Settings
+
 func load() (config, error) {
-	var c config
 	body, err := readProtected(configDir+"/config.json", 0, 0022, 8192)
-	if err != nil || api.DecodeV1(body, &c) != nil {
+	if err != nil {
+		return config{}, err
+	}
+	return ParseSettings(body)
+}
+
+// ParseSettings checks a public configuration without loading the requester identity.
+func ParseSettings(body []byte) (Settings, error) {
+	var c Settings
+	var err error
+	if api.DecodeV1(body, &c) != nil {
 		return c, errConfig
 	}
 	if err := requester.ValidateOrigin(c.BrokerOrigin); err != nil || !identifier.MatchString(c.RequesterID) ||
@@ -111,4 +123,19 @@ func readProtected(path string, owner uint32, disallowed uint16, max int64) ([]b
 		return nil, errConfig
 	}
 	return body, nil
+}
+
+// RequesterIdentity opens only the installed private identity after checking its
+// ownership and protected directory chain. It performs no enrollment or writes.
+func RequesterIdentity(uid uint32) (ssh.Signer, error) {
+	identity, err := readProtected(configDir+"/requester/identity", uid, 0077, 8192)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(identity)
+	signer, err := ssh.ParsePrivateKey(identity)
+	if err != nil || signer.PublicKey().Type() != ssh.KeyAlgoED25519 {
+		return nil, errConfig
+	}
+	return signer, nil
 }

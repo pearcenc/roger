@@ -53,9 +53,9 @@ scripts/ci-go.sh
 scripts/check-docs.py
 ```
 
-For Roger CLI changes, check the [Claude Code skill](integrations/claude/roger/SKILL.md)
-and [Codex skill](integrations/codex/roger/SKILL.md) against the built CLI's help
-and behavior. Update affected guidance and examples in the same change.
+For Roger CLI changes, verify the command reference and integrator examples
+against the built CLI's help and behavior. Update affected documentation in
+the same change.
 
 Swift CI compiles an unsigned iPhone release and runs fixture/signing checks; Go
 CI includes race/fault suites, static/vulnerability checks and cross-platform

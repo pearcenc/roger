@@ -162,20 +162,24 @@ open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger
    and askpass authentication for the agent to `roger-sudo` using the
    user-scoped `pam_service`, `pam_login_service`, and `pam_askpass_service`.
    Set `timestamp_type=tty`, `timestamp_timeout=5`, `passwd_tries=1` and
-   `!noninteractive_auth`. Verify `PAM_RUSER` is set by the installed sudo.
+   `noninteractive_auth` for the Roger account. This requires sudo 1.9.10 or
+   later. Verify that the installed sudo sets `PAM_RUSER`. A cold `sudo -n`
+   can request phone approval without reading terminal input and waits within
+   Roger's configured approval deadline.
    Use an authenticated allowlist for the agent and review all effective
    sudoers rules for group grants or options that could skip or change
    authentication. Enable the agent rule last and exercise the pinned-host
    scenarios in #0039, including `sudo -n`, timeout, and independent recovery.
 
    A synthetic smoke-test allowlist for the agent admits only `true` with
-   no arguments. Check that a cold `sudo -v` opens a window, a subsequent
-   `sudo /usr/bin/true` reuses it, and a denied command stays denied with
-   the window open.
+   no arguments. After `sudo -k`, run `sudo -n /usr/bin/true` and check that
+   it requests one phone approval. Approve it, then repeat the command in the
+   same terminal and check that it succeeds without another prompt. Check
+   that a disallowed command stays denied with the window open.
 
    ```sudoers
    Defaults:agent pam_service=roger-sudo, pam_login_service=roger-sudo, pam_askpass_service=roger-sudo
-   Defaults:agent pam_ruser, !noninteractive_auth, timestamp_type=tty, timestamp_timeout=5, passwd_tries=1
+   Defaults:agent pam_ruser, noninteractive_auth, timestamp_type=tty, timestamp_timeout=5, passwd_tries=1
    agent ALL=(root) PASSWD: /usr/bin/true ""
    ```
 

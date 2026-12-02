@@ -143,9 +143,10 @@ certificate could grant unauthorized root access.
   rule in an order that never exposes a permissive intermediate state, with a
   tested console rollback path.
 - Pin and document the intended sudo timestamp policy, including per-terminal
-  behavior, timeout and retry count. Verify that noninteractive sudo cannot start
-  a phone approval when no timestamp exists, while the callback's exact
-  `NOPASSWD` proof remains noninteractive.
+  behavior, timeout and retry count. With `noninteractive_auth` scoped to the
+  agent, verify that cold `sudo -n` sends exactly one phone request, waits for
+  approval without terminal input, and fails on denial or expiry. Verify that
+  the callback's exact `NOPASSWD` proof runs without a phone request.
 - Verify `sudo`, `sudo -i`, `sudo -A`, `sudo -S`, `sudo -v`, `sudo -n`, `sudo -k`
   and the no-terminal case on the pinned sudo/PAM versions. Disable any invocation
   mode that cannot be routed through the dedicated service without fallback or
@@ -179,8 +180,8 @@ certificate could grant unauthorized root access.
   routing on the pinned physical macOS host; software tests must not be reported as
   those observations.
 - Run `scripts/ci-go.sh`, `scripts/ci-swift.sh` and `scripts/check-docs.py`, plus a
-  maintained PAM/helper build and test entry point. Check the Claude and Codex
-  Roger skills against any affected public CLI help or behavior.
+  maintained PAM/helper build and test entry point. Check the integrator documentation
+  against any affected public CLI help or behavior.
 - Update architecture, design, protocol, command, audit, testing, reset/removal and
   deployment documentation with the implemented boundaries, normal sliding sudo
   timestamp limitation, certificate replay analysis, installation order and

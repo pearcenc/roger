@@ -69,18 +69,9 @@ Use `inputs.roger.packages.${system}.default` for the requester and
 under `libexec/roger`. Host activation remains a separate operator task.
 The iPhone app uses the explicit Swift and signing workflow below.
 
-The requester package includes the Claude Code and Codex skills under
-`share/roger/skills/{claude,codex}/roger/SKILL.md`. To make both discoverable
-for one user, import the module in that user's Home Manager configuration:
-
-```nix
-imports = [ inputs.roger.homeManagerModules.roger-skills ];
-```
-
-The module links the packaged files into `~/.claude/skills/roger/SKILL.md`
-and `~/.agents/skills/roger/SKILL.md`. Replace any existing Home Manager
-definitions for these two files when adopting the module. Keep the requester
-CLI on the user's PATH.
+When upgrading a Home Manager configuration that imported
+`homeManagerModules.roger-skills`, remove the import and replace any links
+into the old package's `share/roger/skills` directory with your own guidance.
 
 ### Source build and iPhone app
 
@@ -113,22 +104,34 @@ Keep bundle/team/keychain identifiers stable across upgrades. The
 SDK bundling and identity-change protection. `BUILD_NUMBER` overrides the
 app's build number; the release version comes from the shared version file.
 
-## Agent skill sources
+## Writing agent guidance for your deployment
 
-Roger includes standalone personal-skill sources for
-[Codex](integrations/codex/roger/SKILL.md) and
-[Claude Code](integrations/claude/roger/SKILL.md). Copy them into the personal
-skill locations supported by each tool; do not merge them into `AGENTS.md` or
-`CLAUDE.md`:
+System integrators own the skill files and routing instructions for their agents.
+Document the command an agent should run for each configured host and account.
+Phone approval authenticates access. The user's task determines which actions
+the agent may take.
 
-```text
-integrations/codex/roger/SKILL.md  -> ~/.agents/skills/roger/SKILL.md
-integrations/claude/roger/SKILL.md -> ~/.claude/skills/roger/SKILL.md
-```
-
-The two files intentionally use only portable Agent Skills frontmatter and keep
-deployment inventory out of the instructions. Configuration management may copy
-them into place, but the Roger repository remains their source of truth.
+- **SSH.** Name the destinations that use ordinary SSH and those that require
+  Roger, including the requester profile. Use `roger hosts list --json` for configured
+  IDs, accounts and source scope.
+  For Roger targets, a single remote command uses `roger ssh HOST -- COMMAND`.
+  For tools such as `scp`, initialize the managed alias once, refresh it, and
+  use the returned config file and alias after the refresh reports `ready`.
+  For example, `scp -F "$configFile" ./artifact "${alias}:/destination/"`.
+  Use `roger ssh-config status USER@HOST --json` to inspect local credentials
+  and `roger ssh-config install` to enable ordinary `ssh ALIAS` for the profile.
+  See [requester configuration](docs/reference/commands.md#requester-configuration-and-commands)
+  and [native OpenSSH](#use-tools-that-call-openssh).
+- **macOS sudo.** Name the invoking account on the target Mac so an agent can
+  check it with `roger sudo status --json` there. Use `roger sudo doctor`
+  for setup and authentication failures. Describe whether a cold `sudo -n` can send a
+  phone request, how long approval can take and where timestamps are reusable.
+  A privileged command over SSH may need separate login and sudo approvals.
+  Wait for the original invocation and report a denial. See [sudo authentication](docs/design/sudo.md).
+- **Secrets.** Identify the enrolled vault entry and intended consumer. List
+  items only when discovery is needed. Release selected fields to the consumer
+  with `roger secrets exec` using environment or file bindings, and keep values
+  out of arguments and transcripts. See [1Password release](#configure-optional-1password-release).
 
 ## Deploy the broker
 
@@ -308,7 +311,7 @@ Compare the printed fingerprint with the proposed requester on the phone, then a
 The CLI stores its identity/config under `~/.config/roger/`; use `--config FILE`
 when managing separate identities.
 
-Before the first SSH request, add the host's address and port to `sshTargets`
+Before the first SSH request, use `roger hosts add` or add the host's address and port to `sshTargets`
 in the requester config, keyed by host ID. Optional account and source defaults
 are documented in the [command reference](docs/reference/commands.md#requester-configuration-and-commands).
 Record each host's key. `roger` checks host keys
