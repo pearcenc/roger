@@ -1,6 +1,6 @@
 # 1Password secret release
 
-Secret release is optional. The phone holds a 1Password service-account token for one vault, wrapped by a Secure Enclave key that needs the operator's biometrics for every use. Each approved request requires fresh biometric key authorization. The phone reuses that vault entry's authenticated 1Password client while the app is alive, signing in on first use or after invalidation, and reads one whole item or the list of the vault's item names, and seals the result to a key that the requester generated for that one request. The broker relays the sealed result and cannot open it.
+Secret release is optional. Each configured entry on the phone holds a 1Password service-account token for one vault, wrapped by a Secure Enclave key that needs the operator's biometrics for every use. Each approved request requires fresh biometric key authorization. The phone reuses that vault entry's authenticated 1Password client while the app is alive, signing in on first use or after invalidation, and reads one whole item or the list of the vault's item names, and seals the result to a key that the requester generated for that one request. The broker relays the sealed result and cannot open it.
 
 A release travels through the ordinary request queue. There is no vault host, no SSH login, and no certificate: the approval is the read. Formats are in [01 Protocol, section 9](../reference/protocol.md).
 
@@ -13,7 +13,9 @@ A release travels through the ordinary request queue. There is no vault host, no
 5. The phone seals the item to the requester's public key and uploads the sealed result to the broker.
 6. The requester fetches the sealed result, opens it with its private key, and discards the key. It gives the fields it was told to bind to the one command it runs, and itself prints no value (MNT-015).
 
-Listing works the same way. A request for a vault entry that names no item is answered with the item IDs, names, and categories, sealed the same way. Every private list needs explicit phone approval.
+Listing items works the same way. A request for a vault entry that names no item is answered with the item IDs, names, and categories, sealed the same way. Every item list needs explicit phone approval. When the requester omits the vault, the phone requires exactly one configured entry and binds approval to the displayed entry and token generation.
+
+An enrolled requester can also ask for the configured Roger entry IDs. The phone checks the requester and returns only the IDs, including entries needing token replacement. This automatic reply uses the same request-scoped encryption and delivery ledger. It does not open a token or contact 1Password. The broker and CLI keep no directory for later requests.
 
 The unit of release is the item. An approval releases the whole supported item projection. Each entry identifies one vault.
 
@@ -29,7 +31,7 @@ The requester receives the item in plaintext and is trusted with it from then on
 
 | ID | Requirement |
 | --- | --- |
-| SEC-001 | The operator enrolls each vault on the phone using its provider vault ID and a 1Password service-account token. A signed request names the local vault entry. Each registered requester can ask about any entry. SSH issuance is independent of vault setup. Neither Go binary holds provider credentials or calls 1Password. |
+| SEC-001 | The operator enrolls each vault on the phone using its provider vault ID and a 1Password service-account token. A signed item request names the local vault entry or specifies the sole configured entry. Each registered requester can ask about any entry. SSH issuance is independent of vault setup. Neither Go binary holds provider credentials or calls 1Password. |
 | SEC-002 | The service-account token exists in Roger in one place: on the phone, wrapped under SEC-021. It MUST NOT be embedded in the app bundle, the repository, or any build input, and it is never held by the broker, given to a requester, or carried in a request, a push, a log, or a backup. The only 1Password credential the app accepts is a service-account token: no account password, secret key, or other credential of a person's 1Password account is ever entered into it. Operator documentation carries the trust statement above, and states that a token extracted from the phone works without the phone until the service account is deleted. |
 | SEC-003 | A protected runtime credential record binds a vault entry ID to the exact provider vault ID, one token, and its generation. A request cannot choose a provider ID, account, sign-in address or reference. Use a read-only service account limited to one vault. |
 

@@ -132,7 +132,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 			fields.Operation = api.SudoOperation
 		}
 		s.audit(r.Context(), "request.created", "created", fields)
-		s.schedulePush(request.RequestID)
+		if request.Operation != api.VaultDirectoryOperation {
+			s.schedulePush(request.RequestID)
+		}
 	}
 	s.writeRequesterState(w, r, status, stored)
 }
@@ -164,7 +166,7 @@ func (s *Server) requestIntent(body []byte) (requestMetadata, []byte, []byte, st
 			CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Operation: r.Operation}
 		return common, intent.Message(), r.IntentSignature, "", nil
 	}
-	if header.Operation == api.VaultListOperation || header.Operation == api.VaultReadOperation {
+	if header.Operation == api.VaultDirectoryOperation || header.Operation == api.VaultListOperation || header.Operation == api.VaultReadOperation {
 		var r api.SecretRequest
 		if err := api.DecodeV1(body, &r); err != nil {
 			return requestMetadata{}, nil, nil, "", err

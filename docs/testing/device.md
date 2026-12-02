@@ -56,11 +56,17 @@ read-only service-account tokens with expiry for that vault. Never copy their
 values into configuration, logs, screenshots or issues. Enroll the entry and its
 exact provider vault ID in Settings.
 
-- With no token enrolled, inspect a request: approval is unavailable and Deny
+- With no token enrolled, inspect a request naming an explicit entry: approval is unavailable and Deny
   remains possible. Enrollment uses the system paste control or local QR scan;
   verify input refusal, clipboard clearing and camera-permission behavior.
 - Use Test connection with fresh authorization. An empty accessible vault
   succeeds without displaying names/counts or publishing anything.
+- With Roger open, run `roger secrets vaults` from an enrolled requester before
+  enrollment, after enrollment and after forgetting an entry. Check the returned
+  entry IDs and confirm there is no approval prompt.
+- With one entry, omit `--vault` on an item list. Verify that the phone shows
+  that entry and requires biometrics. With two entries, verify the same command
+  returns a denial asking for an explicit entry ID.
 - Use `roger secrets list --vault ENTRY` to verify approval-and-seal listing of
   IDs/names/categories only. Distinct items with duplicate names stay distinct.
 - Use `roger secrets exec ITEM-ID --vault ENTRY --name "Exact name"` with explicit

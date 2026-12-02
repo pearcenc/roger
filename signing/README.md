@@ -1,15 +1,8 @@
-# Build and install Roger
+# Sign and install the iPhone app
 
-Roger supports enclave-backed SSH approval and biometric 1Password release.
-Approval-file import and certificate-return share sheets are not supported.
-The [main README](../README.md) covers broker deployment and host enrollment.
+Check the [Mac, iPhone and signing prerequisites](../README.md#build-and-sign-the-iphone-app) first. Have your Apple Development identity in the login keychain and your iPhone paired and visible to Xcode.
 
-Use macOS with Xcode selected by `xcode-select`, Swift 6.3 or newer, and a paid
-Apple Developer membership. Enable Developer Mode on a physical iPhone running
-iOS 18 or newer and pair it with this Mac. Go (the toolchain in `go.mod`) is
-needed for Go development and CI; the optional public 1Password core is vendored.
-
-Run from the repository root:
+Run once from the repository root for the first install.
 
 ```sh
 ./signing/setup.sh
@@ -26,25 +19,18 @@ steps at <https://developer.apple.com/account/resources/> and asks for the
 profile's absolute path. It never creates a signing certificate or exports a
 private key. `./signing/setup.sh --force` replaces an existing local config.
 
-All seven settings are documented in [local.config.example](local.config.example).
+The six settings are documented in [local.config.example](local.config.example).
 The generated `local.config`, downloaded profiles and `installed` identity record
 are ignored by Git. Environment variables override config values, including an
 explicitly empty `APNS_ENVIRONMENT` to omit push entitlements. `DEVICE_ID` must be
-the hardware UDID covered by the profile..
+the hardware UDID covered by the profile.
 
-For a 1Password vault, first retrieve its ID with
-`op vault get "infra" --format json | jq -r .id` (replace `infra` with your vault
-name). Put the result in the vault entry's `vaultId` before rebuilding. See
-[Find the 1Password vault ID](../README.md#configure-optional-1password-release) for the
-setup and token-enrollment steps.
-
-`./build.sh` builds and signs without installing. Both modes compile an arm64
-iPhone release binary, render `Resources/Logo.svg` with native macOS tools,
-assemble the icon catalog and bundle, embed the pinned 1Password core and provisioning profile,
-and verify the signed entitlements. A vault policy causes the public SDK core
-to be read from `third_party/onepassword/`, digest-verified, and bundled with its
-license; without one, no core is bundled. A corrupt vendored or staged core fails
-verification. The RogerCore policy validator runs during the build and at app launch.
+`./build.sh` builds and signs the app. Both build modes compile the arm64
+iPhone release, render the icons, verify and bundle the pinned 1Password SDK
+core and its license, embed the provisioning profile, and verify the signed
+entitlements. Configure vaults later in [Roger Settings](../docs/install/1password.md).
+Use `BUILD_NUMBER` to override the app build number. The release version comes
+from [the shared version file](../internal/version/VERSION).
 
 A profile must have the exact application identifier `<TEAM_ID>.<BUNDLE_ID>` and
 use the team ID as its App ID prefix. A legacy prefix is refused: register a new

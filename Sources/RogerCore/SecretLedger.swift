@@ -109,6 +109,24 @@ public actor SecretLedger {
         try await persist()
         return archive.records[i]
     }
+    public func releaseDirectory(_ review: VaultDirectory, now: UInt64) async throws -> SecretHistoryRecord {
+        guard !busy else { throw ApprovalError.alreadyDecided }
+        busy = true; defer { busy = false }
+        try review.request.checkTime(now)
+        let i = try index(review.request, audience: review.audience)
+        if archive.records[i].decision == nil {
+            struct Directory: Encodable { let v = 1; let vaults: [String] }
+            let plaintext = try JSONEncoder().encode(Directory(vaults: review.entryIDs))
+            let sealed = try SealedSecret.seal(plaintext, request: review.request.fields(audience: review.audience))
+            archive.records[i].sealedResult = sealed
+            archive.records[i].sealedDigest = RogerCore.digest(sealed)
+            archive.records[i].decision = "approved"
+            archive.records[i].decidedAt = now
+        }
+        try await persist()
+        return archive.records[i]
+    }
+
     public func deny(_ request: SecretRequest, audience: String, note: String, now: UInt64,
                      code: String = "user_denied") async throws -> SecretHistoryRecord {
         guard !busy, note.utf8.count <= 4096 else { throw ApprovalError.invalidRequest }

@@ -29,7 +29,7 @@ import (
 const canary = "ROGER-CANARY-123456789"
 
 func TestSecretApprovalRequesterFlow(t *testing.T) {
-	for _, mode := range []string{"list", "exec", "denied", "wrong-name", "wrong-id", "extra", "null", "corrupt", "wrong-context", "ambiguous", "nul"} {
+	for _, mode := range []string{"vaults", "list-default", "exec-default", "list", "exec", "denied", "wrong-name", "wrong-id", "extra", "null", "corrupt", "wrong-context", "ambiguous", "nul"} {
 		t.Run(mode, func(t *testing.T) {
 			path, c := testConfig(t)
 			var discard bytes.Buffer
@@ -54,7 +54,9 @@ func TestSecretApprovalRequesterFlow(t *testing.T) {
 					state.DenialCode = "user_denied"
 				} else {
 					plaintext := []byte(`{"v":1,"items":[{"id":"item","name":"Canary","category":"APICredential"}]}`)
-					if mode != "list" {
+					if mode == "vaults" {
+						plaintext = []byte(`{"v":1,"vaults":["infra"]}`)
+					} else if mode != "list" && mode != "list-default" {
 						id, name, value := "item", "Canary", canary
 						if mode == "wrong-name" {
 							name = "Different"
@@ -111,13 +113,19 @@ func TestSecretApprovalRequesterFlow(t *testing.T) {
 			if mode == "ambiguous" {
 				args[5] = "TOKEN=Token"
 			}
-			if mode != "list" {
+			switch mode {
+			case "vaults":
+				args = []string{"vaults"}
+			case "list-default":
+				args = []string{"list"}
+			case "exec-default", "list":
+			default:
 				args = append([]string{"exec", "--vault", "vault"}, args[1:]...)
 			}
 			var out, stderr bytes.Buffer
 			code := secretsWithClient(t.Context(), c, root, args, &out, &stderr, client)
 			expected := 4
-			if mode == "list" || mode == "exec" {
+			if mode == "list" || mode == "exec" || mode == "vaults" || strings.HasSuffix(mode, "-default") {
 				expected = 0
 			}
 			if mode == "denied" {
@@ -125,6 +133,12 @@ func TestSecretApprovalRequesterFlow(t *testing.T) {
 			}
 			if code != expected {
 				t.Fatalf("code=%d expected=%d, diagnostics=%s", code, expected, stderr.String())
+			}
+			if mode == "vaults" && (r.HostID != "@vaults" || r.Operation != "vault-directory" || out.String() != `{"v":1,"vaults":["infra"]}`) {
+				t.Fatal("wrong vault directory request or output")
+			}
+			if strings.HasSuffix(mode, "-default") && r.HostID != "@only" {
+				t.Fatal("wrong implicit vault selector")
 			}
 			if creates != 1 {
 				t.Fatal("unexpected create count")
@@ -359,5 +373,18 @@ func TestSecretRedactorDoesNotDelaySafePrompt(t *testing.T) {
 	r := newSecretRedactor(&out, [][]byte{[]byte(canary)})
 	if _, err := r.Write([]byte("ready\n")); err != nil || out.String() != "ready\n" {
 		t.Fatal("safe prompt was buffered")
+	}
+}
+
+func TestVaultDirectoryPlaintext(t *testing.T) {
+	for _, valid := range []string{`{"v":1,"vaults":[]}`, `{"v":1,"vaults":["a","b"]}`} {
+		if err := validateVaultDirectory([]byte(valid)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, invalid := range []string{`{"v":1,"vaults":null}`, `{"v":1,"vaults":["b","a"]}`, `{"v":1,"vaults":["a","a"]}`, `{"v":1,"vaults":["@only"]}`, `{"v":1,"vaults":[],"items":[]}`} {
+		if validateVaultDirectory([]byte(invalid)) == nil {
+			t.Error("accepted malformed directory", invalid)
+		}
 	}
 }

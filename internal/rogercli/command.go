@@ -165,7 +165,7 @@ func (e *commandEnvironment) addSSH(root *cobra.Command) {
 func (e *commandEnvironment) secrets() *cobra.Command {
 	secrets := cli.Group("secrets", "Request private vault items")
 	secrets.GroupID = "secrets"
-	for _, name := range []string{"list", "exec"} {
+	for _, name := range []string{"vaults", "list", "exec"} {
 		var options secretOptions
 		c := secretCommand(name, &options)
 		c.RunE = func(cmd *cobra.Command, _ []string) error {

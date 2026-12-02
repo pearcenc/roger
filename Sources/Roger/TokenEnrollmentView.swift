@@ -13,6 +13,7 @@ struct VaultTokenSettings: View {
     var body: some View {
         ForEach(vaults, id: \.id) { host in
             Section("1Password · " + DisplayText.sanitize(host.name)) {
+                PlainValue(title: "Roger entry ID", value: host.id)
                 PlainValue(title: "Vault ID", value: host.vaultID)
                 if let status = model.tokenStates[host.id] {
                     PlainValue(title: "Token", value: status.invalidated ? "Invalidated — enroll again" : "Enrolled")
@@ -74,7 +75,7 @@ private struct VaultSetupView: View {
             TextField("Entry ID", text: $id).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Display name", text: $name)
             TextField("1Password vault ID", text: $vaultID).textInputAutocapitalization(.never).autocorrectionDisabled()
-            Text("Share the entry ID with requesters. Use a distinct ID for each vault entry.")
+            Text("Enrolled requesters can list these entry IDs. Use a distinct ID for each vault.")
             if let entry = try? VaultEntry(id: id, name: name, vaultID: vaultID), model.tokenStates[id] == nil {
                 NavigationLink("Continue to token") { TokenEnrollmentView(model: model, host: entry) }
             } else if model.tokenStates[id] != nil {

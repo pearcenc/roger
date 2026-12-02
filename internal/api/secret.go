@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
+
+	"github.com/joshpearce/roger/internal/wire"
 )
 
 // SecretRequest carries only signed requester metadata, never a vault token or
@@ -25,11 +27,15 @@ type SecretRequest struct {
 }
 
 const (
-	VaultListOperation = "vault-list"
-	VaultReadOperation = "vault-read"
+	VaultDirectoryOperation = "vault-directory"
+	VaultListOperation      = "vault-list"
+	VaultReadOperation      = "vault-read"
 )
 
 func (r SecretRequest) ExpectedOperation() string {
+	if r.HostID == wire.VaultDirectory {
+		return VaultDirectoryOperation
+	}
 	if r.ItemID == nil {
 		return VaultListOperation
 	}

@@ -126,7 +126,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := "ssh"
-	if envelope.Operation == api.VaultListOperation || envelope.Operation == api.VaultReadOperation {
+	if envelope.Operation == api.VaultDirectoryOperation || envelope.Operation == api.VaultListOperation || envelope.Operation == api.VaultReadOperation {
 		kind = "vault"
 	} else if envelope.Operation == api.SudoOperation {
 		kind = api.SudoOperation

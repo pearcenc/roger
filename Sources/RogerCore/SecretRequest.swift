@@ -2,6 +2,22 @@ import Foundation
 
 public struct SecretRequest: Codable, Equatable, Sendable, Identifiable {
     public var id: String { requestId }
+    public var isDirectory: Bool { hostId == SecretIntent.vaultDirectory }
+    public var targetDescription: String {
+        switch hostId {
+        case SecretIntent.onlyVault: "Only configured vault"
+        case SecretIntent.vaultDirectory: "Configured vault entry IDs"
+        default: hostId
+        }
+    }
+    public func selectedEntry(in ids: Set<String>) throws -> String {
+        if hostId == SecretIntent.onlyVault {
+            guard ids.count == 1, let id = ids.first else { throw ApprovalError.policyRejected }
+            return id
+        }
+        guard !isDirectory, ids.contains(hostId) else { throw ApprovalError.policyRejected }
+        return hostId
+    }
     public let operation: String?
     public let v: Int
     public let requestId: String
@@ -34,7 +50,8 @@ public struct SecretRequest: Codable, Equatable, Sendable, Identifiable {
         itemId = try c.decodeIfPresent(String.self, forKey: .itemId)
         itemName = try c.decodeIfPresent(String.self, forKey: .itemName)
         if let operation {
-            guard operation == (itemId == nil ? "vault-list" : "vault-read") else { throw ApprovalError.invalidRequest }
+            let expected = hostId == SecretIntent.vaultDirectory ? "vault-directory" : (itemId == nil ? "vault-list" : "vault-read")
+            guard operation == expected else { throw ApprovalError.invalidRequest }
         }
         func binary(_ key: CodingKeys, size: Int) throws -> Data {
             let text = try c.decode(String.self, forKey: key)
@@ -74,9 +91,10 @@ public struct SecretReview: Sendable {
     public let requesterFingerprint: String
     public let audience: String
     public init(request: SecretRequest, requesters: [RequesterIdentity], credential: VaultCredentialReference,
-                audience: String, serverTime: UInt64, now: UInt64) throws {
+                audience: String, serverTime: UInt64, now: UInt64, configuredIDs: Set<String> = []) throws {
         let requester = try request.verifyRequester(requesters, audience: audience, now: now)
-        guard credential.entry.id == request.hostId else { throw ApprovalError.policyRejected }
+        let target = request.hostId == SecretIntent.onlyVault ? try request.selectedEntry(in: configuredIDs) : request.hostId
+        guard credential.entry.id == target else { throw ApprovalError.policyRejected }
         guard (now >= serverTime ? now - serverTime : serverTime - now) <= 90 else { throw ApprovalError.clockSkew }
         self.request = request; self.credential = credential; self.requester = requester
         self.requesterFingerprint = try SSHPublicKey(text: requester.publicKey).fingerprint; self.audience = audience
@@ -85,6 +103,23 @@ public struct SecretReview: Sendable {
     public func matchesAuthorization(of shown: SecretReview) -> Bool {
         request.id == shown.request.id && request.intentSignature == shown.request.intentSignature &&
             credential == shown.credential && requesterFingerprint == shown.requesterFingerprint && audience == shown.audience
+    }
+}
+
+public struct VaultDirectory: Sendable {
+    public let request: SecretRequest
+    public let audience: String
+    public let entryIDs: [String]
+
+    public init(request: SecretRequest, requesters: [RequesterIdentity], audience: String,
+                serverTime: UInt64, now: UInt64, entryIDs: [String]) throws {
+        guard request.isDirectory, entryIDs.allSatisfy(CertificateIntent.identifier),
+              Set(entryIDs).count == entryIDs.count else { throw ApprovalError.invalidRequest }
+        guard (now >= serverTime ? now - serverTime : serverTime - now) <= 90 else { throw ApprovalError.clockSkew }
+        _ = try request.verifyRequester(requesters, audience: audience, now: now)
+        self.request = request
+        self.audience = audience
+        self.entryIDs = entryIDs.sorted()
     }
 }
 
@@ -98,7 +133,7 @@ public enum ApprovalRequest: Decodable, Sendable {
         switch try c.decode(String.self, forKey: JSONKey(stringValue: "operation")!) {
         case "ssh": self = .certificate(try CertificateRequest(from: decoder))
         case "sudo-auth": self = .sudo(try SudoRequest(from: decoder))
-        case "vault-list", "vault-read": self = .secret(try SecretRequest(from: decoder))
+        case "vault-list", "vault-read", "vault-directory": self = .secret(try SecretRequest(from: decoder))
         default: throw ApprovalError.invalidRequest
         }
     }

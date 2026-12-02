@@ -24,17 +24,38 @@ struct ApprovalVaultReader: VaultReading {
 
 extension AppModel {
     func secretReview(_ request: SecretRequest) throws -> SecretReview {
+        let ids = Set(tokenStates.keys)
         guard let origin = configuredOrigin, let serverTime,
-              let state = tokenStates[request.hostId], !state.invalidated else { throw ApprovalError.policyRejected }
-        return try SecretReview(request: request, requesters: activeRequesters.map(\.identity), credential: state.credential, audience: origin, serverTime: serverTime, now: now)
+              tokenStorageReady, let id = try? request.selectedEntry(in: ids),
+              let state = tokenStates[id], !state.invalidated else { throw ApprovalError.policyRejected }
+        return try SecretReview(request: request, requesters: activeRequesters.map(\.identity), credential: state.credential,
+                                audience: origin, serverTime: serverTime, now: now, configuredIDs: ids)
     }
     func secretRecord(_ id: String) -> SecretHistoryRecord? { secretHistory.first { $0.id == id } }
     func receiveSecret(_ request: SecretRequest, origin: String) async {
-        guard let secretStore else { return }
+        guard !busy, let secretStore else { return }
+        busy = true; defer { busy = false }
         do {
             guard let serverTime, abs(Double(now) - Double(serverTime)) <= 90 else { throw ApprovalError.clockSkew }
+            if request.isDirectory {
+                guard tokenStorageReady else { throw ApprovalError.policyRejected }
+                let directory = try VaultDirectory(request: request, requesters: activeRequesters.map(\.identity),
+                                                   audience: origin, serverTime: serverTime, now: now,
+                                                   entryIDs: Array(tokenStates.keys))
+                let record = try await secretStore.releaseDirectory(directory, now: now)
+                await deliverSecret(record)
+                secretHistory = await secretStore.all()
+                return
+            }
             _ = try request.verifyRequester(activeRequesters.map(\.identity), audience: origin, now: now)
-            pendingSecrets.append(request)
+            if request.hostId == SecretIntent.onlyVault, tokenStorageReady, tokenStates.count != 1 {
+                let note = tokenStates.isEmpty ? "No vault entries configured on the phone." :
+                    "Multiple vault entries configured. Run roger secrets vaults and supply --vault ENTRY_ID."
+                let record = try await secretStore.deny(request, audience: origin, note: note, now: now, code: "policy_rejected")
+                await deliverSecret(record)
+            } else {
+                pendingSecrets.append(request)
+            }
         }
         catch {
             let code: String
@@ -43,7 +64,6 @@ extension AppModel {
             case .clockSkew: code = "clock_skew"
             default: code = "policy_rejected"
             }
-            busy = true; defer { busy = false }
             do {
                 let record = try await secretStore.deny(request, audience: origin, note: "", now: now, code: code)
                 await deliverSecret(record)
@@ -60,7 +80,7 @@ extension AppModel {
             let review = try secretReview(request)
             guard review.matchesAuthorization(of: shown) else { throw TokenFailure.staleReview }
             secretMessages[request.id] = "Authorizing and reading 1Password…"
-            let reader = ApprovalVaultReader(reader: try vaultReader(entryID: request.hostId))
+            let reader = ApprovalVaultReader(reader: try vaultReader(entryID: review.credential.entry.id))
             let record = try await secretStore.approve(review, reader: reader)
             secretHistory = await secretStore.all()
             await deliverSecret(record)
@@ -117,15 +137,18 @@ extension AppModel {
                   state.sealedResult == record.sealedResult?.base64EncodedString(),
                   state.denialCode == record.denialCode, state.denialReason == record.denialReason else { throw ApprovalError.invalidRequest }
             try await secretStore.delivered(record.id, outcome: .acknowledged)
-            pendingSecrets.removeAll { $0.id == record.id }; selected = nil
-            secretMessages[record.id] = record.decision == "approved" ? "1Password read complete; broker acknowledged encrypted delivery. Requester receipt is unknown." : "Denial acknowledged by the broker."
+            pendingSecrets.removeAll { $0.id == record.id }
+            if selected == record.id { selected = nil }
+            secretMessages[record.id] = record.decision == "approved" ? "Broker acknowledged encrypted delivery. Requester receipt is unknown." : "Denial acknowledged by the broker."
         } catch {
             if let failure = error as? BrokerFailure, ["expired", "denied", "released", "issued"].contains(failure.state ?? "") {
                 try? await secretStore.delivered(record.id, outcome: .rejected)
-                pendingSecrets.removeAll { $0.id == record.id }; selected = nil
+                pendingSecrets.removeAll { $0.id == record.id }
+                if selected == record.id { selected = nil }
                 secretMessages[record.id] = "Broker refused the stored decision. Encrypted delivery stopped; see History."
             } else if error as? ApprovalError == .expired {
-                pendingSecrets.removeAll { $0.id == record.id }; selected = nil
+                pendingSecrets.removeAll { $0.id == record.id }
+                if selected == record.id { selected = nil }
                 secretMessages[record.id] = "Request expired. Encrypted result removed."
             } else { secretMessages[record.id] = "Decision awaiting acknowledgment. Retry sends the stored encrypted result without another read." }
         }
