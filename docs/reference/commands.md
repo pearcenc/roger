@@ -79,6 +79,33 @@ target's `sourceAddresses`, the profile's optional `sourceAddresses` map, then
 a direct IPv4 route when the target is marked `"sourcePreserving":true`.
 Record the host public key under the same host ID in `knownHostsFile`.
 
+### Discovering and adding targets
+
+`roger hosts list --json` reads the selected requester profile locally. Each
+entry includes the host ID, address, port, configured and effective default
+account, source settings and initialized aliases for that profile's accounts.
+An empty source list requires an explicit source or a configured
+source-preserving route. Listing a target establishes neither trust in a live
+server nor permission to log in. The presence of Roger PAM on a destination
+does not make that destination a Roger SSH target.
+
+For a writable, user-owned profile, obtain the host public key through a
+trusted channel, then add the target at runtime. For example:
+
+```sh
+roger hosts add storage --address storage.example --account deploy \
+  --source 192.0.2.1/32 --host-key "$(cat verified-host-key.pub)"
+roger ssh-config init deploy@storage
+```
+
+`--port` defaults to 22. `--source` is repeatable. Supply a bare Ed25519 or
+P-256 public key, optionally with its comment. The command writes the pin
+before adding the target and accepts a retry with identical settings. It
+rejects conflicting targets and pins. Apply deliberate host-key rotations or
+target updates separately. Use `--config FILE` consistently across commands.
+
+### Using a managed OpenSSH alias
+
 `roger ssh-config init [USER@]HOST [--account ACCOUNT]` initializes a dedicated
 OpenSSH configuration. It prints a JSON object with `alias` and `configFile`.
 Pass the returned path to OpenSSH with `-F` and use the returned alias as the
@@ -96,6 +123,42 @@ prints a JSON object with `alias`, `configFile`, `requestId`, `state` set to
 across refreshes. If target details or the trust-file path change, move the
 old managed config aside and rerun init. To retire an alias, remove its
 managed directory after checking its `configFile` path.
+
+Run `roger ssh-config install` once per profile to make its aliases available
+to ordinary OpenSSH. This requires a client supporting `Tag` and `Match tagged`.
+Roger preserves an existing user-owned SSH config byte-for-byte in
+`~/.ssh/config.before-roger`. The new top-level config loads the profile's
+managed aliases first and includes the previous settings for untagged hosts.
+Continue editing non-Roger hosts in the preserved file. This isolation also
+applies to cumulative options such as `IdentityFile`. A later `init` adds the
+new alias to the same Include directory. Review system-wide SSH settings
+separately if they add identities or forwarding rules.
+
+For a read-only or declarative SSH config, use
+`roger ssh-config install --print-include` to obtain the profile-specific
+directive without writing files. Place it first, then use
+`Match !tagged roger-native` with an indented `Include` of the file containing
+your existing settings. Re-run `init` for older aliases to populate the Include
+directory. A writable install discovers older initialized aliases automatically.
+The dedicated `ssh -F CONFIG_FILE ALIAS` path works independently of installation.
+
+```sh
+roger hosts list --json
+roger ssh-config status deploy@storage --json
+roger ssh-config refresh deploy@storage --reason "Check service health"
+# After refresh reports ready, use its returned alias:
+ssh "$alias"
+```
+
+Status inspects the actual config, private leaf, associated certificates,
+signature, principal, originating publication and validity. JSON states are
+`missing`, `expired`, `invalid` or `usable`. Check `next` for setup or refresh
+and `validBefore` for Unix expiry when available. Older generations without a
+publication record need a fresh refresh for a verifiable status. Offline
+inspection cannot confirm current revocation, source reachability, server
+acceptance or broker enrollment. Stop the current task on denial or failed
+refresh. Listing and inspection return 0 for a completed report, including
+missing or expired credentials, and 1 for a usage, profile or target error.
 
 Use `roger acquire HOST`, `roger access [--id ID]`, `roger ssh HOST [-- COMMAND…]`,
 or `roger cert HOST --out DIR`. Request commands accept `--duration` (default
@@ -142,3 +205,44 @@ helper entry points are invoked by PAM, the dedicated SSH listener, and the
 callback's sudoers rule for the package's absolute helper path with an
 empty argument list for proof. Their configuration and installation paths
 are documented in [Roger-backed sudo](../design/sudo.md).
+
+### Discovering Roger-backed sudo
+
+Run `roger sudo status --json` on the Mac where sudo would execute. It reads
+host configuration for the invoking account, independently of requester
+`--config`. Inspect `state`, `configuredAccount`, `configuredForAccount`, `pamRoute` and
+`noninteractiveAuth`. The report includes the configured loopback port,
+approval deadline and local checks when available. Even when sudoers is unreadable,
+`configuredForAccount` indicates whether the public host configuration names
+the current account.
+
+| State | Meaning |
+| --- | --- |
+| `configured` | The declared agent and readable local sudoers routing match. |
+| `ordinary` | The account has a different observed PAM route and is outside the Roger agent configuration. |
+| `misconfigured` | A checked installation or routing requirement failed. |
+| `unknown` | Required evidence was unavailable or ambiguous. |
+| `unsupported` | The platform does not provide Roger PAM. |
+
+`roger sudo doctor` adds readable service-account IDs and shells, the PAM bundle
+and embedded helper digest, listener configuration, launchd state, loopback TCP
+and broker HTTPS probes. Where identity permissions permit it, doctor signs a
+read-only broker enrollment lookup. Each check reports `observed`, `problem` or
+`unknown` and can suggest an administrator inspection. Both commands accept
+`--json` and exit 0 for a completed report, including incomplete or negative
+findings. Inspect the fields before taking action. CLI errors exit 1.
+
+The policy check interprets local global and literal-user sudoers Defaults and
+their readable includes. Complex bindings and restricted files require
+administrator inspection. Deployments using a different policy plugin, listener
+config path or launchd label should verify those with their administrator.
+The report does not evaluate command authorization or prove that a live
+authentication will succeed. Neither command invokes sudo or changes timestamps.
+
+For an authorized command with verified noninteractive Roger routing, run
+`sudo -n COMMAND` once and wait through the configured deadline. A cold
+invocation can send a phone request. Avoid discovery probes and duplicate
+submissions. On denial or expiry, stop. Use `sudo -v` only for intentional
+preauthentication in the same terminal. A timestamp in one tool session may
+not carry over to the next. Physical-host checks for approval, denial, expiry
+and per-terminal isolation are tracked in issue #0039.

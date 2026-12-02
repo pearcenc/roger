@@ -112,16 +112,19 @@ Phone approval authenticates access. The user's task determines which actions
 the agent may take.
 
 - **SSH.** Name the destinations that use ordinary SSH and those that require
-  Roger, including the requester profile, host ID, account and source scope.
+  Roger, including the requester profile. Use `roger hosts list --json` for configured
+  IDs, accounts and source scope.
   For Roger targets, a single remote command uses `roger ssh HOST -- COMMAND`.
   For tools such as `scp`, initialize the managed alias once, refresh it, and
   use the returned config file and alias after the refresh reports `ready`.
   For example, `scp -F "$configFile" ./artifact "${alias}:/destination/"`.
-  Document any aliases the host already exposes in its default SSH configuration.
+  Use `roger ssh-config status USER@HOST --json` to inspect local credentials
+  and `roger ssh-config install` to enable ordinary `ssh ALIAS` for the profile.
   See [requester configuration](docs/reference/commands.md#requester-configuration-and-commands)
   and [native OpenSSH](#use-tools-that-call-openssh).
 - **macOS sudo.** Name the invoking account on the target Mac so an agent can
-  compare it with `id -un` there. Describe whether a cold `sudo -n` can send a
+  check it with `roger sudo status --json` there. Use `roger sudo doctor`
+  for setup and authentication failures. Describe whether a cold `sudo -n` can send a
   phone request, how long approval can take and where timestamps are reusable.
   A privileged command over SSH may need separate login and sudo approvals.
   Wait for the original invocation and report a denial. See [sudo authentication](docs/design/sudo.md).
@@ -308,7 +311,7 @@ Compare the printed fingerprint with the proposed requester on the phone, then a
 The CLI stores its identity/config under `~/.config/roger/`; use `--config FILE`
 when managing separate identities.
 
-Before the first SSH request, add the host's address and port to `sshTargets`
+Before the first SSH request, use `roger hosts add` or add the host's address and port to `sshTargets`
 in the requester config, keyed by host ID. Optional account and source defaults
 are documented in the [command reference](docs/reference/commands.md#requester-configuration-and-commands).
 Record each host's key. `roger` checks host keys

@@ -60,7 +60,7 @@ func (e *commandEnvironment) nativeSSHConfigCommand() *cobra.Command {
 		return json.NewEncoder(e.out).Encode(location)
 	}
 	group.AddCommand(init)
-	group.AddCommand(e.nativeSSHRefreshCommand())
+	group.AddCommand(e.nativeSSHRefreshCommand(), e.nativeStatusCommand(), e.nativeInstallCommand())
 	return group
 }
 
@@ -89,17 +89,15 @@ func initializeNativeSSHConfig(profile string, c config, arg, account string) (n
 			return nativeSSHLocation{}, errors.New("OpenSSH config collision or changed target; move the old managed config aside before reinitializing")
 		}
 	}
-	return location, nil
+	return location, registerNativeInclude(profile, location)
 }
 
 func nativeSSHConfig(profile string, c config, hostID string, target sshTarget, account string) (nativeSSHLocation, []byte, error) {
 	if err := requireNativeHostPin(c.KnownHostsFile, hostID); err != nil {
 		return nativeSSHLocation{}, nil, err
 	}
-	digest := sha256.Sum256([]byte(profile + "\x00" + hostID + "\x00" + account))
-	alias := fmt.Sprintf("roger-%s-%x", hostID, digest[:12])
-	directory := filepath.Join(filepath.Dir(profile), "ssh-config", alias)
-	location := nativeSSHLocation{Alias: alias, ConfigFile: filepath.Join(directory, "config")}
+	location := nativeLocation(profile, hostID, account)
+	directory := filepath.Dir(location.ConfigFile)
 	identityPath, err := sshConfigPath(filepath.Join(directory, "current", "identity"))
 	if err != nil {
 		return nativeSSHLocation{}, nil, err
@@ -110,11 +108,18 @@ func nativeSSHConfig(profile string, c config, hostID string, target sshTarget, 
 	}
 	var body strings.Builder
 	fmt.Fprintf(&body, "# Roger managed OpenSSH config\nHost %s\n    HostName %s\n    Port %d\n    User %s\n    IdentityFile %s\n    ForwardAgent no\n    UpdateHostKeys no\n",
-		alias, target.Address, target.Port, account, identityPath)
+		location.Alias, target.Address, target.Port, account, identityPath)
 	for _, option := range sshConnectionOptions(hostID, knownHosts) {
 		fmt.Fprintf(&body, "    %s\n", option)
 	}
 	return location, []byte(body.String()), nil
+}
+
+func nativeLocation(profile, hostID, account string) nativeSSHLocation {
+	digest := sha256.Sum256([]byte(profile + "\x00" + hostID + "\x00" + account))
+	alias := fmt.Sprintf("roger-%s-%x", hostID, digest[:12])
+	directory := filepath.Join(filepath.Dir(profile), "ssh-config", alias)
+	return nativeSSHLocation{Alias: alias, ConfigFile: filepath.Join(directory, "config")}
 }
 
 func sshConfigPath(path string) (string, error) {
@@ -134,6 +139,10 @@ func requireNativeHostPin(path, hostID string) error {
 	if err != nil {
 		return err
 	}
+	return checkNativeHostPin(data, hostID)
+}
+
+func checkNativeHostPin(data []byte, hostID string) error {
 	pinned := false
 	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		line = bytes.TrimSpace(line)
