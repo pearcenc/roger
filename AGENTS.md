@@ -53,8 +53,8 @@ scripts/ci-go.sh
 scripts/check-docs.py
 ```
 
-For Roger CLI changes, check the [Claude Code skill](integrations/claude/roger/SKILL.md)
-and [Codex skill](integrations/codex/roger/SKILL.md) against the built CLI's help
+For Roger CLI changes, check the Claude Code and Codex skills under
+`integrations/{claude,codex}/roger-{ssh,sudo,secrets}/SKILL.md` against the built CLI's help
 and behavior. Update affected guidance and examples in the same change.
 
 Swift CI compiles an unsigned iPhone release and runs fixture/signing checks; Go

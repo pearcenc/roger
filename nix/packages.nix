@@ -55,8 +55,10 @@ in
     pname = "roger";
     description = "Requester CLI for Roger approvals";
     postInstall = ''
-      install -Dm444 ${../integrations/claude/roger/SKILL.md} "$out/share/roger/skills/claude/roger/SKILL.md"
-      install -Dm444 ${../integrations/codex/roger/SKILL.md} "$out/share/roger/skills/codex/roger/SKILL.md"
+      for skill in roger-ssh roger-sudo roger-secrets; do
+        install -Dm444 ${../integrations/claude}/$skill/SKILL.md "$out/share/roger/skills/claude/$skill/SKILL.md"
+        install -Dm444 ${../integrations/codex}/$skill/SKILL.md "$out/share/roger/skills/codex/$skill/SKILL.md"
+      done
     '';
   };
 

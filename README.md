@@ -70,16 +70,16 @@ under `libexec/roger`. Host activation remains a separate operator task.
 The iPhone app uses the explicit Swift and signing workflow below.
 
 The requester package includes the Claude Code and Codex skills under
-`share/roger/skills/{claude,codex}/roger/SKILL.md`. To make both discoverable
+`share/roger/skills/{claude,codex}/roger-{ssh,sudo,secrets}/SKILL.md`. To make them discoverable
 for one user, import the module in that user's Home Manager configuration:
 
 ```nix
 imports = [ inputs.roger.homeManagerModules.roger-skills ];
 ```
 
-The module links the packaged files into `~/.claude/skills/roger/SKILL.md`
-and `~/.agents/skills/roger/SKILL.md`. Replace any existing Home Manager
-definitions for these two files when adopting the module. Keep the requester
+The module links the three skills into `~/.claude/skills/` and
+`~/.agents/skills/`. Remove the old combined `roger` skill when migrating.
+Replace any existing Home Manager definitions for these files. Keep the requester
 CLI on the user's PATH.
 
 ### Source build and iPhone app
@@ -115,20 +115,21 @@ app's build number; the release version comes from the shared version file.
 
 ## Agent skill sources
 
-Roger includes standalone personal-skill sources for
-[Codex](integrations/codex/roger/SKILL.md) and
-[Claude Code](integrations/claude/roger/SKILL.md). Copy them into the personal
-skill locations supported by each tool; do not merge them into `AGENTS.md` or
-`CLAUDE.md`:
+Roger includes three focused skills for both Codex and Claude Code:
+`roger-ssh`, `roger-sudo`, and `roger-secrets`. Copy them into the personal
+skill locations supported by each tool:
 
 ```text
-integrations/codex/roger/SKILL.md  -> ~/.agents/skills/roger/SKILL.md
-integrations/claude/roger/SKILL.md -> ~/.claude/skills/roger/SKILL.md
+integrations/codex/roger-*/SKILL.md  -> ~/.agents/skills/roger-*/SKILL.md
+integrations/claude/roger-*/SKILL.md -> ~/.claude/skills/roger-*/SKILL.md
 ```
 
-The two files intentionally use only portable Agent Skills frontmatter and keep
+The files intentionally use only portable Agent Skills frontmatter and keep
 deployment inventory out of the instructions. Configuration management may copy
 them into place, but the Roger repository remains their source of truth.
+Global `AGENTS.md` and `CLAUDE.md` instructions may point to the appropriate
+skill when SSH, sudo, or secret access is needed. Keep operational procedures
+in the skills rather than duplicating them in global instructions.
 
 ## Deploy the broker
 

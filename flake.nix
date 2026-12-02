@@ -30,8 +30,24 @@
           skills = "${requester}/share/roger/skills";
         in
         {
-          home.file.".claude/skills/roger/SKILL.md".source = "${skills}/claude/roger/SKILL.md";
-          home.file.".agents/skills/roger/SKILL.md".source = "${skills}/codex/roger/SKILL.md";
+          home.file = builtins.listToAttrs (
+            builtins.concatMap
+              (name: [
+                {
+                  name = ".claude/skills/${name}/SKILL.md";
+                  value.source = "${skills}/claude/${name}/SKILL.md";
+                }
+                {
+                  name = ".agents/skills/${name}/SKILL.md";
+                  value.source = "${skills}/codex/${name}/SKILL.md";
+                }
+              ])
+              [
+                "roger-ssh"
+                "roger-sudo"
+                "roger-secrets"
+              ]
+          );
         };
 
       apps = forAllSystems (
