@@ -99,7 +99,7 @@ struct MainView: View {
                         ForEach(model.pendingSecrets) { request in
                             Button { model.selected = request.id } label: {
                                 VStack(alignment: .leading) {
-                                    Text(DisplayText.sanitize((request.itemName ?? "List item names") + " · " + request.hostId))
+                                    Text(DisplayText.sanitize(request.isDirectory ? request.targetDescription : (request.itemName ?? "List item names") + " · " + request.targetDescription))
                                     Text(request.id).font(.caption)
                                 }
                             }

@@ -30,9 +30,14 @@ type SecretIntentFields struct {
 // Construction checks syntax, not enrollment, time skew or authorization.
 type SecretIntent struct{ message, info []byte }
 
+// These signed selectors cannot collide with operator-chosen entry IDs.
+const OnlyVault = "@only"
+const VaultDirectory = "@vaults"
+
 // NewSecretIntent builds PRO-024 and the PRO-050 context without repairing input.
 func NewSecretIntent(f SecretIntentFields) (*SecretIntent, error) {
-	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(f.RequestID) || !identifier(f.RequesterID) || !identifier(f.HostID) || f.Audience == "offline" || !audience(f.Audience) || f.ExpiresAt < f.CreatedAt || f.ExpiresAt-f.CreatedAt < 30 || f.ExpiresAt-f.CreatedAt > 300 || !reason(f.Reason) || len(f.RecipientKey) != 32 {
+	validTarget := identifier(f.HostID) || f.HostID == OnlyVault || (f.HostID == VaultDirectory && f.ItemID == nil && f.ItemName == nil)
+	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(f.RequestID) || !identifier(f.RequesterID) || !validTarget || f.Audience == "offline" || !audience(f.Audience) || f.ExpiresAt < f.CreatedAt || f.ExpiresAt-f.CreatedAt < 30 || f.ExpiresAt-f.CreatedAt > 300 || !reason(f.Reason) || len(f.RecipientKey) != 32 {
 		return nil, ErrInvalid
 	}
 	id, name := "", ""

@@ -62,11 +62,42 @@ func wireSecret(r api.SecretRequest, audience string) wire.SecretIntentFields {
 	return wire.SecretIntentFields{RequestID: r.RequestID, Audience: audience, RequesterID: r.RequesterID, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Reason: r.Reason, HostID: r.HostID, RecipientKey: r.RecipientKey, ItemID: r.ItemID, ItemName: r.ItemName}
 }
 
+func TestVaultDirectoryCannotBeSubstitutedForItemList(t *testing.T) {
+	b := secretBroker(t)
+	b.server.pushSender = &fakePush{}
+	r, _ := b.secret(t, "a", false)
+	r.HostID = wire.VaultDirectory
+	r.Operation = api.VaultDirectoryOperation
+	submit := func() int {
+		return b.call(t, b.requester, "POST", "/v2/requests", encoded(t, r)).Code
+	}
+	if submit() != 400 {
+		t.Fatal("accepted substituted directory selector")
+	}
+	b.signSecret(t, &r)
+	r.Operation = api.VaultListOperation
+	if submit() != 400 {
+		t.Fatal("accepted inconsistent directory operation")
+	}
+	r.Operation = api.VaultDirectoryOperation
+	if submit() != 201 || len(b.server.pushQueue) != 0 {
+		t.Fatal("directory should queue without an approval notification")
+	}
+}
+
 func TestSecretQueueDurabilityPrivacyAndExpiry(t *testing.T) {
-	for _, item := range []bool{false, true} {
-		t.Run(map[bool]string{false: "list", true: "item"}[item], func(t *testing.T) {
+	for _, operation := range []string{"list", "item", "directory", "implicit"} {
+		t.Run(operation, func(t *testing.T) {
+			item := operation == "item"
 			b := secretBroker(t)
 			r, key := b.secret(t, "a", item)
+			switch operation {
+			case "directory":
+				r.HostID = wire.VaultDirectory
+			case "implicit":
+				r.HostID = wire.OnlyVault
+			}
+			b.signSecret(t, &r)
 			body := encoded(t, r)
 			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", body), 201)
 			requireCode(t, b.call(t, b.requester, "POST", "/v2/requests", body), 200)

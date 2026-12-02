@@ -25,7 +25,7 @@ private enum HistoryEntry: Identifiable {
             case .ssh(let request): request.account + " on " + request.hostId
             case .sudo(let request): request.invoker + " on " + request.hostId
             }
-        case .vault(let record): (record.request.itemName ?? "List item names") + " · " + record.request.hostId
+        case .vault(let record): record.request.isDirectory ? record.request.targetDescription : (record.request.itemName ?? "List item names") + " · " + record.request.targetDescription
         }
     }
     var kind: String {
@@ -33,6 +33,7 @@ private enum HistoryEntry: Identifiable {
         case .ssh(let record):
             if case .sudo = record.request { "sudo" }
             else { record.offline ? "SSH · historical file exchange" : "SSH" }
+        case .vault(let record) where record.request.isDirectory: "Vault discovery"
         case .vault(let record): record.request.itemId == nil ? "1Password list" : "1Password item"
         }
     }
@@ -188,7 +189,7 @@ struct HistoryView: View {
 
     @ViewBuilder private func vaultDetails(_ record: SecretHistoryRecord) -> some View {
         PlainValue(title: "Request ID", value: record.id)
-        PlainValue(title: "Vault entry", value: record.request.hostId)
+        PlainValue(title: "Vault entry", value: record.reviewedCredential?.entry.id ?? record.request.targetDescription)
         if let credential = record.reviewedCredential {
             PlainValue(title: "1Password vault ID", value: credential.entry.vaultID)
             PlainValue(title: "Token generation", value: credential.generation.uuidString)

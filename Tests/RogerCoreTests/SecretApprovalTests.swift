@@ -3,16 +3,21 @@ import Foundation
 import Testing
 @testable import RogerCore
 
-private func secretFixture(item: Bool = true) throws -> (SecretReview, Curve25519.KeyAgreement.PrivateKey, Data, [RequesterIdentity]) {
+private func signedSecretFixture(item: Bool, target: String) throws -> (SecretRequest, Curve25519.KeyAgreement.PrivateKey, Data, [RequesterIdentity]) {
     let identity = Curve25519.Signing.PrivateKey()
     let recipient = Curve25519.KeyAgreement.PrivateKey()
-    let fields = SecretIntentFields(requestId: String(repeating: "b", count: 32), audience: "https://broker.example", requesterId: "agent", createdAt: 1000, expiresAt: 1300, reason: "test", hostId: "vault", recipientKey: recipient.publicKey.rawRepresentation, itemId: item ? "item" : nil, itemName: item ? "Canary" : nil)
-    var body: [String: Any] = ["v": 1, "operation": item ? "vault-read" : "vault-list", "requestId": fields.requestId, "requesterId": fields.requesterId, "createdAt": 1000, "expiresAt": 1300, "reason": "test", "hostId": "vault", "recipientKey": fields.recipientKey.base64EncodedString(), "intentSignature": try identity.signature(for: SecretIntent(fields).message).base64EncodedString()]
+    let fields = SecretIntentFields(requestId: String(repeating: "b", count: 32), audience: "https://broker.example", requesterId: "agent", createdAt: 1000, expiresAt: 1300, reason: "test", hostId: target, recipientKey: recipient.publicKey.rawRepresentation, itemId: item ? "item" : nil, itemName: item ? "Canary" : nil)
+    var body: [String: Any] = ["v": 1, "operation": target == SecretIntent.vaultDirectory ? "vault-directory" : item ? "vault-read" : "vault-list", "requestId": fields.requestId, "requesterId": fields.requesterId, "createdAt": 1000, "expiresAt": 1300, "reason": "test", "hostId": target, "recipientKey": fields.recipientKey.base64EncodedString(), "intentSignature": try identity.signature(for: SecretIntent(fields).message).base64EncodedString()]
     if item { body["itemId"] = "item"; body["itemName"] = "Canary" }
     let data = try JSONSerialization.data(withJSONObject: body)
     let requesters = [RequesterIdentity(id: "agent", label: "Agent", publicKey: try SSHPublicKey(ed25519: identity.publicKey.rawRepresentation).text)]
+    return (try StrictJSON.decode(SecretRequest.self, from: data), recipient, data, requesters)
+}
+
+private func secretFixture(item: Bool = true) throws -> (SecretReview, Curve25519.KeyAgreement.PrivateKey, Data, [RequesterIdentity]) {
+    let (request, recipient, data, requesters) = try signedSecretFixture(item: item, target: "vault")
     let credential = VaultCredentialReference(entry: try VaultEntry(id: "vault", name: "Vault", vaultID: "vault-id"), generation: UUID())
-    let review = try SecretReview(request: StrictJSON.decode(SecretRequest.self, from: data), requesters: requesters, credential: credential, audience: fields.audience, serverTime: 1001, now: 1001)
+    let review = try SecretReview(request: request, requesters: requesters, credential: credential, audience: "https://broker.example", serverTime: 1001, now: 1001)
     return (review, recipient, data, requesters)
 }
 private actor SecretDisk: SecretDecisionStorage {
@@ -186,4 +191,42 @@ private struct ExpiringReader: VaultReading {
         try SecretReview(request: review.request, requesters: [], credential: alternate,
             audience: review.audience, serverTime: 1001, now: 1001)
     }
+}
+
+@Test func implicitVaultRequiresExactlyOneReviewedEntry() throws {
+    let (request, _, _, requesters) = try signedSecretFixture(item: true, target: SecretIntent.onlyVault)
+    let (explicit, _, _, _) = try secretFixture()
+    let credential = explicit.credential
+    func review(_ ids: Set<String>) throws -> SecretReview {
+        try SecretReview(request: request, requesters: requesters, credential: credential,
+                         audience: explicit.audience, serverTime: 1001, now: 1001, configuredIDs: ids)
+    }
+    #expect(try review(["vault"]).credential == credential)
+    for ids: Set<String> in [[], ["other"], ["vault", "other"]] {
+        #expect(throws: ApprovalError.policyRejected) { try review(ids) }
+    }
+}
+@Test func vaultDirectorySealsOnlyEntryIDsAndRetriesSameCiphertext() async throws {
+    let (request, key, _, requesters) = try signedSecretFixture(item: false, target: SecretIntent.vaultDirectory)
+    let origin = "https://broker.example"
+    func review(_ ids: [String]) throws -> VaultDirectory {
+        try VaultDirectory(request: request, requesters: requesters, audience: origin, serverTime: 1001,
+                                 now: 1001, entryIDs: ids)
+    }
+    let shown = try review(["staging", "build"])
+    #expect(try review([]).entryIDs.isEmpty)
+    #expect(throws: ApprovalError.unknownRequester) {
+        try VaultDirectory(request: request, requesters: [], audience: origin, serverTime: 1001, now: 1001, entryIDs: [])
+    }
+    #expect(throws: ApprovalError.expired) {
+        try VaultDirectory(request: request, requesters: requesters, audience: origin, serverTime: 1300, now: 1300, entryIDs: [])
+    }
+    let ledger = try SecretLedger(archive: .init(), storage: SecretDisk())
+    let record = try await ledger.releaseDirectory(shown, now: 1001)
+    let ciphertext = try #require(record.sealedResult)
+    let plain = try SealedSecret.open(ciphertext, request: request.fields(audience: origin), privateKey: key)
+    let object = try #require(JSONSerialization.jsonObject(with: plain) as? NSDictionary)
+    #expect(object.isEqual(to: ["v": 1, "vaults": ["build", "staging"]]))
+    #expect(try await ledger.releaseDirectory(review([]), now: 1002).sealedResult == ciphertext)
+    #expect(throws: (any Error).self) { try signedSecretFixture(item: true, target: SecretIntent.vaultDirectory) }
 }

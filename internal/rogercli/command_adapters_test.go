@@ -40,8 +40,8 @@ func parseAWSExecOptions(args []string, stderr io.Writer) (awsExecOptions, error
 
 func parseSecretOptions(args []string, stderr io.Writer) (secretOptions, error) {
 	var o secretOptions
-	if len(args) == 0 || (args[0] != "list" && args[0] != "exec") {
-		return o, errors.New("use secrets list or exec")
+	if len(args) == 0 || (args[0] != "vaults" && args[0] != "list" && args[0] != "exec") {
+		return o, errors.New("use secrets vaults, list or exec")
 	}
 	c := secretCommand(args[0], &o)
 	c.RunE = func(_ *cobra.Command, _ []string) error { return nil }

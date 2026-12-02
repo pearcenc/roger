@@ -30,7 +30,10 @@ them.
   destructive biometric changes for the recovery drill.
 - Exercise a registered requester listing and reading from each run-time vault
   entry with fresh Face ID, cancellation with no read/upload, denial for an
-  unknown or revoked requester and absence of approval-free catalog routes.
+  unknown or revoked requester and absence of approval-free item-catalog routes.
+  Check that an enrolled requester can list only Roger entry IDs without a prompt,
+  and that a single-vault item request still needs biometrics. Enroll a second
+  vault and confirm that omitting the entry ID then fails.
 - Observe whether the review distinguishes two synthetic items with the same
   name by item ID and vault, and identifies the full item projection being released.
 - Check whole-vault/synthetic boundaries and privacy without logging secrets.

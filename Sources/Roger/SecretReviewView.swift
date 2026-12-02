@@ -16,9 +16,12 @@ struct SecretReviewView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(request.itemId == nil ? "List 1Password item names" : "Release 1Password secret").font(.title2.bold())
-                PlainValue(title: "Vault entry", value: (review?.credential.entry.name ?? request.hostId) + " (" + request.hostId + ")")
+                Text(request.isDirectory ? "Roger vault entry IDs" : request.itemId == nil ? "List 1Password item names" : "Release 1Password secret").font(.title2.bold())
+                if !request.isDirectory {
+                    PlainValue(title: "Requested vault", value: request.targetDescription)
+                }
                 if let review {
+                    PlainValue(title: "Selected entry", value: review.credential.entry.name + " (" + review.credential.entry.id + ")")
                     PlainValue(title: "1Password vault ID", value: review.credential.entry.vaultID)
                     PlainValue(title: "Requester key", value: review.requesterFingerprint)
                 }
@@ -28,6 +31,8 @@ struct SecretReviewView: View {
                     if let id = request.itemId { PlainValue(title: "Item ID", value: id) }
                     Text("Approval releases the entire supported item, including notes and supported field values.")
                     Text("Released values stay valid until they are changed in 1Password.")
+                } else if request.isDirectory {
+                    Text("This requester asked for the configured Roger entry IDs.")
                 } else {
                     Text("Approval sends metadata for every item in this vault, including names, IDs and categories.")
                 }
@@ -36,7 +41,7 @@ struct SecretReviewView: View {
                     let now = UInt64(context.date.timeIntervalSince1970)
                     Text("Respond within \(request.expiresAt > now ? request.expiresAt - now : 0) seconds").foregroundStyle(.secondary)
                 }
-                if model.tokenStates[request.hostId]?.invalidated != false { Text("No usable token enrolled. Open Settings to enroll a token. You can deny this request.").foregroundStyle(.orange) }
+                if !request.isDirectory, (try? model.secretReview(request)) == nil { Text("Vault unavailable for this request. Check enrolled vaults in Settings or deny the request.").foregroundStyle(.orange) }
                 if !reviewIsCurrent, (try? model.secretReview(request)) != nil {
                     Button("Review current vault and requester") { review = try? model.secretReview(request) }
                 }

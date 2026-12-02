@@ -28,11 +28,15 @@ public struct SecretIntentFields: Codable, Sendable {
 /// PRO-024 secret intent and PRO-050 sealing context. Construction does not
 /// authorize a vault read; enrollment, clock and policy checks remain required.
 public struct SecretIntent: Sendable {
+    public static let onlyVault = "@only"
+    public static let vaultDirectory = "@vaults"
     public let message: Data
     public let sealingInfo: Data
     public init(_ f: SecretIntentFields) throws {
+        let validTarget = CertificateIntent.identifier(f.hostId) || f.hostId == Self.onlyVault ||
+            (f.hostId == Self.vaultDirectory && f.itemId == nil && f.itemName == nil)
         guard f.requestId.wholeMatch(of: /[0-9a-f]{32}/) != nil,
-              CertificateIntent.identifier(f.hostId), CertificateIntent.identifier(f.requesterId),
+              validTarget, CertificateIntent.identifier(f.requesterId),
               f.audience != "offline", CertificateIntent.audience(f.audience),
               f.expiresAt >= f.createdAt, (30...300).contains(f.expiresAt - f.createdAt),
               CertificateIntent.reason(f.reason), f.recipientKey.count == 32 else { throw WireError.invalid }

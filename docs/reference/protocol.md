@@ -244,7 +244,7 @@ The phone's connection to 1Password during an approved read is 1Password's own p
 ### 7.1 Creating and reading
 
 The operation member selects SSH issuance (`ssh`), sudo authentication
-(`sudo-auth`, section 7.3), an approved vault listing (`vault-list`), or an
+(`sudo-auth`, section 7.3), an automatic Roger entry-ID listing (`vault-directory`), an approved item listing (`vault-list`), or an
 approved item read (`vault-read`). It must agree with the strict shape and
 signed message.
 
@@ -514,8 +514,12 @@ A `vault-list` request names a vault entry and carries the recipient key and nei
 
 | ID | Requirement |
 | --- | --- |
-| PRO-043 | A `vault-read` request includes both `itemId` and `itemName`. A `vault-list` request omits both. The broker and phone reject mixtures and nulls. The two validated cases encode the corresponding distinct operation in the signed intent. Item names obey PRO-005. |
-| PRO-049 | A secret request names the local vault entry in `hostId` and carries the base64 of a fresh 32-byte X25519 public key. The requester retains its private half only in memory. The broker and phone reject mixed SSH and secret fields. |
+| PRO-043 | A `vault-read` request includes both `itemId` and `itemName`. A `vault-list` request omits both. The broker and phone reject mixtures and nulls. A `vault-directory` request omits both item members and uses the reserved `@vaults` target. The signed target and item fields distinguish the three operations. Item names obey PRO-005. |
+| PRO-049 | A secret request names the local vault entry or a reserved selector in `hostId` and carries the base64 of a fresh 32-byte X25519 public key. The requester retains its private half only in memory. The broker and phone reject mixed SSH and secret fields. |
+
+For `vault-list` and `vault-read`, the reserved target `@only` asks the phone to select its sole configured entry. The phone rejects zero or multiple entries, shows the selected identity on review, and checks the selection and token generation again on approval. Invalidated entries count toward the total and cannot be read. An explicit entry ID still selects that exact entry.
+
+For `vault-directory`, the phone verifies current requester enrollment, signature, audience and time before automatically sealing `{"v":1,"vaults":[...]}`. The array contains only sorted, unique Roger entry IDs and may be empty. This operation reads local configuration, uses the ordinary request deadline and ciphertext retry, and generates no approval notification. The phone must be polling the broker.
 
 ### 9.2 Sealing
 
@@ -537,7 +541,7 @@ aad     empty
 
 | ID | Requirement |
 | --- | --- |
-| PRO-050 | The phone MUST seal the plaintext of section 9.3 or 9.4 as above, to the `recipientKey` of the request whose intent it verified, with `info` built from that request's own fields. Every seal uses a fresh encapsulation. The requester opens the result with the matching private key and with `info` rebuilt from the request it sent, and discards a result that does not open. Opening proves that the result was sealed for this request's key, item, and vault entry. It does not prove who sealed it: base mode does not authenticate the sender, and no Roger signature covers a sealed result. |
+| PRO-050 | The phone MUST seal the directory in section 9.1 or the plaintext of section 9.3 or 9.4 as above, to the `recipientKey` of the request whose intent it verified, with `info` built from that request's own fields. Every seal uses a fresh encapsulation. The requester opens the result with the matching private key and with `info` rebuilt from the request it sent, and discards a result that does not open. Opening proves that the result was sealed for this request's key, item, and signed vault target. It does not prove who sealed it: base mode does not authenticate the sender, and no Roger signature covers a sealed result. |
 
 ### 9.3 List plaintext
 

@@ -25,6 +25,7 @@ import (
 )
 
 type secretOptions struct {
+	directory                 bool
 	vault, reason, name, item string
 	timeout                   time.Duration
 	bindings                  []secretBinding
@@ -39,16 +40,25 @@ var envPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var itemPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 func secretCommand(command string, o *secretOptions) *cobra.Command {
-	c := &cobra.Command{Use: command, Short: "Request a private vault " + command, ValidArgsFunction: cobra.NoFileCompletions}
-	if command == "exec" {
+	c := &cobra.Command{Use: command, ValidArgsFunction: cobra.NoFileCompletions}
+	switch command {
+	case "exec":
+		c.Short = "Run a command with fields from an approved item"
 		c.Use += " ITEM-ID -- COMMAND..."
 		c.Example = "roger secrets exec item-01 --vault infra --name 'Example item' --env SERVICE_TOKEN=credential -- ./deploy"
-	} else {
-		c.Example = "roger secrets list --vault infra --reason 'Find a deployment item'"
+	case "vaults":
+		o.directory = true
+		c.Short = "List Roger vault entry IDs configured on the phone"
+		c.Long = "List configured Roger vault entry IDs. Open Roger on the phone to answer automatically."
+		c.Example = "roger secrets vaults"
+	case "list":
+		c.Short = "List item IDs, names and categories in a vault"
+		c.Example = "roger secrets list --reason 'Find a deployment item'"
 	}
 	flags := c.Flags()
-	flags.StringVar(&o.vault, "vault", "", "vault entry ID")
-	_ = c.MarkFlagRequired("vault")
+	if !o.directory {
+		flags.StringVar(&o.vault, "vault", "", "Roger vault entry ID (optional with one configured vault)")
+	}
 	flags.StringVar(&o.reason, "reason", "", "requester-supplied reason")
 	flags.DurationVar(&o.timeout, "timeout", 300*time.Second, "request lifetime")
 	var envs, files []string
@@ -77,12 +87,12 @@ func secretCommand(command string, o *secretOptions) *cobra.Command {
 		if !validRequestText(o.reason) {
 			return errors.New("invalid --reason")
 		}
-		if o.vault != "" && !idPattern.MatchString(o.vault) {
+		if cmd.Flags().Changed("vault") && !idPattern.MatchString(o.vault) {
 			return errors.New("invalid --vault")
 		}
-		if command == "list" {
+		if command != "exec" {
 			if len(o.command) != 0 {
-				return errors.New("list takes no command")
+				return fmt.Errorf("%s takes no arguments", command)
 			}
 			return nil
 		}
@@ -117,10 +127,12 @@ func secretFields(r api.SecretRequest, audience string) wire.SecretIntentFields 
 
 func secretRequest(ctx context.Context, c config, root string, o secretOptions, out, stderr io.Writer, client *brokerClient) int {
 	fail := func(code int, err error) int { _, _ = fmt.Fprintln(stderr, "roger:", err); return code }
-	if !idPattern.MatchString(o.vault) {
-		return fail(1, errors.New("supply a valid --vault entry ID"))
-	}
 	vault := o.vault
+	if o.directory {
+		vault = wire.VaultDirectory
+	} else if vault == "" {
+		vault = wire.OnlyVault
+	}
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return fail(1, errors.New("recipient key generation failed"))
@@ -188,7 +200,12 @@ func secretRequest(ctx context.Context, c config, root string, o secretOptions, 
 	}
 	defer clear(plaintext)
 	if o.item == "" {
-		if err = validateSecretList(plaintext); err != nil {
+		if o.directory {
+			err = validateVaultDirectory(plaintext)
+		} else {
+			err = validateSecretList(plaintext)
+		}
+		if err != nil {
 			return fail(4, err)
 		}
 		if _, err = out.Write(plaintext); err != nil {
@@ -267,6 +284,22 @@ func required(data []byte, names ...string) error {
 	return nil
 }
 func validOverview(o secretOverview) bool { return itemPattern.MatchString(o.ID) && o.Category != "" }
+func validateVaultDirectory(data []byte) error {
+	var directory struct {
+		V      int      `json:"v"`
+		Vaults []string `json:"vaults"`
+	}
+	if api.Decode(data, &directory) != nil || required(data, "v", "vaults") != nil || directory.V != 1 {
+		return errSecretPlaintext
+	}
+	for i, id := range directory.Vaults {
+		if !idPattern.MatchString(id) || (i > 0 && id <= directory.Vaults[i-1]) {
+			return errSecretPlaintext
+		}
+	}
+	return nil
+}
+
 func validateSecretList(data []byte) error {
 	var list struct {
 		V     int              `json:"v"`
