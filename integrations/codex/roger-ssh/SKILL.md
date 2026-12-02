@@ -12,7 +12,7 @@ Do not construct commands from memory. Before the first Roger CLI operation in a
 session:
 
 1. Run `roger --version` and `roger --help`.
-2. Run `roger <command> --help` for the command being considered. 
+2. Run `roger <command> --help` for the command being considered.
 3. Treat that installed help as authoritative if it differs from this skill.
 4. Use `--config <file>` when the intended requester profile is not the default.
    If more than one profile could apply, identify the intended one without
