@@ -54,12 +54,6 @@ in
   roger = mkGoPackage {
     pname = "roger";
     description = "Requester CLI for Roger approvals";
-    postInstall = ''
-      for skill in roger-ssh roger-sudo roger-secrets; do
-        install -Dm444 ${../integrations/claude}/$skill/SKILL.md "$out/share/roger/skills/claude/$skill/SKILL.md"
-        install -Dm444 ${../integrations/codex}/$skill/SKILL.md "$out/share/roger/skills/codex/$skill/SKILL.md"
-      done
-    '';
   };
 
   roger-broker = mkGoPackage {

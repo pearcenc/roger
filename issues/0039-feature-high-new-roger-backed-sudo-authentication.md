@@ -180,8 +180,8 @@ certificate could grant unauthorized root access.
   routing on the pinned physical macOS host; software tests must not be reported as
   those observations.
 - Run `scripts/ci-go.sh`, `scripts/ci-swift.sh` and `scripts/check-docs.py`, plus a
-  maintained PAM/helper build and test entry point. Check the Claude and Codex
-  Roger skills against any affected public CLI help or behavior.
+  maintained PAM/helper build and test entry point. Check the integrator documentation
+  against any affected public CLI help or behavior.
 - Update architecture, design, protocol, command, audit, testing, reset/removal and
   deployment documentation with the implemented boundaries, normal sliding sudo
   timestamp limitation, certificate replay analysis, installation order and

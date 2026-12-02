@@ -23,33 +23,6 @@
         packages // { default = packages.roger; }
       );
 
-      homeManagerModules.roger-skills =
-        { pkgs, ... }:
-        let
-          requester = self.packages.${pkgs.stdenv.hostPlatform.system}.roger;
-          skills = "${requester}/share/roger/skills";
-        in
-        {
-          home.file = builtins.listToAttrs (
-            builtins.concatMap
-              (name: [
-                {
-                  name = ".claude/skills/${name}/SKILL.md";
-                  value.source = "${skills}/claude/${name}/SKILL.md";
-                }
-                {
-                  name = ".agents/skills/${name}/SKILL.md";
-                  value.source = "${skills}/codex/${name}/SKILL.md";
-                }
-              ])
-              [
-                "roger-ssh"
-                "roger-sudo"
-                "roger-secrets"
-              ]
-          );
-        };
-
       apps = forAllSystems (
         system:
         let
