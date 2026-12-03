@@ -85,9 +85,39 @@ enabling authentication. A user-writable Cellar is unsuitable for direct use.
 Use the actual versioned path in all host policy, and keep a Nix output rooted
 for as long as host policy refers to it.
 
+## nix-darwin activation
+
+The opt-in `darwinModules.roger-sudo` export renders the public settings,
+PAM stack, sudoers fragments, and dedicated launchd job from the Apple silicon
+packages in the same Roger flake. See the [nix-darwin installation guide](../install/sudo.md#install-with-nix-darwin)
+for enrollment, upgrades and removal.
+
+Activation checks the callback key against the public key derived from the
+listener’s local private key. It checks the root-owned bundle path and compares
+each staged artifact with the packaged build. The PAM module still verifies
+the embedded helper digest before spawning it. Identity creation and profile
+updates run under the requester UID. Root receives a bounded stream into a
+protected staging file and uses a hard link to publish the validated identity
+without replacing an existing key.
+
+Before adding either sudoers grant, activation asks the host sudo binary for
+existing effective authority, including group grants. It then inspects the same engine’s effective Defaults with a temporary
+deny-only rule. Custom plug-in policies, external sudoers
+sources, and Defaults whose effect cannot be established cause activation to
+refuse the grant. The host probe does not replace recovery testing. Agent
+policy is staged after the dedicated listener presents the pinned key. The
+module publishes it after nix-darwin updates the current generation and its
+garbage-collection root, following another listener and authority check. It
+revalidates allowlist paths after the links have switched and immediately
+before publishing the grant.
+Failures in later custom hooks or external wrappers are outside this
+publication sequence.
+Each publication uses a fresh root-controlled timestamp directory, including
+rollback to a previously installed bundle.
+
 ## Staging and recovery
 
-This feature requires explicit host setup. Verify the module loading and
+The manual path requires explicit host setup. Verify the module loading and
 service routing with the installed sudo, PAM and OpenSSH on a disposable
 macOS host or recovery-capable console before enabling agent access. See the
 open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger-backed-sudo-authentication.md).

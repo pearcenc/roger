@@ -1,0 +1,257 @@
+{
+  lib,
+  pkgs,
+  rogerPackages,
+}:
+let
+  evaluate =
+    system: overrides:
+    (lib.evalModules {
+      specialArgs.pkgs.stdenv.hostPlatform.system = system;
+      modules = [
+        (import ./roger-sudo.nix { inherit rogerPackages; })
+        {
+          options.system.activationScripts = lib.mkOption { type = lib.types.attrs; };
+          options.environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.package; };
+          options.services.openssh.extraConfig = lib.mkOption { type = lib.types.lines; };
+          config.services.rogerSudo = overrides;
+        }
+      ];
+    }).config.services.rogerSudo.candidate;
+  provision = {
+    enable = true;
+    agentUser = "agent";
+    brokerOrigin = "https://broker.example:443";
+    hostId = "test-mac";
+    requesterId = "test-mac-sudo";
+    phoneCA = lib.removeSuffix "\n" (builtins.readFile ../fixtures/ca.pub);
+    hostKey = lib.removeSuffix "\n" (builtins.readFile ../fixtures/leaf.pub);
+    requester = {
+      uid = 601;
+      gid = 601;
+    };
+    callback = {
+      uid = 602;
+      gid = 602;
+    };
+  };
+  darwin = evaluate "aarch64-darwin";
+  candidate = overrides: darwin (lib.recursiveUpdate provision overrides);
+  rejects =
+    overrides:
+    let
+      result = candidate overrides;
+    in
+    !(builtins.tryEval (builtins.deepSeq [ result.publicConfig result.agentSudoers ] true)).success;
+  disabled = evaluate "x86_64-linux" { };
+  provisioning = candidate { };
+  portChange = candidate { sshPort = 2225; };
+  caChange = candidate { phoneCA = provision.phoneCA + " fixture"; };
+  allowlist = {
+    agentAccess = {
+      mode = "allowlist";
+      commands = [
+        { path = "/usr/bin/true"; }
+        {
+          path = "/usr/bin/printf";
+          arguments = "-- name=value,role:agent";
+        }
+      ];
+    };
+  };
+  limited = candidate allowlist;
+  unlimited = candidate { agentAccess.mode = "unrestricted"; };
+  json = builtins.fromJSON provisioning.publicConfig;
+  switchFixture =
+    (lib.evalModules {
+      specialArgs.pkgs.stdenv.hostPlatform.system = "aarch64-darwin";
+      modules = [
+        (import ./roger-sudo.nix { inherit rogerPackages; })
+        {
+          options.system.activationScripts = lib.mkOption {
+            type = lib.types.attrsOf (
+              lib.types.submodule {
+                options.text = lib.mkOption { type = lib.types.lines; };
+              }
+            );
+          };
+          options.environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.package; };
+          options.services.openssh.extraConfig = lib.mkOption { type = lib.types.lines; };
+          config.system.activationScripts.script.text = ''
+            set -e
+            test "$1" != current-system
+            touch current-system
+            test "$1" != gcroot
+            touch gcroot
+          '';
+        }
+      ];
+    }).config.system.activationScripts.script.text;
+  # Replace the real installer with a publication marker. The fixture only
+  # exercises when nix-darwin calls the publication phase.
+  publishHook = builtins.unsafeDiscardStringContext ''/bin/bash ${./roger-sudo-activate.sh} publish-agent "$$"'';
+  syntheticSwitch =
+    lib.replaceStrings
+      [ publishHook ]
+      [
+        "test -f current-system && test -f gcroot && touch agent-grant"
+      ]
+      switchFixture;
+  revision = policy: policy.launchd.EnvironmentVariables.ROGER_SUDO_POLICY_REVISION;
+in
+assert lib.hasInfix publishHook (builtins.unsafeDiscardStringContext switchFixture);
+assert disabled == null;
+assert !(builtins.tryEval (evaluate "x86_64-linux" provision)).success;
+assert provisioning.agentSudoers == "";
+assert json.sshPort == 2224 && json.timeoutSeconds == 120;
+assert provisioning.principals == "test-mac:sudo-auth:_roger_callback\n";
+assert provisioning.ordinarySSH == "DenyUsers _roger_request _roger_callback\n";
+assert lib.hasInfix "ListenAddress 127.0.0.1\n" provisioning.sshd;
+assert lib.hasInfix "AuthorizedKeysFile none\n" provisioning.sshd;
+assert lib.hasInfix "ExposeAuthInfo yes\n" provisioning.sshd;
+assert lib.hasInfix "auth      required ${provisioning.bundleRoot}/libexec/roger/pam_roger.so\n"
+  provisioning.pam;
+assert
+  provisioning.callbackSudoers
+  == ''_roger_callback ALL=(root) NOPASSWD: ${provisioning.bundleRoot}/libexec/roger/roger-pam ""''
+  + "\n";
+assert revision provisioning != revision portChange && revision provisioning != revision caChange;
+assert lib.hasInfix
+  "pam_service=roger-sudo, pam_login_service=roger-sudo, pam_askpass_service=roger-sudo\n"
+  limited.agentSudoers;
+assert lib.hasInfix
+  "pam_ruser, noninteractive_auth, timestamp_type=tty, timestamp_timeout=5, passwd_tries=1\n"
+  limited.agentSudoers;
+assert lib.hasSuffix
+  ''agent ALL=(root) PASSWD: /usr/bin/true "", /usr/bin/printf -- name\=value\,role\:agent''
+  (lib.removeSuffix "\n" limited.agentSudoers);
+assert lib.hasSuffix "agent ALL=(ALL:ALL) PASSWD: ALL\n" unlimited.agentSudoers;
+assert lib.hasInfix "timestamp_timeout=0"
+  (candidate (allowlist // { sudoTimestampMinutes = 0; })).agentSudoers;
+assert
+  (builtins.fromJSON (candidate { approvalTimeoutSeconds = 30; }).publicConfig).timeoutSeconds == 30;
+assert
+  (builtins.fromJSON (candidate { approvalTimeoutSeconds = 300; }).publicConfig).timeoutSeconds
+  == 300;
+assert lib.all rejects [
+  { approvalTimeoutSeconds = 29; }
+  { approvalTimeoutSeconds = 301; }
+  { sudoTimestampMinutes = -1; }
+  { sshPort = 0; }
+  { sshPort = 65536; }
+  { brokerOrigin = "https://broker.example/path"; }
+  { brokerOrigin = "https://user@broker.example"; }
+  { brokerOrigin = "https://broker.example?"; }
+  { hostKey = null; }
+  { agentUser = "root"; }
+  { agentUser = "_roger_callback"; }
+  { callback.uid = 601; }
+  { requester.gid = 602; }
+  { requester.uid = null; }
+  { agentAccess.mode = "allowlist"; }
+  { agentAccess.commands = [ { path = "/usr/bin/true"; } ]; }
+  {
+    agentAccess = {
+      mode = "allowlist";
+      commands = [ { path = "/usr/bin/"; } ];
+    };
+  }
+  {
+    agentAccess = {
+      mode = "allowlist";
+      commands = [ { path = "/usr/bin/../bin/true"; } ];
+    };
+  }
+  {
+    agentAccess = {
+      mode = "allowlist";
+      commands = [
+        {
+          path = "/usr/bin/true";
+          arguments = "*";
+        }
+      ];
+    };
+  }
+  {
+    agentAccess = {
+      mode = "allowlist";
+      commands = [
+        {
+          path = "/usr/bin/true";
+          arguments = ''""'';
+        }
+      ];
+    };
+  }
+];
+pkgs.runCommand "roger-sudo-policy-check" { } ''
+  policy_awk=${if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/awk" else "awk"}
+  cat > listing <<'EOF'
+  Matching Defaults entries for agent on test-mac:
+      env_reset, !log_allowed, env_keep+="SSH_AUTH_SOCK LC_* /fixture", secure_path=/usr/bin:/bin, lecture_file=/etc/sudo-lecture
+
+  User agent may run the following commands on test-mac:
+
+  Sudoers entry: /private/etc/sudoers.d/39-roger-sudo-inspect
+      RunAsUsers: ALL
+      RunAsGroups: ALL
+      Commands:
+      !ALL
+  EOF
+
+  "$policy_awk" -f ${./roger-sudo-defaults.awk} listing
+  sed 's/env_reset, /!authenticate, /' listing > rejected
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  sed 's/User agent/Runas and Command-specific defaults for agent:\n    Defaults!\/usr\/bin\/true !authenticate\n\nUser agent/' listing > rejected
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  sed 's/!ALL/ALL/' listing > rejected
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  sed '/!ALL/p' listing > rejected
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  for phase in current-system gcroot success; do
+    mkdir "$phase-case"
+    (
+      cd "$phase-case"
+      if bash ${pkgs.writeText "roger-sudo-switch-fixture" syntheticSwitch} "$phase"; then
+        test "$phase" = success
+        test -f agent-grant
+      else
+        test "$phase" != success
+        test ! -e agent-grant
+      fi
+    )
+  done
+  (
+    source ${./roger-sudo-activate.sh}
+    fixture=$(pwd -P)/generation-fixture
+    state=$fixture/state
+    candidate=$fixture/candidate
+    grant=$fixture/agent-grant
+    mkdir -p "$state" "$candidate" "$fixture/old/bin" "$fixture/new/bin/tool"
+    touch "$fixture/old/bin/tool"
+    chmod 755 "$fixture/old/bin/tool"
+    ln -s old "$fixture/current-system"
+    printf '%s\n' "$fixture/current-system/bin/tool" > "$candidate/commands"
+    touch "$state/pending-agent"
+
+    # The sandbox owns the fixture and can't install a root-owned grant.
+    # Keep the real link traversal and file-type checks.
+    metadata() { :; }
+    publish() { cp "$1" "$2"; }
+    validate_allowlist
+    rm "$fixture/current-system"
+    ln -s new "$fixture/current-system"
+    if (publish_agent_grant) > rejected 2>&1; then exit 1; fi
+    grep -F "expected an executable at $fixture/current-system/bin/tool" rejected
+    test ! -e "$grant"
+    test -f "$state/pending-agent"
+
+    rm "$fixture/current-system"
+    ln -s old "$fixture/current-system"
+    publish_agent_grant
+    test -f "$grant"
+    test ! -e "$state/pending-agent"
+  )
+  touch "$out"
+''

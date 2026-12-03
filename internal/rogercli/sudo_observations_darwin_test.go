@@ -147,6 +147,34 @@ func TestSudoDoctorReadOnlyEnrollment(t *testing.T) {
 	}
 }
 
+func TestSudoListenerConfigFromLaunchd(t *testing.T) {
+	const current = "/private/etc/roger-pam/sshd_config"
+	const legacy = "/etc/roger-sudo/sshd_config"
+	job := func(args ...string) string {
+		return "system/com.pearcenc.roger-sudo-sshd = {\n" +
+			"\tstate = running\n\tprogram = /usr/sbin/sshd\n\targuments = {\n\t\t" +
+			strings.Join(args, "\n\t\t") + "\n\t}\n}\n"
+	}
+	for _, test := range []struct{ name, listing, want string }{
+		{"module", job("/usr/sbin/sshd", "-D", "-e", "-f", current), current},
+		{"legacy", job("/usr/sbin/sshd", "-D", "-f", legacy), legacy},
+		{"missing arguments", "program = /usr/sbin/sshd\n", ""},
+		{"missing config", job("/usr/sbin/sshd", "-D", "-f"), ""},
+		{"relative config", job("/usr/sbin/sshd", "-D", "-f", "sshd_config"), ""},
+		{"duplicate config", job("/usr/sbin/sshd", "-f", current, "-f", legacy), ""},
+		{"command-line override", job("/usr/sbin/sshd", "-f", current, "-o", "PermitTTY=yes"), ""},
+		{"different argv0", job("/usr/bin/false", "-f", current), ""},
+		{"mismatched program", strings.Replace(job("/usr/sbin/sshd", "-f", current), "program = /usr/sbin/sshd", "program = /usr/bin/false", 1), ""},
+		{"missing program", strings.Replace(job("/usr/sbin/sshd", "-f", current), "\tprogram = /usr/sbin/sshd\n", "", 1), ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := listenerConfigPath(test.listing); got != test.want {
+				t.Fatalf("listenerConfigPath = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestSudoEffectiveListenerRestrictions(t *testing.T) {
 	_, ca, err := keyPEM()
 	if err != nil {

@@ -330,6 +330,7 @@ func callbackShellContents(shell, helper string, data []byte) string {
 func observeListener(ctx context.Context, r *sudoReport, c pamroger.Settings, helper string) {
 	const service = "system/com.pearcenc.roger-sudo-sshd"
 	output, err := commandOutput(ctx, "/bin/launchctl", "print", service)
+	configPath := ""
 	if err != nil {
 		state := "unknown"
 		var exit *exec.ExitError
@@ -337,10 +338,13 @@ func observeListener(ctx context.Context, r *sudoReport, c pamroger.Settings, he
 			state = "problem"
 		}
 		r.check("launchd", state, "Inspect launchctl print "+service+" as an administrator.")
-	} else if strings.Contains(output, "state = running") {
-		r.check("launchd", "observed", "Service reports running.")
 	} else {
-		r.check("launchd", "problem", "Service is loaded but does not report running.")
+		configPath = listenerConfigPath(output)
+		if strings.Contains(output, "state = running") {
+			r.check("launchd", "observed", "Service reports running.")
+		} else {
+			r.check("launchd", "problem", "Service is loaded but does not report running.")
+		}
 	}
 	dial := net.Dialer{Timeout: time.Second}
 	conn, err := dial.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(c.SSHPort))))
@@ -354,12 +358,63 @@ func observeListener(ctx context.Context, r *sudoReport, c pamroger.Settings, he
 		conn.Close()
 		r.check("listener TCP", "observed", "Loopback TCP accepted a connection; SSH authentication was not attempted.")
 	}
-	output, err = commandOutput(ctx, "/usr/sbin/sshd", "-T", "-f", "/etc/roger-sudo/sshd_config", "-C", "user="+c.CallbackAccount+",host=localhost,addr=127.0.0.1")
+	if configPath == "" {
+		r.check("listener policy", "unknown", "Identify the listener config from the loaded launchd job.")
+		return
+	}
+	output, err = commandOutput(ctx, "/usr/sbin/sshd", "-T", "-f", configPath, "-C", "user="+c.CallbackAccount+",host=localhost,addr=127.0.0.1")
 	if err != nil {
 		r.check("listener policy", "unknown", "Inspect sshd -T with the callback account and the installed listener config as an administrator.")
 		return
 	}
 	r.check("listener policy", listenerPolicy(output, c, helper), "Check loopback binding, certificate trust, callback principal, forced command and SSH restrictions.")
+}
+
+// listenerConfigPath recognizes the dedicated job's executable and sshd
+// arguments. Other executables or flags could change the effective policy.
+func listenerConfigPath(output string) string {
+	const sshd = "/usr/sbin/sshd"
+	var program string
+	var arguments []string
+	inArguments := false
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "arguments = {":
+			if inArguments || arguments != nil {
+				return ""
+			}
+			arguments = []string{}
+			inArguments = true
+		case inArguments && line == "}":
+			inArguments = false
+		case inArguments:
+			arguments = append(arguments, line)
+		case strings.HasPrefix(line, "program = "):
+			if program != "" {
+				return ""
+			}
+			program = strings.TrimPrefix(line, "program = ")
+		}
+	}
+	if program != sshd || inArguments || len(arguments) == 0 || arguments[0] != sshd {
+		return ""
+	}
+	var path string
+	for i := 1; i < len(arguments); i++ {
+		switch arguments[i] {
+		case "-D", "-e":
+		case "-f":
+			i++
+			if path != "" || i == len(arguments) || !filepath.IsAbs(arguments[i]) {
+				return ""
+			}
+			path = arguments[i]
+		default:
+			return ""
+		}
+	}
+	return path
 }
 
 func listenerPolicy(output string, c pamroger.Settings, helper string) string {

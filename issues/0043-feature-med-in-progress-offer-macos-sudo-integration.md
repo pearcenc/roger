@@ -6,7 +6,9 @@
 
 ## What happens
 
-Roger ships a PAM bundle with a fixed-action callback shell and a [manual macOS setup procedure](../docs/design/sudo.md#staging-and-recovery). A nix-darwin deployment must coordinate two locked service accounts, a protected copy of the PAM bundle, requester enrollment, three sudo PAM routes, and a dedicated loopback sshd job. The reference deployment restarts the listener when its callback shell changes. A port-only change leaves its launchd job definition unchanged.
+Roger ships a PAM bundle with a fixed-action callback shell and a [manual macOS setup procedure](../docs/design/sudo.md#staging-and-recovery). A nix-darwin deployment must coordinate two locked service accounts, a protected copy of the PAM bundle, requester enrollment, three sudo PAM routes, and a dedicated loopback sshd job. The reference deployment restarts the listener when its callback shell changes. A port-only change leaves its launchd job definition unchanged. The
+first-party module renders a revision from the bundle and listener policy and
+restarts the dedicated listener while the managed grants are withdrawn.
 
 ## Why it matters
 
@@ -32,7 +34,7 @@ Integrators have to keep privileged paths, account shells, sudoers, PAM and sshd
 
 - Validate public inputs, account collisions and protected paths before changing live policy. Provision distinct password-disabled service accounts with no interactive shell. Apply the boundary in #0042. Generate and validate requester-owned state under the requester UID. Transfer newly generated identity bytes through a bounded private channel to root-controlled staging, validate the key and publish atomically without replacing an existing identity. Root must never create, read, chmod, chown, or rename files by name inside requester-writable directories. Validate and reuse an existing identity at the protected standard path. Update the private registration profile under the requester UID and keep private material out of the Nix store and logs.
 - Document a two-step rollout. Provision with agent access disabled, then run the existing `roger register` as the dedicated requester. Compare the printed fingerprint with the phone enrollment before approving. Check effective policy and recovery access before explicitly enabling the agent grant. Build and evaluation have no activation effects.
-- Stage and validate sudoers and sshd policy before publication. Before first enablement or a change in agent authority, including a wider allowlist, unrestricted access, or rollback to a broader grant, quiesce agent sudo and let in-flight authentication finish or expire. Then invalidate all sudo timestamp records for the affected agent across terminals and parent-process contexts before publishing the new grant. If invalidation or activation fails, keep the new grant disabled. Follow the same staging order during bundle upgrades. Apply the bundle, callback shell, PAM configuration, proof grant and listener as a matched set. Restart and verify the listener before re-enabling agent access. Preserve the enrolled identity when the deployment's requester remains the same. Document disablement and removal, including timestamp invalidation and explicit operator revocation or deletion of retained enrollment state. Keep migration of any particular downstream deployment in that deployment's configuration.
+- Stage and validate sudoers and sshd policy before publication. Before first enablement or a change in agent authority, including a wider allowlist, unrestricted access, or rollback to a broader grant, quiesce agent sudo and let in-flight authentication finish or expire. Then invalidate all sudo timestamp records for the affected agent across terminals and parent-process contexts before publishing the new grant. Keep the new grant disabled if invalidation or any built-in activation step through the generation-link updates fails. Follow the same staging order during bundle upgrades. Apply the bundle, callback shell, PAM configuration, proof grant and listener as a matched set. Restart and verify the listener before re-enabling agent access. Preserve the enrolled identity when the deployment's requester remains the same. Document disablement and removal, including timestamp invalidation and explicit operator revocation or deletion of retained enrollment state. Keep migration of any particular downstream deployment in that deployment's configuration.
 
 ### Acceptance checks
 
@@ -42,3 +44,28 @@ Integrators have to keep privileged paths, account shells, sudoers, PAM and sshd
 - Warm the agent’s timestamps in two terminals under an allowlist. Switch to unrestricted access and verify each terminal requires a fresh approval before its first newly authorized command executes. Repeat for a wider allowlist and a rollback to broader authority. Interrupt activation after the old grant is disabled and verify the new grant stays unavailable. In a separate fixture with a conflicting inherited grant, verify activation reports the conflict and refuses to enable the new policy.
 
 Record the OS, sudo and OpenSSH versions for the live checks. Keep the broader physical-host checks tracked in #0039.
+
+### Live validation pending
+
+Run the acceptance scenarios above from a disposable or recovery-capable Apple
+silicon Mac. Record macOS, Apple sudo and OpenSSH versions and the nix-darwin
+revision. Check these implementation boundaries explicitly.
+
+- Verify ordinary SSH rejects both service accounts, the dedicated listener
+  accepts the locked callback account only with the reserved certificate
+  principal, and the independent administrator retains ordinary console sudo
+  during an activation failure and a stopped-listener test.
+- Check the host sudo engine and reporting of effective Defaults with direct and
+  inherited conflicts, including a command-bound authentication override.
+  Confirm refusal happens before an agent grant is installed.
+- Verify `sudo -K` and the fresh timestamp directory across two terminal
+  sessions and a nonterminal parent-process context. Exercise wider allowlists,
+  unrestricted access, and rollback to broader authority. Interrupt a switch
+  after withdrawal and confirm a retry preserves the enrollment and performs a
+  cold approval. Verify a failure updating the current generation or its GC
+  root leaves the staged grant inactive. Check that an allowlist entry reached
+  through the current generation is revalidated after the link switches.
+  Later custom hooks or wrapper failures can be reported after publication.
+- Check first provisioning, repeated activation, pinned host-key mismatch,
+  protected path and account collisions, and disablement before removing the
+  module import. Physical enrollment and recovery remain operator-run checks.

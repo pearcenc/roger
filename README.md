@@ -46,7 +46,7 @@ nix build .#roger-broker -o result-broker
 nix build .#roger-pam -o result-pam     # Apple silicon macOS only
 ```
 
-The binaries are `result-roger/bin/roger` and `result-broker/bin/roger-broker`. The PAM module, helper and callback shell are in `result-pam/libexec/roger/`. Another flake can use `inputs.roger.url = "github:pearcenc/roger";` and select `inputs.roger.packages.${system}.roger`, `.roger-broker` or the Darwin `.roger-pam` package. The default package is the requester.
+The binaries are `result-roger/bin/roger` and `result-broker/bin/roger-broker`. The PAM module, helper and callback shell are in `result-pam/libexec/roger/`. Another flake can use `inputs.roger.url = "github:pearcenc/roger";` and select `inputs.roger.packages.${system}.roger`, `.roger-broker` or the Darwin `.roger-pam` package. The default package is the requester. Apple silicon nix-darwin configurations can import `darwinModules.roger-sudo`. See the [sudo installation guide](docs/install/sudo.md#install-with-nix-darwin).
 
 ## Build and sign the iPhone app
 

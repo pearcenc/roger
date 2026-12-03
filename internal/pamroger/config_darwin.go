@@ -79,6 +79,25 @@ func ParseSettings(body []byte) (Settings, error) {
 	return c, nil
 }
 
+// CheckInstallSettings validates a staged first-party configuration without
+// opening any of the installed configuration or requester identity files.
+func CheckInstallSettings(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return errConfig
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, 8193))
+	if err != nil || len(body) > 8192 {
+		return errConfig
+	}
+	settings, err := ParseSettings(body)
+	if err != nil || settings.host.Type() != ssh.KeyAlgoED25519 {
+		return errConfig
+	}
+	return nil
+}
+
 // Each ancestor must be root-owned and non-writable to other users. These
 // absolute paths intentionally avoid the macOS /etc and /var symlinks.
 func protectedDir(path string) error {

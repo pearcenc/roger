@@ -29,7 +29,12 @@ access must be available. Linux can verify Go-produced fixtures with
 `./fixtures/generate.sh --check --producer go`; macOS verifies both producers.
 
 `./scripts/ci-nix.sh` checks formatting and evaluates the three flake systems.
-It builds the requester and broker on the current platform and the PAM bundle
+The policy evaluation fixture covers the disabled, provisioning, allowlist and
+unrestricted macOS sudo configurations using synthetic inputs. It checks the
+rendered PAM and sudoers policies, listener settings, the launchd revision
+after a port or trust change, and the fail-closed sudo Defaults parser. Host activation checks are tracked in
+[issue #0043](../../issues/0043-feature-med-in-progress-offer-macos-sudo-integration.md).
+The script builds the requester and broker on the current platform and the PAM bundle
 on macOS, checks their release versions and the packaged callback shell, and
 builds the requester from a clean downstream flake with a shared Nixpkgs input.
 The CI jobs use the trusted Linux and macOS runners with Nix available.
