@@ -105,7 +105,11 @@ existing effective authority, including group grants. It then inspects the same 
 deny-only rule. Custom plug-in policies, external sudoers
 sources, and Defaults whose effect cannot be established cause activation to
 refuse the grant. The host probe does not replace recovery testing. Agent
-policy is published only after the dedicated listener presents the pinned key.
+policy is staged after the dedicated listener presents the pinned key. The
+module publishes it after nix-darwin updates the current generation and its
+garbage-collection root, following another listener and authority check.
+Failures in later custom hooks or external wrappers are outside this
+publication sequence.
 Each publication uses a fresh root-controlled timestamp directory, including
 rollback to a previously installed bundle.
 

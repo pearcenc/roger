@@ -301,7 +301,7 @@ check_sudo_defaults() {
     visudo -c -q -f "$stage/inspection"
     publish "$stage/inspection" "$inspection" 440
     for name in "$@"; do
-        if ! /usr/bin/sudo -n -ll -U "$name" | awk -f "$candidate/sudo-defaults.awk"; then
+        if ! /usr/bin/sudo -n -ll -U "$name" | /usr/bin/awk -f "$candidate/sudo-defaults.awk"; then
             fail "cannot establish safe effective sudo Defaults for $name"
         fi
     done
@@ -455,8 +455,12 @@ install_policy() {
     visudo -c -q -f "$stage/agent"
     printf '%s %s %s\n' "$agent" "$agent_uid" "$epoch" > "$stage/active"
     publish "$stage/active" "$state/active" 600
-    publishing_agent=true
-    publish "$stage/agent" "$grant" 440
+    publish "$stage/agent" "$state/pending-agent" 600
+}
+
+check_activation_lock() {
+    regular "$state/activation.lock/pid"
+    [[ $(cat "$state/activation.lock/pid") == "$owner" ]] || fail "activation lock belongs to another switch"
 }
 
 [[ $EUID == 0 && "$owner" =~ ^[1-9][0-9]*$ ]] || fail "requires root activation"
@@ -479,6 +483,7 @@ case "$action" in
         ensure_directory "$state" 755
         lock_activation
         quiesce
+        remove_file "$state/pending-agent"
         remove_file "$inspection"
         stop_listener
         if present "$state/accounts"; then
@@ -493,14 +498,36 @@ case "$action" in
         remove_file "$proof"
         ;;
     finish)
-        regular "$state/activation.lock/pid"
-        [[ $(cat "$state/activation.lock/pid") == "$owner" ]] || fail "activation lock belongs to another switch"
+        check_activation_lock
         if [[ -n "$candidate" ]]; then
             ensure_directory "$settings" 755
             install_policy
         else
             remove_file "$pam"
             remove_file "$plist"
+        fi
+        ;;
+    publish-agent)
+        check_activation_lock
+        if present "$state/pending-agent"; then
+            regular "$state/pending-agent"
+            regular "$state/active"
+            read -r staged_agent staged_uid staged_epoch < "$state/active"
+            [[ "$staged_agent" == "$agent" && $(id -u "$agent") == "$staged_uid" ]] ||
+                fail "agent identity changed before grant publication"
+            # Recheck the listener and the agent's effective policy after the
+            # remaining nix-darwin activation steps and before publishing.
+            verify_listener
+            no_external_grant "$agent"
+            stage=$(mktemp -d "$settings/.stage.XXXXXX")
+            trap 'cleanup_switch "$?"' EXIT
+            trap 'exit 1' HUP INT TERM
+            check_sudo_defaults "$agent"
+            rm -rf "$stage"
+            stage=
+            publishing_agent=true
+            publish "$state/pending-agent" "$grant" 440
+            remove_file "$state/pending-agent"
         fi
         unlock_activation
         ;;

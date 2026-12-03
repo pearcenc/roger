@@ -77,7 +77,11 @@ and accepts zero for fresh approval on every invocation.
 Use the independent administrator for each switch. The module removes the old
 agent grant, waits for in-flight sudo processes, and invalidates the old
 credentials. It stages a versioned bundle and verifies the restarted listener
-before publishing the new agent grant with a fresh timestamp directory.
+before staging the new agent grant with a fresh timestamp directory. The
+module publishes the grant after nix-darwin updates the current generation
+and its garbage-collection root. A failure in a later custom hook or an
+external switch wrapper can still leave the grant active. To withdraw it,
+switch from the independent administrator’s session with agent access disabled.
 Older bundles remain available for rollback. A change to a wider grant or a
 rollback to wider authority starts with a cold timestamp. An interrupted
 switch can leave agent sudo unavailable. Retry from the independent

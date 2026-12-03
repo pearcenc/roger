@@ -62,8 +62,44 @@ let
   limited = candidate allowlist;
   unlimited = candidate { agentAccess.mode = "unrestricted"; };
   json = builtins.fromJSON provisioning.publicConfig;
+  switchFixture =
+    (lib.evalModules {
+      specialArgs.pkgs.stdenv.hostPlatform.system = "aarch64-darwin";
+      modules = [
+        (import ./roger-sudo.nix { inherit rogerPackages; })
+        {
+          options.system.activationScripts = lib.mkOption {
+            type = lib.types.attrsOf (
+              lib.types.submodule {
+                options.text = lib.mkOption { type = lib.types.lines; };
+              }
+            );
+          };
+          options.environment.systemPackages = lib.mkOption { type = lib.types.listOf lib.types.package; };
+          options.services.openssh.extraConfig = lib.mkOption { type = lib.types.lines; };
+          config.system.activationScripts.script.text = ''
+            set -e
+            test "$1" != current-system
+            touch current-system
+            test "$1" != gcroot
+            touch gcroot
+          '';
+        }
+      ];
+    }).config.system.activationScripts.script.text;
+  # Replace the real installer with a publication marker. The fixture only
+  # exercises when nix-darwin calls the publication phase.
+  publishHook = builtins.unsafeDiscardStringContext ''/bin/bash ${./roger-sudo-activate.sh} publish-agent "$$"'';
+  syntheticSwitch =
+    lib.replaceStrings
+      [ publishHook ]
+      [
+        "test -f current-system && test -f gcroot && touch agent-grant"
+      ]
+      switchFixture;
   revision = policy: policy.launchd.EnvironmentVariables.ROGER_SUDO_POLICY_REVISION;
 in
+assert lib.hasInfix publishHook (builtins.unsafeDiscardStringContext switchFixture);
 assert disabled == null;
 assert !(builtins.tryEval (evaluate "x86_64-linux" provision)).success;
 assert provisioning.agentSudoers == "";
@@ -150,9 +186,10 @@ assert lib.all rejects [
   }
 ];
 pkgs.runCommand "roger-sudo-policy-check" { } ''
+  policy_awk=${if pkgs.stdenv.hostPlatform.isDarwin then "/usr/bin/awk" else "awk"}
   cat > listing <<'EOF'
   Matching Defaults entries for agent on test-mac:
-      env_reset, env_keep+="SSH_AUTH_SOCK LC_*", secure_path=/usr/bin:/bin
+      env_reset, !log_allowed, env_keep+="SSH_AUTH_SOCK LC_* /fixture", secure_path=/usr/bin:/bin, lecture_file=/etc/sudo-lecture
 
   User agent may run the following commands on test-mac:
 
@@ -163,14 +200,27 @@ pkgs.runCommand "roger-sudo-policy-check" { } ''
       !ALL
   EOF
 
-  awk -f ${./roger-sudo-defaults.awk} listing
+  "$policy_awk" -f ${./roger-sudo-defaults.awk} listing
   sed 's/env_reset, /!authenticate, /' listing > rejected
-  if awk -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
   sed 's/User agent/Runas and Command-specific defaults for agent:\n    Defaults!\/usr\/bin\/true !authenticate\n\nUser agent/' listing > rejected
-  if awk -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
   sed 's/!ALL/ALL/' listing > rejected
-  if awk -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
   sed '/!ALL/p' listing > rejected
-  if awk -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  if "$policy_awk" -f ${./roger-sudo-defaults.awk} rejected; then exit 1; fi
+  for phase in current-system gcroot success; do
+    mkdir "$phase-case"
+    (
+      cd "$phase-case"
+      if bash ${pkgs.writeText "roger-sudo-switch-fixture" syntheticSwitch} "$phase"; then
+        test "$phase" = success
+        test -f agent-grant
+      else
+        test "$phase" != success
+        test ! -e agent-grant
+      fi
+    )
+  done
   touch "$out"
 ''

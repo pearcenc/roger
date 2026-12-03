@@ -228,8 +228,11 @@ the current account.
 
 `roger sudo doctor` adds readable service-account IDs and shells, the PAM bundle
 and embedded helper digest, listener configuration, launchd state, loopback TCP
-and broker HTTPS probes. Where identity permissions permit it, doctor signs a
-read-only broker enrollment lookup. Each check reports `observed`, `problem` or
+and broker HTTPS probes. Doctor reads the listener’s `sshd` configuration path
+from the loaded launchd job. If the job or its arguments cannot be inspected,
+it reports the listener policy as unknown. Where identity permissions permit
+it, doctor signs a read-only broker enrollment lookup. Each check reports
+`observed`, `problem` or
 `unknown` and can suggest an administrator inspection. Both commands accept
 `--json` and exit 0 for a completed report, including incomplete or negative
 findings. Inspect the fields before taking action. CLI errors exit 1.

@@ -1,11 +1,11 @@
 # Inspect the C-locale long listing from Apple's sudo. The only sudoers
 # entry should be the temporary deny-all rule. Unknown listing forms fail.
 function safe_default(option) {
-    return option ~ /^!?(always_set_home|set_home|env_reset|mail_badpass|use_pty|insults|ignore_dot)$/ ||
-           option ~ /^(env_keep|env_delete|env_check)[+-]?=("[A-Za-z0-9_ *?./%+-]+"|[A-Za-z0-9_*?./%+-]+)$/ ||
-           option ~ /^secure_path=("[A-Za-z0-9_./:+-]+"|[A-Za-z0-9_./:+-]+)$/ ||
+    return option ~ /^!?(always_set_home|set_home|env_reset|mail_badpass|use_pty|insults|ignore_dot|log_allowed)$/ ||
+           option ~ /^(env_keep|env_delete|env_check)[+-]?=("[A-Za-z0-9_ *?.\/%+-]+"|[A-Za-z0-9_*?.\/%+-]+)$/ ||
+           option ~ /^secure_path=("[A-Za-z0-9_.\/:+-]+"|[A-Za-z0-9_.\/:+-]+)$/ ||
            option ~ /^lecture=(always|once|never)$/ ||
-           option ~ /^lecture_file=("[A-Za-z0-9_./+-]+"|[A-Za-z0-9_./+-]+)$/ ||
+           option ~ /^lecture_file=("[A-Za-z0-9_.\/+-]+"|[A-Za-z0-9_.\/+-]+)$/ ||
            option ~ /^loglinelen=[0-9]+$/
 }
 

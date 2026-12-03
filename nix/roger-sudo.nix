@@ -181,6 +181,9 @@ in
     (lib.mkIf (system == "aarch64-darwin") {
       system.activationScripts.preActivation.text = lib.mkBefore (activation "prepare");
       system.activationScripts.postActivation.text = lib.mkAfter (activation "finish");
+      # nix-darwin updates the current generation and its GC root after
+      # postActivation. Publish the staged grant after those operations.
+      system.activationScripts.script.text = lib.mkAfter (activation "publish-agent");
     })
     (lib.mkIf cfg.enable {
       environment.systemPackages = [ cfg.candidate.requester ];
