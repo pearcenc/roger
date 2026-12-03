@@ -40,6 +40,14 @@ sudo and OpenSSH validation before any agent sudo rule is activated.
 and [push and pairing (#0009)](0009-story-low-new-optional-push-and-pairing-checks.md)
 remain optional.
 
+### Post-quantum readiness
+
+- [Inventory and plan the post-quantum transition (#0047)](0047-story-med-new-post-quantum-readiness.md)
+- [Verify post-quantum broker TLS from iOS (#0048)](0048-story-med-new-verify-ios-post-quantum-tls.md)
+- [Upgrade vault result sealing (#0049)](0049-story-med-new-post-quantum-vault-sealing.md)
+- [Upgrade Roger phone transport signatures (#0050)](0050-story-med-new-post-quantum-phone-signatures.md)
+- [Upgrade local vault-token wrapping (#0051)](0051-story-med-new-post-quantum-vault-token-wrapping.md)
+
 ## Paused
 
 [AWS Roles Anywhere (#0012)](0012-feature-med-paused-aws-roles-anywhere.md)

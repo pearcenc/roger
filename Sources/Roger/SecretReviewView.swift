@@ -16,27 +16,34 @@ struct SecretReviewView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(request.isDirectory ? "Roger vault entry IDs" : request.itemId == nil ? "List 1Password item names" : "Release 1Password secret").font(.title2.bold())
+                Text(request.isDirectory ? "Roger vault entry IDs" : request.itemId == nil ? "List 1Password item names" : "Release 1Password secret")
+                    .font(.headline)
                 if !request.isDirectory {
-                    PlainValue(title: "Requested vault", value: request.targetDescription)
+                    if let entry = review?.credential.entry {
+                        ApprovalFact(title: "Vault", value: entry.name, isLead: true)
+                    } else {
+                        ApprovalFact(title: "Requested vault", value: request.targetDescription, isLead: true)
+                    }
+                }
+                if let name = request.itemName {
+                    ApprovalFact(title: "Item name from requester", value: name)
                 }
                 if let review {
-                    PlainValue(title: "Selected entry", value: review.credential.entry.name + " (" + review.credential.entry.id + ")")
-                    PlainValue(title: "1Password vault ID", value: review.credential.entry.vaultID)
-                    PlainValue(title: "Requester key", value: review.requesterFingerprint)
+                    ApprovalRequester(name: review.requester.label)
+                } else {
+                    PlainValue(title: "Requested by", value: request.requesterId, emphasized: true)
                 }
-                PlainValue(title: "Requested by", value: (review?.requester.label ?? request.requesterId) + " (" + request.requesterId + ")")
-                if let name = request.itemName {
-                    PlainValue(title: "Requester-supplied item name", value: name)
-                    if let id = request.itemId { PlainValue(title: "Item ID", value: id) }
+                if request.itemName != nil {
                     Text("Approval releases the entire supported item, including notes and supported field values.")
+                    Text("Roger checks the item name in 1Password after approval and releases it only if the names match.")
                     Text("Released values stay valid until they are changed in 1Password.")
                 } else if request.isDirectory {
                     Text("This requester asked for the configured Roger entry IDs.")
                 } else {
                     Text("Approval sends metadata for every item in this vault, including names, IDs and categories.")
                 }
-                PlainValue(title: "Requester-supplied reason", value: request.reason)
+                PlainValue(title: "Reason from requester", value: request.reason.isEmpty ? "No reason provided" : request.reason,
+                           previewLines: 2, emphasized: true)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let now = UInt64(context.date.timeIntervalSince1970)
                     Text("Respond within \(request.expiresAt > now ? request.expiresAt - now : 0) seconds").foregroundStyle(.secondary)
@@ -47,6 +54,18 @@ struct SecretReviewView: View {
                 }
                 if let message = model.secretMessages[request.id] { Text(message).font(.callout) }
                 if let attempt = record?.attempts.last { Text("Last attempt: " + attempt.outcome).font(.caption).foregroundStyle(.secondary) }
+                DisclosureGroup("Technical details") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let id = request.itemId { PlainValue(title: "Item ID", value: id) }
+                        PlainValue(title: "Requester ID", value: request.requesterId)
+                        if let review {
+                            PlainValue(title: "Requested vault", value: request.targetDescription)
+                            PlainValue(title: "Vault entry ID", value: review.credential.entry.id)
+                            PlainValue(title: "1Password vault ID", value: review.credential.entry.vaultID)
+                            PlainValue(title: "Requester key fingerprint", value: review.requesterFingerprint)
+                        }
+                    }.padding(.vertical, 8)
+                }
             }.padding()
         }
         .approvalBar {

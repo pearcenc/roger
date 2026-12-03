@@ -8,7 +8,7 @@ A release travels through the ordinary request queue. There is no vault host, no
 
 1. The requester knows the item's ID and name, from its own configuration or from an earlier list.
 2. The requester generates an X25519 key pair for this one request and asks the broker for a release from a vault entry, naming the item by ID and name. Its signed intent covers the item and the public key.
-3. The phone checks the active requester key and resolves the entry in its runtime vault records. The review shows the locally enrolled vault name and provider ID, verified requester ID and key fingerprint, and the signed item ID, claimed name and reason. Item names are checked against the provider on approval.
+3. The phone checks the active requester key and resolves the entry in its runtime vault records. The review leads with the locally enrolled vault name, claimed item name for a release, and verified requester label. It shows the requester’s reason and keeps the exact item, vault and requester identifiers and key fingerprint under Technical details. Item names are checked against the provider on approval.
 4. The operator approves and authorizes with fresh biometrics against that vault entry's enclave key. If no authenticated client is cached for the entry and current token generation, the phone unwraps the token and signs in to 1Password. It then reads the item once and confirms that it has the approved name.
 5. The phone seals the item to the requester's public key and uploads the sealed result to the broker.
 6. The requester fetches the sealed result, opens it with its private key, and discards the key. It gives the fields it was told to bind to the one command it runs, and itself prints no value (MNT-015).

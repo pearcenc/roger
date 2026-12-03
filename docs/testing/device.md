@@ -24,6 +24,13 @@ replace the configuration, database, keys or routes of an active deployment.
    fingerprint on the phone. Use the exact observed source
    CIDR for each SSH request.
 
+## Approval review typography
+
+Compare synthetic SSH, sudo, and 1Password requests on the same phone. Check
+that the host or vault uses the same large bold style and that the remaining
+decision facts share the same bold value style. At a larger Dynamic Type size,
+verify that long values can be expanded and that the review remains scrollable.
+
 ## SSH and broker lifecycle
 
 Request a certificate with `roger ssh HOST --account ACCOUNT --source CIDR
@@ -76,6 +83,10 @@ exact provider vault ID in Settings.
 - Use `roger secrets exec ITEM-ID --vault ENTRY --name "Exact name"` with explicit
   env/file bindings and `-- COMMAND`. Have the command assert nonempty/equal
   values without printing them. Verify file modes and removal after exit.
+- Check that the release review leads with the enrolled vault name, requester-supplied
+  item name and registered requester label. Expand Technical details to compare the
+  exact vault, item and requester IDs and the key fingerprint. At a larger Dynamic Type
+  size, verify that long summary values can be expanded.
 - Repeat a warm read: another biometric approval is required. Cancellation must
   perform no provider read or release. Rename/delete an item between review and
   approval and verify final name-mismatch/item-not-found behavior.

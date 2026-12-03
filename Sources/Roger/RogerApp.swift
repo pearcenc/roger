@@ -330,6 +330,29 @@ struct FieldBlock<Content: View>: View {
     }
 }
 
+struct ApprovalFact: View {
+    let title: String
+    let value: String
+    var isLead = false
+
+    var body: some View {
+        PlainValue(title: title, value: value, emphasized: true)
+            .font(isLead ? .largeTitle.bold() : .title3.bold())
+            .accessibilityAddTraits(isLead ? .isHeader : [])
+    }
+}
+
+struct ApprovalRequester: View {
+    let name: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ApprovalFact(title: "Requested by", value: name)
+            Label("Registered requester", systemImage: "checkmark.shield").font(.subheadline)
+        }
+    }
+}
+
 struct ReviewView: View {
     @Bindable var model: AppModel
     let request: CertificateRequest
@@ -340,17 +363,12 @@ struct ReviewView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("SSH access").font(.headline)
-                    Text(verbatim: request.hostId).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    Text("Sign in as **\(request.account)**").font(.title3)
-                }
+                Text("SSH access").font(.headline)
+                ApprovalFact(title: "Host", value: request.hostId, isLead: true)
+                ApprovalFact(title: "Sign in as", value: request.account)
                 scopeSummary
                 if let review = resolved {
-                    VStack(alignment: .leading, spacing: 4) {
-                        PlainValue(title: "Requested by", value: review.requester.label, emphasized: true)
-                        Label("Registered requester", systemImage: "checkmark.shield").font(.subheadline)
-                    }
+                    ApprovalRequester(name: review.requester.label)
                 } else {
                     Label("Requester could not be verified. Approval unavailable.", systemImage: "exclamationmark.circle")
                         .foregroundStyle(.primary)
@@ -419,27 +437,21 @@ struct ReviewView: View {
 
     private var scopeSummary: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Window for new logins").font(.headline)
-                    Text(Duration.seconds(request.durationSeconds),
-                         format: .units(allowed: [.hours, .minutes, .seconds], width: .wide))
-                }
-            } icon: { Image(systemName: "clock") }
+            ApprovalFact(title: "Window for new logins", value: Duration.seconds(request.durationSeconds)
+                .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))
             if let count = try? SourceAddresses(request.sourceAddresses).coveredAddressCount {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Source scope").font(.headline)
-                    if count >= 65_536 {
+                if count >= 65_536 {
+                    FieldBlock("Source scope", emphasized: true) {
                         Label(count == 1 << 32 ? "Any IPv4 address" : "Broad scope: \(count.formatted()) IPv4 addresses",
                               systemImage: "exclamationmark.triangle.fill")
-                            .font(.body.bold())
+                            .font(.title3.bold())
                             .padding(8)
                             .background(.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
-                    } else if count == 1, let source = request.sourceAddresses.first {
-                        Text("One source IP · \(source.replacingOccurrences(of: "/32", with: ""))")
-                    } else {
-                        Text("\(count.formatted()) IPv4 addresses")
                     }
+                } else if count == 1, let source = request.sourceAddresses.first {
+                    ApprovalFact(title: "Source scope", value: "One source IP · \(source.replacingOccurrences(of: "/32", with: ""))")
+                } else {
+                    ApprovalFact(title: "Source scope", value: "\(count.formatted()) IPv4 addresses")
                 }
             }
             if model.isDuplicate(request) {

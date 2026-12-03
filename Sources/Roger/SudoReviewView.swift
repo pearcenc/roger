@@ -14,11 +14,11 @@ struct SudoReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Open a sudo credential window").font(.headline)
-                Text(verbatim: request.hostId).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                PlainValue(title: "Invoking user", value: request.invoker, emphasized: true)
-                PlainValue(title: "Terminal", value: request.terminal.isEmpty ? "No terminal" : request.terminal)
+                ApprovalFact(title: "Host", value: request.hostId, isLead: true)
+                ApprovalFact(title: "Invoking user", value: request.invoker)
+                ApprovalFact(title: "Terminal", value: request.terminal.isEmpty ? "No terminal" : request.terminal)
                 if let review {
-                    PlainValue(title: "Registered requester", value: review.requester.label)
+                    ApprovalRequester(name: review.requester.label)
                 } else {
                     Label("This request cannot be verified.", systemImage: "exclamationmark.circle")
                 }
