@@ -19,7 +19,7 @@ complete the [per-host SSH rollout checks](../docs/design/ssh.md#4-host-configur
 ### Roger-backed local sudo authentication
 
 - [Secure requester provisioning during host activation (#0042)](0042-bug-high-new-secure-requester-provisioning.md)
-- [Offer a first-party macOS sudo integration (#0043)](0043-feature-med-new-offer-macos-sudo-integration.md)
+- [Offer a first-party macOS sudo integration (#0043)](0043-feature-med-in-progress-offer-macos-sudo-integration.md)
 - [Evaluate direct phone proof for macOS sudo (#0045)](0045-story-low-new-evaluate-direct-sudo-proof.md)
 
 [Approve sudo credential windows through Roger (#0039)](0039-feature-high-new-roger-backed-sudo-authentication.md)

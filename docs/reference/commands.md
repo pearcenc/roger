@@ -165,7 +165,8 @@ or `roger cert HOST --out DIR`. Request commands accept `--duration` (default
 20 minutes) and `--timeout` (default 300 seconds). Vault operations use
 `roger secrets vaults`, `roger secrets list [--vault ENTRY]` and
 `roger secrets exec ITEM [--vault ENTRY] --name NAME --env VAR=FIELD -- COMMAND`.
-`--file VAR=FIELD` is also accepted. Open Roger on the phone for vault discovery.
+`--file VAR=FIELD` is also accepted. For vault discovery, tap the notification or
+open Roger on the phone for an automatic response.
 Use `roger help` or leaf-command help for arguments and examples.
 
 During broker outage, `roger access` cannot confirm ready, `roger ssh`
@@ -197,8 +198,9 @@ credentials while the host accepts them.
 ## Local sudo authentication
 
 Invoke sudo through the host's installed `sudo` and configured policy.
-`scripts/build-pam.sh` builds `pam_roger.so` and `roger-pam` together in
-`build/pam/libexec/roger` on macOS. The Darwin flake's `roger-pam` output
+`scripts/build-pam.sh` stages `pam_roger.so`, `roger-pam` and the fixed-action
+`roger-callback-shell` in `build/pam/libexec/roger` on macOS.
+The Darwin flake's `roger-pam` output
 uses the same layout under its store path.
 `roger-pam --version` reports the Roger release version. The remaining
 helper entry points are invoked by PAM, the dedicated SSH listener, and the

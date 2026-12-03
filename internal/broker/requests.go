@@ -132,9 +132,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 			fields.Operation = api.SudoOperation
 		}
 		s.audit(r.Context(), "request.created", "created", fields)
-		if request.Operation != api.VaultDirectoryOperation {
-			s.schedulePush(request.RequestID)
-		}
+		s.schedulePush(request.RequestID)
 	}
 	s.writeRequesterState(w, r, status, stored)
 }

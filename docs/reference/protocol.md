@@ -519,7 +519,7 @@ A `vault-list` request names a vault entry and carries the recipient key and nei
 
 For `vault-list` and `vault-read`, the reserved target `@only` asks the phone to select its sole configured entry. The phone rejects zero or multiple entries, shows the selected identity on review, and checks the selection and token generation again on approval. Invalidated entries count toward the total and cannot be read. An explicit entry ID still selects that exact entry.
 
-For `vault-directory`, the phone verifies current requester enrollment, signature, audience and time before automatically sealing `{"v":1,"vaults":[...]}`. The array contains only sorted, unique Roger entry IDs and may be empty. This operation reads local configuration, uses the ordinary request deadline and ciphertext retry, and generates no approval notification. The phone must be polling the broker.
+For `vault-directory`, the phone verifies current requester enrollment, signature, audience and time before automatically sealing `{"v":1,"vaults":[...]}`. The array contains only sorted, unique Roger entry IDs and may be empty. This operation reads local configuration and uses the ordinary request deadline and ciphertext retry. The broker schedules the standard APNs alert after committing a new request when push is configured. The phone answers automatically when it polls the broker, including when tapping the alert opens Roger.
 
 ### 9.2 Sealing
 
@@ -620,14 +620,14 @@ POST the self-signed registration to `/v2/requesters` as `{"v":1,"id":"agent","l
 
 ```json
 {
-  "aps": {"alert": {"title": "Roger", "body": "An approval is waiting."}, "sound": "default", "badge": 1},
+  "aps": {"alert": {"title": "Roger", "body": "A request is waiting."}, "sound": "default", "badge": 1},
   "roger": {"v": 1, "requestId": "<request-id>"}
 }
 ```
 
 | ID | Requirement |
 | --- | --- |
-| PRO-042 | The push payload contains only the app's display name, generic text, the opaque request ID, and the constant app icon badge value `1`. It MUST NOT contain host names, requester labels, accounts, source addresses, reasons, denial notes, item names or IDs, or any value. A push is a wake-up hint and carries no authority. |
+| PRO-042 | The push payload contains only the app's display name, generic text, the opaque request ID, and the constant app icon badge value `1`. It MUST NOT contain the request operation, host names, requester labels, accounts, source addresses, reasons, denial notes, vault entry IDs, item names or IDs, or any value. A push is a wake-up hint and carries no authority. |
 
 ## 11. Limits and constants
 

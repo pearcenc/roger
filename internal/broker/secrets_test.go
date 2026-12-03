@@ -62,9 +62,11 @@ func wireSecret(r api.SecretRequest, audience string) wire.SecretIntentFields {
 	return wire.SecretIntentFields{RequestID: r.RequestID, Audience: audience, RequesterID: r.RequesterID, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, Reason: r.Reason, HostID: r.HostID, RecipientKey: r.RecipientKey, ItemID: r.ItemID, ItemName: r.ItemName}
 }
 
-func TestVaultDirectoryCannotBeSubstitutedForItemList(t *testing.T) {
+func TestVaultDirectoryRejectsSubstitutionAndSchedulesPush(t *testing.T) {
 	b := secretBroker(t)
-	b.server.pushSender = &fakePush{}
+	fake := &fakePush{}
+	b.server.pushSender = fake
+	requireCode(t, b.call(t, b.phone, "PUT", "/v2/phones/me/push-token", pushBody(t, "abcdef123456")), 200)
 	r, _ := b.secret(t, "a", false)
 	r.HostID = wire.VaultDirectory
 	r.Operation = api.VaultDirectoryOperation
@@ -79,9 +81,19 @@ func TestVaultDirectoryCannotBeSubstitutedForItemList(t *testing.T) {
 	if submit() != 400 {
 		t.Fatal("accepted inconsistent directory operation")
 	}
+	if len(b.server.pushQueue) != 0 {
+		t.Fatal("invalid directory scheduled a push")
+	}
 	r.Operation = api.VaultDirectoryOperation
-	if submit() != 201 || len(b.server.pushQueue) != 0 {
-		t.Fatal("directory should queue without an approval notification")
+	if submit() != 201 || len(b.server.pushQueue) != 1 {
+		t.Fatal("new directory request did not schedule a push")
+	}
+	if submit() != 200 || len(b.server.pushQueue) != 1 {
+		t.Fatal("retry should leave the original push queued once")
+	}
+	b.server.sendPush(t.Context(), <-b.server.pushQueue)
+	if len(fake.calls) != 1 || fake.calls[0].RequestID != r.RequestID || fake.calls[0].Expires != r.ExpiresAt {
+		t.Fatal("unexpected directory push")
 	}
 }
 

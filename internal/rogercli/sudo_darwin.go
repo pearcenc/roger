@@ -307,6 +307,13 @@ func callbackShellState(shell, helper string) string {
 	if !protectedSudoPath(shell, true) {
 		return "problem"
 	}
+	return callbackShellContents(shell, helper, data)
+}
+
+func callbackShellContents(shell, helper string, data []byte) string {
+	if shell == filepath.Join(filepath.Dir(helper), "roger-callback-shell") && pamroger.IsPackagedCallbackShell(data) {
+		return "observed"
+	}
 	var lines []string
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)

@@ -49,7 +49,7 @@ func secretCommand(command string, o *secretOptions) *cobra.Command {
 	case "vaults":
 		o.directory = true
 		c.Short = "List Roger vault entry IDs configured on the phone"
-		c.Long = "List configured Roger vault entry IDs. Open Roger on the phone to answer automatically."
+		c.Long = "List configured Roger vault entry IDs. Tap the notification or open Roger on the phone for an automatic response."
 		c.Example = "roger secrets vaults"
 	case "list":
 		c.Short = "List item IDs, names and categories in a vault"

@@ -17,7 +17,8 @@ import (
 )
 
 // Use the stock SSH server with synthetic keys and the invoking unprivileged
-// user. The forced command captures only the server's public credential record.
+// user. Exercise the fixed-action shell without changing the account's login
+// shell. The synthetic helper captures only the server's public record.
 func TestSudoProfileWithDisposableOpenSSH(t *testing.T) {
 	if os.Getenv("ROGER_TEST_OPENSSH") != "1" {
 		t.Skip("set ROGER_TEST_OPENSSH=1 to exercise the disposable SSH listener")
@@ -32,6 +33,17 @@ func TestSudoProfileWithDisposableOpenSSH(t *testing.T) {
 	dir := t.TempDir()
 	hostFile := filepath.Join(dir, "host")
 	recordFile := filepath.Join(dir, "record")
+	shellPath := filepath.Join(dir, "roger-callback-shell")
+	if err := os.WriteFile(shellPath, callbackShell, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const helper = `#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = callback ] || exit 1
+exec /bin/cp "$SSH_USER_AUTH" "${0%/*}/record"
+`
+	if err := os.WriteFile(filepath.Join(dir, "roger-pam"), []byte(helper), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if output, err := exec.CommandContext(t.Context(), "/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", hostFile).CombinedOutput(); err != nil {
 		t.Fatalf("generate synthetic SSH host key: %v: %s", err, output)
 	}
@@ -59,8 +71,8 @@ PermitTTY no
 PermitUserRC no
 DisableForwarding yes
 ExposeAuthInfo yes
-ForceCommand /bin/cp "$SSH_USER_AUTH" '%s'
-`, hostFile, filepath.Join(dir, "ca.pub"), filepath.Join(dir, "principals"), strings.ReplaceAll(recordFile, "'", "'\\''"))
+ForceCommand '%s' -c 'exit 99'
+`, hostFile, filepath.Join(dir, "ca.pub"), filepath.Join(dir, "principals"), strings.ReplaceAll(shellPath, "'", "'\\''"))
 	for path, data := range map[string][]byte{
 		cfgPath:                          []byte(cfg),
 		filepath.Join(dir, "ca.pub"):     ssh.MarshalAuthorizedKey(ca.PublicKey()),

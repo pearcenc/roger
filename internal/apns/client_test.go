@@ -122,7 +122,7 @@ func TestHTTP2NotificationAndOutcomes(t *testing.T) {
 					t.Error("incorrect APNs headers")
 				}
 				data, err := io.ReadAll(r.Body)
-				expected := `{"aps":{"alert":{"title":"Roger","body":"An approval is waiting."},"sound":"default","badge":1},"roger":{"v":1,"requestId":"0123456789abcdef0123456789abcdef"}}`
+				expected := `{"aps":{"alert":{"title":"Roger","body":"A request is waiting."},"sound":"default","badge":1},"roger":{"v":1,"requestId":"0123456789abcdef0123456789abcdef"}}`
 				if err != nil || string(data) != expected {
 					t.Error("payload is not the exact generic hint")
 				}

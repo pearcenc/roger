@@ -23,6 +23,7 @@ for package in "${packages[@]}"; do
   output="$(nix build --no-link --print-out-paths ".#packages.$system.$package")"
   if [[ "$package" == roger-pam ]]; then
     test -f "$output/libexec/roger/pam_roger.so"
+    bash scripts/test-pam-callback.sh "$output/libexec/roger"
     test "$("$output/libexec/roger/roger-pam" --version)" = "$version"
   else
     test "$("$output/bin/$package" --version)" = "$package $version"

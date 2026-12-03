@@ -54,9 +54,10 @@ local integration testing; Roger recreates it on the next root-side failure.
 
 ## Executable bundle
 
-The macOS PAM package contains two files in `libexec/roger` under its package
-prefix, `pam_roger.so` and `roger-pam`. The module derives the single sibling
-helper path from its absolute loaded image path. It opens each component from
+The macOS PAM package contains `pam_roger.so`, `roger-pam`, and
+`roger-callback-shell` in `libexec/roger` under its package prefix.
+The module derives the sibling helper path from its absolute loaded image path.
+It opens each component from
 the filesystem root without following symlinks. Each directory must be owned
 by root and forbid group and other writes. The helper must be a root-owned,
 owner-executable regular file with no group or other writes or set-ID bits.
@@ -65,9 +66,11 @@ compares it with the SHA-256 digest embedded when the module was built. A
 mismatched pair fails before the helper starts. The protected ancestors and
 file prevent unprivileged changes between verification and absolute-path spawn.
 
-The helper derives the worker and proof commands from its own package path.
-The SSH forced command uses that same versioned path with the argument
-`callback`. Callback sudo policy authorizes the same path with an empty
+The callback account uses `roger-callback-shell` from the staged bundle as
+its login shell. OpenSSH passes the forced command to this shell. The shell
+ignores its arguments and invokes the sibling `roger-pam callback` at its
+installed path. The helper derives the worker and proof commands from its own
+package path. Callback sudo policy authorizes the helper with an empty
 argument list for the proof entry point. The proof step requires root and
 validates the phone certificate. The config, requester identity and socket
 directory use separate data paths and supply no executable paths.
@@ -75,7 +78,7 @@ directory use separate data paths and supply no executable paths.
 For direct use of an immutable package prefix, every ancestor, including the
 store directory itself, must meet these checks. For example, a group-writable
 `/nix/store` will fail even if the individual output is read-only. In that
-case build the Nix output and stage the two files together under a compliant
+case build the Nix output and stage the three files together under a compliant
 root-owned prefix. A Homebrew formula, cask or other installer can distribute
 the bundle. An operator must stage it in a compliant root-owned location before
 enabling authentication. A user-writable Cellar is unsuitable for direct use.
@@ -93,18 +96,20 @@ open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger
    console with Roger unavailable. Keep that account on its existing PAM
    service. Save a known-good copy of affected policy for rollback.
 2. Run `scripts/build-pam.sh` for `build/pam/libexec/roger`, or build the
-   `roger-pam` flake output. For a traditional install, stage both files in a
+   `roger-pam` flake output. For a traditional install, stage all three files in a
    new versioned prefix such as
    `/Library/Roger/<bundle-id>/libexec/roger`. Install them as root-owned
    mode `0755` files in root-owned directories with no extended ACLs. Use
-   the same two artifacts without modifying the helper after the module is
+   artifacts from one build and leave the helper intact after the module is
    built. Examples below use `/Library/Roger/example-build/libexec/roger`
    as the bundle directory.
    Where the pinned system rejects third-party PAM modules under library
    validation, leave the agent rule disabled and retain normal OS protections.
 3. Provision two separate, password-disabled service accounts with distinct
-   UIDs and no interactive access. Enroll the dedicated requester through
-   the existing `roger register` flow in a private staging directory. Install
+   UIDs and no interactive access. Set the callback account's login shell to
+   the staged `/Library/Roger/example-build/libexec/roger/roger-callback-shell`.
+   Enroll the dedicated requester through the existing `roger register` flow
+   in a private staging directory. Install
    its identity as an owner-only file at
    `/private/etc/roger-pam/requester/identity`, owned by the requester. Its
    parent directories remain root-owned. Provision
@@ -185,10 +190,10 @@ open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger
 
 For upgrade or rollback, disable the agent rule and let outstanding attempts
 stop. Stage a complete bundle at a new versioned path, or select the retained
-previous bundle. Switch the PAM module, SSH forced command and callback sudo
-grant together. Validate integration with the independent administrator
-before re-enabling the agent rule. Keep the previous bundle until validation
-finishes.
+previous bundle. Switch the PAM module, callback account shell, SSH forced
+command and callback sudo grant together. Validate integration with the
+independent administrator before re-enabling the agent rule. Keep the previous
+bundle until validation finishes.
 
 For removal, use the independent console administrator to remove the agent
 sudo rule first and invalidate its cached credentials. Then remove the

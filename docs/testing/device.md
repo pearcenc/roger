@@ -48,6 +48,10 @@ Check app registration state separately from notification permission, device
 registration and provider acceptance. Use a dedicated scenario for fresh pairing
 or default-routing restart checks.
 
+With Roger in the background, run `roger secrets vaults`. Verify that the
+generic alert arrives, then tap it and check that the CLI receives the expected
+entry IDs without an approval prompt.
+
 ## Secret release and custody
 
 Create an isolated 1Password vault containing synthetic canaries, duplicate

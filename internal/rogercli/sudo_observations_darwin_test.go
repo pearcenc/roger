@@ -85,6 +85,29 @@ func TestSudoBundleCallbackAndIdentity(t *testing.T) {
 		t.Fatal("exposed identity accepted")
 	}
 }
+func TestSudoPackagedCallbackShell(t *testing.T) {
+	const helper = "/Library/Roger/v1/libexec/roger/roger-pam"
+	script, err := os.ReadFile("../pamroger/roger-callback-shell.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell := filepath.Join(filepath.Dir(helper), "roger-callback-shell")
+	if state := callbackShellContents(shell, helper, script); state != "observed" {
+		t.Fatalf("packaged shell in the active bundle: %s", state)
+	}
+	other := "/Library/Roger/v2/libexec/roger/roger-callback-shell"
+	if state := callbackShellContents(other, helper, script); state != "unknown" {
+		t.Fatalf("packaged shell from another bundle: %s", state)
+	}
+	if state := callbackShellContents(shell, helper, append(script, []byte("exec /bin/sh\n")...)); state != "unknown" {
+		t.Fatalf("modified packaged shell: %s", state)
+	}
+	legacy := []byte("#!/bin/sh\nexec '" + helper + "' callback\n")
+	if state := callbackShellContents(shell, helper, legacy); state != "observed" {
+		t.Fatalf("legacy shell: %s", state)
+	}
+}
+
 func TestSudoDoctorReadOnlyEnrollment(t *testing.T) {
 	private, _, err := keyPEM()
 	if err != nil {
