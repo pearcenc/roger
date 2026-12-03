@@ -13,3 +13,4 @@ digest="${digest%% *}"
   "-DROGER_PAM_HELPER_SHA256=\"$digest\"" \
   -Wl,-exported_symbol,_pam_sm_authenticate -Wl,-exported_symbol,_pam_sm_setcred \
   -o "$bundle/pam_roger.so" pam/pam_roger.c pam/bundle.c pam/wait.c "${ROGER_PAM_LINK:--lpam}"
+/usr/bin/install -m 0755 internal/pamroger/roger-callback-shell.sh "$bundle/roger-callback-shell"

@@ -6,7 +6,7 @@
 
 ## What happens
 
-Roger ships a PAM bundle and a [manual macOS setup procedure](../docs/design/sudo.md#staging-and-recovery). A nix-darwin deployment must coordinate two locked service accounts, a protected copy of the PAM bundle, requester enrollment, three sudo PAM routes, and a dedicated loopback sshd job. OpenSSH invokes forced commands through the callback account's login shell. The reference deployment uses a fixed-action shell and restarts the listener when that wrapper changes. A port-only change leaves its launchd job definition unchanged.
+Roger ships a PAM bundle with a fixed-action callback shell and a [manual macOS setup procedure](../docs/design/sudo.md#staging-and-recovery). A nix-darwin deployment must coordinate two locked service accounts, a protected copy of the PAM bundle, requester enrollment, three sudo PAM routes, and a dedicated loopback sshd job. The reference deployment restarts the listener when its callback shell changes. A port-only change leaves its launchd job definition unchanged.
 
 ## Why it matters
 

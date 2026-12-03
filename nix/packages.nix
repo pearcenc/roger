@@ -71,6 +71,7 @@ in
         goFiles
         ../pam
         ../scripts/build-pam-module.sh
+        ../scripts/test-pam-callback.sh
       ];
     };
     # Hash the installed helper after fixup so stripping cannot invalidate the bundle.
@@ -90,6 +91,7 @@ in
     installCheckPhase = ''
       runHook preInstallCheck
       bundle="$out/libexec/roger"
+      bash scripts/test-pam-callback.sh "$bundle"
       "$CC" -std=c17 -Wall -Wextra -Werror -o probe pam/probe.c pam/bundle.c
       ./probe "$bundle/pam_roger.so" "$bundle/roger-pam"
       "$CC" -std=c17 -Wall -Wextra -Werror -o bundle-test pam/bundle_test.c pam/bundle.c

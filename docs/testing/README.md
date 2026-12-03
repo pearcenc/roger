@@ -30,9 +30,9 @@ access must be available. Linux can verify Go-produced fixtures with
 
 `./scripts/ci-nix.sh` checks formatting and evaluates the three flake systems.
 It builds the requester and broker on the current platform and the PAM bundle
-on macOS, checks their release versions, and builds the requester from a clean
-downstream flake with a shared Nixpkgs input. The CI jobs use the trusted Linux
-and macOS runners with Nix available.
+on macOS, checks their release versions and the packaged callback shell, and
+builds the requester from a clean downstream flake with a shared Nixpkgs input.
+The CI jobs use the trusted Linux and macOS runners with Nix available.
 
 ## Suite map
 
@@ -72,8 +72,9 @@ This checks real authentication through a stable alias, interruption,
 concurrent refresh, scope rejection and broker outage using disposable
 OpenSSH and synthetic approval state.
 
-On macOS, `scripts/test-pam.sh` builds both sudo artifacts, checks the module
-exports and sibling discovery with a standalone load probe, exercises path
+On macOS, `scripts/test-pam.sh` builds the PAM bundle, verifies that the relocated
+callback shell ignores caller arguments, checks the module exports and sibling
+discovery with a standalone load probe, exercises path
 ownership, mode, ACL, symlink and helper digest checks, runs the local proof tests
 and starts a disposable loopback OpenSSH session with
 synthetic keys. It checks whether `ExposeAuthInfo` carries the sudo
