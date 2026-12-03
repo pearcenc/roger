@@ -163,7 +163,9 @@ func TestSudoListenerConfigFromLaunchd(t *testing.T) {
 		{"relative config", job("/usr/sbin/sshd", "-D", "-f", "sshd_config"), ""},
 		{"duplicate config", job("/usr/sbin/sshd", "-f", current, "-f", legacy), ""},
 		{"command-line override", job("/usr/sbin/sshd", "-f", current, "-o", "PermitTTY=yes"), ""},
-		{"different executable", job("/usr/bin/false", "-f", current), ""},
+		{"different argv0", job("/usr/bin/false", "-f", current), ""},
+		{"mismatched program", strings.Replace(job("/usr/sbin/sshd", "-f", current), "program = /usr/sbin/sshd", "program = /usr/bin/false", 1), ""},
+		{"missing program", strings.Replace(job("/usr/sbin/sshd", "-f", current), "\tprogram = /usr/sbin/sshd\n", "", 1), ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := listenerConfigPath(test.listing); got != test.want {

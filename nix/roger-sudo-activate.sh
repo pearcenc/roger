@@ -1,28 +1,5 @@
 #!/bin/bash
 # Invoked by the nix-darwin activation shell with an immutable candidate directory.
-set -euo pipefail
-export LC_ALL=C
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-umask 077
-cd /
-
-action=$1
-owner=$2
-candidate=${3:-}
-state=/private/var/db/roger-sudo-install
-runtime=/private/var/db/roger-pam
-settings=/private/etc/roger-pam
-registration=/private/var/db/roger-pam-requester
-sudoers=/private/etc/sudoers
-grant=/private/etc/sudoers.d/41-roger-sudo-agent
-proof=/private/etc/sudoers.d/40-roger-sudo-callback
-inspection=/private/etc/sudoers.d/39-roger-sudo-inspect
-pam=/private/etc/pam.d/roger-sudo
-job=com.pearcenc.roger-sudo-sshd
-plist=/Library/LaunchDaemons/$job.plist
-marker="Roger sudo service account"
-stage=
-publishing_agent=false
 
 fail() {
     printf 'Roger sudo activation: %s\n' "$*" >&2
@@ -243,8 +220,15 @@ unlock_activation() {
     rmdir "$state/activation.lock"
 }
 
+validate_allowlist() {
+    local path
+    while IFS= read -r path; do
+        [[ -z "$path" ]] || protected_executable "$path"
+    done < "$candidate/commands"
+}
+
 preflight_candidate() {
-    local pinned actual path recorded
+    local pinned actual recorded
     if present "$state/accounts"; then
         regular "$state/accounts"
         recorded=$(cat "$state/accounts")
@@ -268,9 +252,7 @@ preflight_candidate() {
     pinned=$(awk 'NR == 1 {print $1, $2}' "$candidate/host-key.pub")
     actual=$(ssh-keygen -y -P '' -f /private/etc/ssh/ssh_host_ed25519_key | awk 'NR == 1 {print $1, $2}')
     [[ "$actual" == "$pinned" ]] || fail "callback host key differs from the configured pin"
-    while IFS= read -r path; do
-        [[ -z "$path" ]] || protected_executable "$path"
-    done < "$candidate/commands"
+    validate_allowlist
     check_record Groups "$requester" "$requester_gid" PrimaryGroupID
     check_record Users "$requester" "$requester_uid" UniqueID
     check_record Groups "$callback" "$callback_gid" PrimaryGroupID
@@ -463,6 +445,40 @@ check_activation_lock() {
     [[ $(cat "$state/activation.lock/pid") == "$owner" ]] || fail "activation lock belongs to another switch"
 }
 
+publish_agent_grant() {
+    validate_allowlist
+    publishing_agent=true
+    publish "$state/pending-agent" "$grant" 440
+    remove_file "$state/pending-agent"
+}
+
+# A fixture sources the activation helpers without touching host state.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
+set -euo pipefail
+export LC_ALL=C
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 077
+cd /
+
+action=$1
+owner=$2
+candidate=${3:-}
+state=/private/var/db/roger-sudo-install
+runtime=/private/var/db/roger-pam
+settings=/private/etc/roger-pam
+registration=/private/var/db/roger-pam-requester
+sudoers=/private/etc/sudoers
+grant=/private/etc/sudoers.d/41-roger-sudo-agent
+proof=/private/etc/sudoers.d/40-roger-sudo-callback
+inspection=/private/etc/sudoers.d/39-roger-sudo-inspect
+pam=/private/etc/pam.d/roger-sudo
+job=com.pearcenc.roger-sudo-sshd
+plist=/Library/LaunchDaemons/$job.plist
+marker="Roger sudo service account"
+stage=
+publishing_agent=false
+
 [[ $EUID == 0 && "$owner" =~ ^[1-9][0-9]*$ ]] || fail "requires root activation"
 if [[ -z "$candidate" ]] && ! present "$state"; then exit 0; fi
 preflight_paths
@@ -525,9 +541,7 @@ case "$action" in
             check_sudo_defaults "$agent"
             rm -rf "$stage"
             stage=
-            publishing_agent=true
-            publish "$state/pending-agent" "$grant" 440
-            remove_file "$state/pending-agent"
+            publish_agent_grant
         fi
         unlock_activation
         ;;

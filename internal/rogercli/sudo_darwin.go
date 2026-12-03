@@ -370,9 +370,11 @@ func observeListener(ctx context.Context, r *sudoReport, c pamroger.Settings, he
 	r.check("listener policy", listenerPolicy(output, c, helper), "Check loopback binding, certificate trust, callback principal, forced command and SSH restrictions.")
 }
 
-// listenerConfigPath recognizes the dedicated job's sshd arguments. Report
-// unknown policy when other flags could change what sshd -T would inspect.
+// listenerConfigPath recognizes the dedicated job's executable and sshd
+// arguments. Other executables or flags could change the effective policy.
 func listenerConfigPath(output string) string {
+	const sshd = "/usr/sbin/sshd"
+	var program string
 	var arguments []string
 	inArguments := false
 	for line := range strings.SplitSeq(output, "\n") {
@@ -388,9 +390,14 @@ func listenerConfigPath(output string) string {
 			inArguments = false
 		case inArguments:
 			arguments = append(arguments, line)
+		case strings.HasPrefix(line, "program = "):
+			if program != "" {
+				return ""
+			}
+			program = strings.TrimPrefix(line, "program = ")
 		}
 	}
-	if inArguments || len(arguments) == 0 || arguments[0] != "/usr/sbin/sshd" {
+	if program != sshd || inArguments || len(arguments) == 0 || arguments[0] != sshd {
 		return ""
 	}
 	var path string

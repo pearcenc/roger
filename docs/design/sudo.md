@@ -107,7 +107,9 @@ sources, and Defaults whose effect cannot be established cause activation to
 refuse the grant. The host probe does not replace recovery testing. Agent
 policy is staged after the dedicated listener presents the pinned key. The
 module publishes it after nix-darwin updates the current generation and its
-garbage-collection root, following another listener and authority check.
+garbage-collection root, following another listener and authority check. It
+revalidates allowlist paths after the links have switched and immediately
+before publishing the grant.
 Failures in later custom hooks or external wrappers are outside this
 publication sequence.
 Each publication uses a fresh root-controlled timestamp directory, including

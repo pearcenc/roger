@@ -63,8 +63,9 @@ revision. Check these implementation boundaries explicitly.
   unrestricted access, and rollback to broader authority. Interrupt a switch
   after withdrawal and confirm a retry preserves the enrollment and performs a
   cold approval. Verify a failure updating the current generation or its GC
-  root leaves the staged grant inactive. Later custom hooks or wrapper
-  failures can be reported after publication.
+  root leaves the staged grant inactive. Check that an allowlist entry reached
+  through the current generation is revalidated after the link switches.
+  Later custom hooks or wrapper failures can be reported after publication.
 - Check first provisioning, repeated activation, pinned host-key mismatch,
   protected path and account collisions, and disablement before removing the
   module import. Physical enrollment and recovery remain operator-run checks.

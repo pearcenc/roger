@@ -222,5 +222,36 @@ pkgs.runCommand "roger-sudo-policy-check" { } ''
       fi
     )
   done
+  (
+    source ${./roger-sudo-activate.sh}
+    fixture=$(pwd -P)/generation-fixture
+    state=$fixture/state
+    candidate=$fixture/candidate
+    grant=$fixture/agent-grant
+    mkdir -p "$state" "$candidate" "$fixture/old/bin" "$fixture/new/bin/tool"
+    touch "$fixture/old/bin/tool"
+    chmod 755 "$fixture/old/bin/tool"
+    ln -s old "$fixture/current-system"
+    printf '%s\n' "$fixture/current-system/bin/tool" > "$candidate/commands"
+    touch "$state/pending-agent"
+
+    # The sandbox owns the fixture and can't install a root-owned grant.
+    # Keep the real link traversal and file-type checks.
+    metadata() { :; }
+    publish() { cp "$1" "$2"; }
+    validate_allowlist
+    rm "$fixture/current-system"
+    ln -s new "$fixture/current-system"
+    if (publish_agent_grant) > rejected 2>&1; then exit 1; fi
+    grep -F "expected an executable at $fixture/current-system/bin/tool" rejected
+    test ! -e "$grant"
+    test -f "$state/pending-agent"
+
+    rm "$fixture/current-system"
+    ln -s old "$fixture/current-system"
+    publish_agent_grant
+    test -f "$grant"
+    test ! -e "$state/pending-agent"
+  )
   touch "$out"
 ''
