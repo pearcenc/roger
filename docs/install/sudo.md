@@ -2,13 +2,107 @@
 
 Roger authenticates a local sudo credential window for one account. The host’s sudoers policy decides which commands it can run. With the example five-minute per-terminal policy, activity can extend the window and an approved root process can outlive it.
 
-**You need** a recovery-capable Mac, a working independent console administrator, a [paired iPhone and broker](iphone.md), and permission to provision two locked service accounts. You will enroll a dedicated requester identity for this Mac during step 2. The host needs OpenSSH with `ExposeAuthInfo`, PAM, and sudo 1.9.10 or newer for cold `sudo -n` authentication. Have the phone CA public key and the Mac’s SSH host public key available to verify locally.
+**You need** a recovery-capable Mac, a working independent console administrator, a [paired iPhone and broker](iphone.md), and permission to provision two locked service accounts. Plan to enroll a dedicated requester identity for this Mac. The host needs OpenSSH with `ExposeAuthInfo`, PAM, and sudo 1.9.10 or newer for cold `sudo -n` authentication. Have the phone CA public key and the Mac’s SSH host public key available to verify locally.
 
-## Install and enable
+## Install with nix-darwin
+
+Import `inputs.roger.darwinModules.roger-sudo` into the target Mac’s module
+list. The module supports Apple silicon and uses the requester and PAM bundle
+from the Roger input’s revision. It is disabled by default. Have the system’s
+Ed25519 host key at `/private/etc/ssh/ssh_host_ed25519_key` before the first
+switch. Verify the corresponding public key locally.
+
+Start with a provisioning-only configuration. Replace the example names,
+public keys and IDs with values for the host. Select an existing agent account
+and choose unused UIDs and GIDs for the service accounts.
+Confirm independent console sudo and keep that recovery session available.
+
+```nix
+services.rogerSudo = {
+  enable = true;
+  brokerOrigin = "https://broker.example";
+  hostId = "example-mac";
+  requesterId = "example-mac-sudo";
+  agentUser = "agent";
+  phoneCA = "ecdsa-sha2-nistp256 REPLACE_WITH_VERIFIED_PUBLIC_BLOB";
+  hostKey = "ssh-ed25519 REPLACE_WITH_VERIFIED_PUBLIC_BLOB";
+  requester = { uid = 601; gid = 601; };
+  callback = { uid = 602; gid = 602; };
+  agentAccess.mode = "disabled";
+};
+```
+
+Build first, then switch from the independent administrator’s session.
+Activation creates the locked `_roger_request` and `_roger_callback`
+accounts and the dedicated IPv4 loopback listener. It retains the isolated
+identity across repeated activations. If the broker or requester ID changes,
+repeat registration for that configuration. On a host with an existing manual or
+downstream installation, use that deployment’s removal or migration procedure
+before activating the module.
+
+From the independent administrator’s session, run the requester’s registration
+command. Compare the fingerprint printed by the CLI with the fingerprint on
+the phone before approving.
+
+```sh
+sudo -u _roger_request -- /run/current-system/sw/bin/roger \
+  --config /private/var/db/roger-pam-requester/config.json register
+```
+
+Verify the administrator’s recovery access and choose the agent’s authority
+explicitly. For a smoke test, grant only `/usr/bin/true` without arguments.
+
+```nix
+services.rogerSudo.agentAccess = {
+  mode = "allowlist";
+  commands = [ { path = "/usr/bin/true"; } ];
+};
+```
+
+Switch again, then follow [Verify a cold approval](#verify-a-cold-approval).
+An allowlist entry with `arguments` matches the literal joined argument string
+used by sudoers. Use a protected executable wrapper that validates individual
+arguments when command safety depends on those boundaries. The module checks
+that each path resolves to a root-owned regular executable through protected
+components without extended ACLs. To grant all commands and run-as users,
+explicitly set `agentAccess.mode = "unrestricted"`.
+
+The callback port defaults to `2224` and can be changed with `sshPort`. The
+`approvalTimeoutSeconds` option accepts 30 to 300 inclusive and defaults to
+120. The `sudoTimestampMinutes` option defaults to five minutes per terminal
+and accepts zero for fresh approval on every invocation.
+
+### Upgrade, roll back and remove
+
+Use the independent administrator for each switch. The module removes the old
+agent grant, waits for in-flight sudo processes, and invalidates the old
+credentials. It stages a versioned bundle and verifies the restarted listener
+before publishing the new agent grant with a fresh timestamp directory.
+Older bundles remain available for rollback. A change to a wider grant or a
+rollback to wider authority starts with a cold timestamp. An interrupted
+switch can leave agent sudo unavailable. Retry from the independent
+administrator after the previous switch has exited.
+
+Set `agentAccess.mode = "disabled"` and clear `agentAccess.commands` to
+withdraw the grant while keeping the enrollment and callback integration. To
+remove the integration, switch with `enable = false` **before** removing the
+module import or selecting a generation that predates the module. The disabled
+switch withdraws the grants, clears the active timestamps, stops the listener,
+and removes its launchd and PAM registrations. Service accounts, enrollment
+files and staged bundles are retained for explicit operator cleanup. Revoke
+the requester on the phone before deleting the retained identity and
+registration profile. After a successful disabled switch and once outstanding
+attempts have ended, the operator can remove the two service accounts,
+`/private/etc/roger-pam`, `/private/var/db/roger-pam-requester`,
+`/private/var/db/roger-pam`, and the installer’s
+`/private/var/db/roger-sudo-install` state. Remove unneeded staged versions
+from `/Library/Roger` after confirming no retained configuration uses them.
+
+## Install manually
 
 1. **Check recovery first.** Confirm the independent administrator can use ordinary sudo at the console with Roger unavailable. Save the current policy. Use a disposable Mac or a recovery-capable console for the first setup.
 2. **Build and stage the bundle.** On macOS, `scripts/build-pam.sh` uses the pinned Go toolchain and Xcode’s C compiler and macOS SDK. Apple silicon also has a [Nix package](../../README.md#build-with-nix). Follow the [numbered staging procedure](../design/sudo.md#staging-and-recovery) for the versioned root-owned paths, two locked service accounts, dedicated requester enrollment and public configuration. Compare the requester fingerprint on the phone before approving enrollment.
-3. **Configure the listener and sudo policy.** Continue with steps 5–7 in that procedure. They specify the loopback-only listener, reserved principal, forced callback and exact zero-argument proof grant. OpenSSH invokes the forced command through the callback account’s login shell. Use the staged bundle’s `roger-callback-shell` for that account. Keep both service accounts out of ordinary SSH. Validate effective sshd and sudoers configuration before enabling the selected agent’s rule last. Host activation is manual in this release.
+3. **Configure the listener and sudo policy.** Continue with steps 5–7 in that procedure. They specify the loopback-only listener, reserved principal, forced callback and exact zero-argument proof grant. OpenSSH invokes the forced command through the callback account’s login shell. Use the staged bundle’s `roger-callback-shell` for that account. Keep both service accounts out of ordinary SSH. Validate effective sshd and sudoers configuration before enabling the selected agent’s rule last.
 
 ## Verify a cold approval
 

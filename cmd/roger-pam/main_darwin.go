@@ -17,6 +17,13 @@ func main() {
 		fmt.Println(version.String())
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "--check-settings" {
+		if err := pamroger.CheckInstallSettings(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, "roger-pam:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	syscall.Umask(0077)
 	if err := os.Chdir("/"); err != nil {
 		os.Exit(1)

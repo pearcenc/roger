@@ -40,6 +40,16 @@
         }
       );
 
+      darwinModules.roger-sudo = import ./nix/roger-sudo.nix { rogerPackages = self.packages; };
+
+      checks = forAllSystems (system: {
+        roger-sudo-policy = import ./nix/roger-sudo-check.nix {
+          inherit (nixpkgs) lib;
+          pkgs = nixpkgs.legacyPackages.${system};
+          rogerPackages = self.packages;
+        };
+      });
+
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt);
     };
 }

@@ -6,7 +6,9 @@
 
 ## What happens
 
-Roger ships a PAM bundle with a fixed-action callback shell and a [manual macOS setup procedure](../docs/design/sudo.md#staging-and-recovery). A nix-darwin deployment must coordinate two locked service accounts, a protected copy of the PAM bundle, requester enrollment, three sudo PAM routes, and a dedicated loopback sshd job. The reference deployment restarts the listener when its callback shell changes. A port-only change leaves its launchd job definition unchanged.
+Roger ships a PAM bundle with a fixed-action callback shell and a [manual macOS setup procedure](../docs/design/sudo.md#staging-and-recovery). A nix-darwin deployment must coordinate two locked service accounts, a protected copy of the PAM bundle, requester enrollment, three sudo PAM routes, and a dedicated loopback sshd job. The reference deployment restarts the listener when its callback shell changes. A port-only change leaves its launchd job definition unchanged. The
+first-party module renders a revision from the bundle and listener policy and
+restarts the dedicated listener while the managed grants are withdrawn.
 
 ## Why it matters
 
@@ -42,3 +44,25 @@ Integrators have to keep privileged paths, account shells, sudoers, PAM and sshd
 - Warm the agent’s timestamps in two terminals under an allowlist. Switch to unrestricted access and verify each terminal requires a fresh approval before its first newly authorized command executes. Repeat for a wider allowlist and a rollback to broader authority. Interrupt activation after the old grant is disabled and verify the new grant stays unavailable. In a separate fixture with a conflicting inherited grant, verify activation reports the conflict and refuses to enable the new policy.
 
 Record the OS, sudo and OpenSSH versions for the live checks. Keep the broader physical-host checks tracked in #0039.
+
+### Live validation pending
+
+Run the acceptance scenarios above from a disposable or recovery-capable Apple
+silicon Mac. Record macOS, Apple sudo and OpenSSH versions and the nix-darwin
+revision. Check these implementation boundaries explicitly.
+
+- Verify ordinary SSH rejects both service accounts, the dedicated listener
+  accepts the locked callback account only with the reserved certificate
+  principal, and the independent administrator retains ordinary console sudo
+  during an activation failure and a stopped-listener test.
+- Check the host sudo engine and reporting of effective Defaults with direct and
+  inherited conflicts, including a command-bound authentication override.
+  Confirm refusal happens before an agent grant is installed.
+- Verify `sudo -K` and the fresh timestamp directory across two terminal
+  sessions and a nonterminal parent-process context. Exercise wider allowlists,
+  unrestricted access, and rollback to broader authority. Interrupt a switch
+  after withdrawal and confirm a retry preserves the enrollment and performs a
+  cold approval.
+- Check first provisioning, repeated activation, pinned host-key mismatch,
+  protected path and account collisions, and disablement before removing the
+  module import. Physical enrollment and recovery remain operator-run checks.
