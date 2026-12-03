@@ -165,7 +165,8 @@ or `roger cert HOST --out DIR`. Request commands accept `--duration` (default
 20 minutes) and `--timeout` (default 300 seconds). Vault operations use
 `roger secrets vaults`, `roger secrets list [--vault ENTRY]` and
 `roger secrets exec ITEM [--vault ENTRY] --name NAME --env VAR=FIELD -- COMMAND`.
-`--file VAR=FIELD` is also accepted. Open Roger on the phone for vault discovery.
+`--file VAR=FIELD` is also accepted. For vault discovery, tap the notification or
+open Roger on the phone for an automatic response.
 Use `roger help` or leaf-command help for arguments and examples.
 
 During broker outage, `roger access` cannot confirm ready, `roger ssh`

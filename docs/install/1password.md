@@ -19,7 +19,7 @@ With one configured vault, omit `--vault`. List the items and approve the reques
 roger secrets list --reason "Find a deployment item"
 ```
 
-With several vaults, open Roger on the phone and run `roger secrets vaults`. It automatically returns the configured Roger entry IDs, for example `{"v":1,"vaults":["infra","staging"]}`. Choose one with `--vault infra` on either `list` or `exec`. A configured entry with an invalidated token still appears here. Replace its token on the phone before requesting items.
+With several vaults, run `roger secrets vaults`. If [push notifications](push.md) are enabled, tap the Roger alert to open the app. You can also open Roger directly. The app automatically returns the configured Roger entry IDs, for example `{"v":1,"vaults":["infra","staging"]}`. Choose one with `--vault infra` on either `list` or `exec`. A configured entry with an invalidated token still appears here. Replace its token on the phone before requesting items.
 
 Replace the item ID, exact name, field and command below. The requester receives the approved item. The CLI passes the selected field to the child process through its environment. Use a trusted command that keeps the value out of its output.
 

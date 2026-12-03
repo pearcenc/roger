@@ -1,4 +1,4 @@
-// Package apns sends generic approval hints through Apple's HTTP/2 provider API.
+// Package apns sends generic request hints through Apple's HTTP/2 provider API.
 package apns
 
 import (
@@ -149,7 +149,7 @@ func (c *Client) Send(ctx context.Context, n Notification) Outcome {
 		} `json:"roger"`
 	}{}
 	payload.APS.Alert.Title = "Roger"
-	payload.APS.Alert.Body = "An approval is waiting."
+	payload.APS.Alert.Body = "A request is waiting."
 	payload.APS.Sound = "default"
 	payload.APS.Badge = 1
 	payload.Roger.V = 1

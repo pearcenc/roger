@@ -13,6 +13,12 @@ before 0.1. The remaining device matrix was not accepted. The request-driven
 vault enrollment and approval flow introduced by #0031 also needs physical-device
 validation after it replaces policy-backed entries and catalog discovery.
 
+A broker accepted a vault-directory request, but it expired while the phone
+was open. The same requester completed an SSH approval through that broker
+and phone during the discovery attempt. The operator found no matching vault
+discovery entry in the phone's History. The installed phone revision and the
+point where directory processing stopped are unverified.
+
 ## Why it matters
 
 Enclave custody, run-time credential changes and per-request approval need
@@ -34,6 +40,8 @@ them.
   Check that an enrolled requester can list only Roger entry IDs without a prompt,
   and that a single-vault item request still needs biometrics. Enroll a second
   vault and confirm that omitting the entry ID then fails.
+  With push configured, verify that tapping the generic alert for vault
+  discovery opens Roger and returns the same entry IDs without a prompt.
 - Observe whether the review distinguishes two synthetic items with the same
   name by item ID and vault, and identifies the full item projection being released.
 - Check whole-vault/synthetic boundaries and privacy without logging secrets.
