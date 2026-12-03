@@ -42,8 +42,12 @@ them.
   vault and confirm that omitting the entry ID then fails.
   With push configured, verify that tapping the generic alert for vault
   discovery opens Roger and returns the same entry IDs without a prompt.
-- Observe whether the review distinguishes two synthetic items with the same
-  name by item ID and vault, and identifies the full item projection being released.
+- Compare the lead and supporting decision-fact styles across SSH, sudo, and
+  1Password reviews on the phone at default and large Dynamic Type sizes.
+- Check that the release review leads with the vault name, claimed item name
+  and requester label. Confirm that long summary values can be expanded at a
+  larger Dynamic Type size, Technical details distinguishes duplicate names by
+  item ID and vault, and the review identifies the full item projection being released.
 - Check whole-vault/synthetic boundaries and privacy without logging secrets.
   Record build, scenario and observation in the closing commit.
 - Do not turn the optional token-lifecycle checks in #0008 into release gates.
