@@ -107,7 +107,7 @@ preflight_paths() {
 
 # Refuse to take over an unrelated directory service user or group.
 check_record() {
-    local kind=$1 name=$2 id=$3 property=$4 matches record
+    local kind=$1 name=$2 id=$3 property=$4 matches record comment
     record=/$kind/$name
     matches=$(dscl . -list "/$kind" "$property" | awk -v id="$id" '$NF == id {sub(/[[:space:]]+[^[:space:]]+$/, ""); print}')
     if [[ -n "$matches" ]]; then
@@ -117,7 +117,12 @@ check_record() {
     if dscl . -read "$record" "$property" >/dev/null 2>&1; then
         [[ $(dscl . -read "$record" "$property") == "$property: $id" ]] ||
             fail "different ID for existing $kind record $name"
-        [[ $(dscl . -read "$record" Comment) == "Comment: $marker" ]] ||
+        # Directory Service's human-readable output wraps multiword values.
+        # Compare the complete attribute array to require exactly one marker.
+        comment=$(dscl -plist . -read "$record" Comment |
+            /usr/bin/plutil -extract 'dsAttrTypeStandard:Comment' json -o - -) ||
+            fail "cannot read the ownership marker on $kind record $name"
+        [[ "$comment" == "[\"$marker\"]" ]] ||
             fail "existing $kind record $name is not owned by this installer"
     else
         [[ -z "$matches" ]] || fail "cannot verify existing $kind record $name"

@@ -253,5 +253,30 @@ pkgs.runCommand "roger-sudo-policy-check" { } ''
     test -f "$grant"
     test ! -e "$state/pending-agent"
   )
+  ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+    (
+      source ${./roger-sudo-activate.sh}
+      marker="Roger sudo service account"
+      dscl() {
+        case "$*" in
+          ". -list /Groups PrimaryGroupID") printf '%s\n' '_roger_request 353' ;;
+          ". -read /Groups/_roger_request PrimaryGroupID") printf '%s\n' 'PrimaryGroupID: 353' ;;
+          "-plist . -read /Groups/_roger_request Comment")
+            cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>dsAttrTypeStandard:Comment</key><array>$comment_xml</array></dict></plist>
+EOF
+            ;;
+          *) return 1 ;;
+        esac
+      }
+      comment_xml='<string>Roger sudo service account</string>'
+      check_record Groups _roger_request 353 PrimaryGroupID
+      comment_xml='<string>an unrelated account</string>'
+      if (check_record Groups _roger_request 353 PrimaryGroupID); then exit 1; fi
+      comment_xml='<string>Roger sudo service account</string><string>additional value</string>'
+      if (check_record Groups _roger_request 353 PrimaryGroupID); then exit 1; fi
+    )
+  ''}
   touch "$out"
 ''

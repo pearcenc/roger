@@ -31,7 +31,9 @@ in #0039.
   with agent access disabled, explicit phone enrollment with fingerprint
   comparison, and repeat activation preserving the identity and fingerprint.
   Confirm refusal of unsafe provisioning file types and ownership, account ID
-  collisions and a pinned host-key mismatch.
+  collisions and a pinned host-key mismatch. Verify that repeat activation
+  recognizes the installer’s exact multiword Directory Service marker and
+  rejects an unrelated or multi-valued marker.
 - Verify ordinary SSH rejects both service accounts. Confirm the locked
   callback account works only on the dedicated listener with the reserved
   principal. Change the port or trust input and check that launchd runs the
