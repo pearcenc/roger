@@ -253,6 +253,36 @@ pkgs.runCommand "roger-sudo-policy-check" { } ''
     test -f "$grant"
     test ! -e "$state/pending-agent"
   )
+  (
+    source ${./roger-sudo-activate.sh}
+    sudoers=/private/etc/sudoers
+    visudo() {
+      case "$*" in
+        "-c") printf '%s\n' "$strict_report"; return "$strict_status" ;;
+        "-c -f /private/etc/sudoers") printf '%s\n' 'verified syntax' ;;
+        *) return 2 ;;
+      esac
+    }
+    check_nix_sudoers_include() {
+      [[ "$1" == /private/etc/sudoers.d/10-nix-darwin-extra-config &&
+         "$managed_include_is_readonly" == yes ]]
+    }
+    mode_diagnostic='/private/etc/sudoers.d/10-nix-darwin-extra-config: bad permissions, should be mode 0440'
+    managed_include_is_readonly=yes
+    strict_status=0
+    strict_report='/private/etc/sudoers: parsed OK'
+    validate_system_sudoers | grep -Fx '/private/etc/sudoers: parsed OK'
+    strict_status=1
+    strict_report=$(printf '%s\n' "$mode_diagnostic" '/private/etc/sudoers: parsed OK')
+    validate_system_sudoers | grep -Fx 'verified syntax'
+    managed_include_is_readonly=no
+    if validate_system_sudoers; then exit 1; fi
+    managed_include_is_readonly=yes
+    strict_report=$(printf '%s\n' "$mode_diagnostic" 'sudoers: syntax error')
+    if validate_system_sudoers; then exit 1; fi
+    strict_report='/private/etc/sudoers.d/unmanaged: bad permissions, should be mode 0440'
+    if validate_system_sudoers; then exit 1; fi
+  )
   ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
     (
       source ${./roger-sudo-activate.sh}

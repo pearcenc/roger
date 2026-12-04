@@ -373,6 +373,56 @@ cleanup_switch() {
     if [[ -n "$stage" ]]; then rm -rf "$stage"; fi
 }
 
+# nix-darwin installs this include as a root-owned, read-only store file.
+# Accept its expected mode while keeping every other visudo check strict.
+check_nix_sudoers_include() {
+    local include=$1 target
+    [[ -L "$include" &&
+        $(readlink "$include") == /etc/static/sudoers.d/10-nix-darwin-extra-config &&
+        $(stat -f %u "$include") == 0 ]] || return 1
+    target=$(readlink -f "$include") || return 1
+    [[ "$target" =~ ^/nix/store/[a-z0-9]{32}-etc-10-nix-darwin-extra-config$ &&
+        -f "$target" && ! -L "$target" &&
+        $(stat -f '%u %g %Lp' "$target") == "0 0 444" ]] || return 1
+    metadata "$target" 0
+}
+
+validate_system_sudoers() {
+    local report line include= status=0
+    local mode_warning="bad permissions, should be mode 0440"
+    report=$(visudo -c 2>&1) || status=$?
+    if (( status == 0 )); then
+        printf '%s\n' "$report"
+        return 0
+    fi
+
+    if (( status == 1 )); then
+        while IFS= read -r line; do
+            case "$line" in
+                "/etc/sudoers.d/10-nix-darwin-extra-config: $mode_warning"|\
+                "/private/etc/sudoers.d/10-nix-darwin-extra-config: $mode_warning")
+                    if [[ -n "$include" ]]; then
+                        printf '%s\n' "$report" >&2
+                        return 1
+                    fi
+                    include=${line%": $mode_warning"}
+                    ;;
+                /*": parsed OK") ;;
+                *) printf '%s\n' "$report" >&2; return 1 ;;
+            esac
+        done <<< "$report"
+    fi
+
+    if [[ -n "$include" ]] && check_nix_sudoers_include "$include"; then
+        # An explicit path runs a syntax check after the strict check above
+        # has rejected every other owner, mode, and parse diagnostic.
+        visudo -c -f "$sudoers"
+    else
+        printf '%s\n' "$report" >&2
+        return 1
+    fi
+}
+
 install_policy() {
     local epoch epoch_dir effective
     stage=$(mktemp -d "$settings/.stage.XXXXXX")
@@ -381,7 +431,7 @@ install_policy() {
     preflight_candidate
     # There is no managed grant at this point. Check the host's own engine for
     # effective user and group grants before publishing either Roger rule.
-    visudo -c -q
+    validate_system_sudoers >/dev/null
     if ! present "$state/accounts"; then
         printf '%s %s %s %s %s %s\n' "$requester" "$requester_uid" "$requester_gid" \
             "$callback" "$callback_uid" "$callback_gid" > "$stage/accounts"
@@ -423,7 +473,7 @@ install_policy() {
     verify_listener
 
     publish "$candidate/callback-sudoers" "$proof" 440
-    if ! visudo -c | grep -E "^(/private)?/etc/sudoers.d/40-roger-sudo-callback: parsed OK$" >/dev/null ||
+    if ! validate_system_sudoers | grep -E "^(/private)?/etc/sudoers.d/40-roger-sudo-callback: parsed OK$" >/dev/null ||
        ! /usr/bin/sudo -n -l -U "$callback" -u root -- "$bundle_root/libexec/roger/roger-pam" >/dev/null ||
        /usr/bin/sudo -n -l -U "$callback" -u root -- "$bundle_root/libexec/roger/roger-pam" callback >/dev/null 2>&1; then
         remove_file "$proof"
