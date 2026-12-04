@@ -349,6 +349,24 @@ stage_bundle() {
     done
 }
 
+# Some OpenSSH builds print the server banner as a comment on stdout.
+check_callback_key_record() {
+    awk -v port="$1" '
+        /^[[:space:]]*(#|$)/ { next }
+        {
+            records++
+            if (NF == 3 && $2 == "ssh-ed25519" &&
+                ($1 == "[127.0.0.1]:" port || (port == 22 && $1 == "127.0.0.1"))) {
+                key = $2 " " $3
+            }
+        }
+        END {
+            if (records != 1 || key == "") exit 1
+            print key
+        }
+    '
+}
+
 verify_listener() {
     local line expected pid retries=30
     expected=$(awk 'NR == 1 {print $1, $2}' "$candidate/host-key.pub")
@@ -357,7 +375,7 @@ verify_listener() {
            [[ "$pid" =~ ^[1-9][0-9]*$ ]] &&
            lsof -nP -a -p "$pid" -iTCP -sTCP:LISTEN -Fn | grep -Fx "n127.0.0.1:$port" >/dev/null &&
            line=$(ssh-keyscan -T 1 -p "$port" -t ed25519 127.0.0.1 2>/dev/null |
-               awk 'NR == 1 {print $2, $3}') && [[ "$line" == "$expected" ]]; then
+               check_callback_key_record "$port") && [[ "$line" == "$expected" ]]; then
             return
         fi
         retries=$((retries - 1))
@@ -423,6 +441,29 @@ validate_system_sudoers() {
     fi
 }
 
+# OpenSSH versions differ in the capitalization of effective config keywords.
+check_callback_address() {
+    awk -v target="127.0.0.1:$1" '
+        tolower($1) == "listenaddress" {
+            listeners++
+            if (NF != 2 || $2 != target) unexpected = 1
+        }
+        END { exit (listeners != 1 || unexpected) }
+    '
+}
+
+check_service_account_denial() {
+    awk -v requester="$1" -v callback="$2" '
+        tolower($1) == "denyusers" {
+            for (i = 2; i <= NF; i++) {
+                if ($i == requester) requester_denied = 1
+                if ($i == callback) callback_denied = 1
+            }
+        }
+        END { exit (!requester_denied || !callback_denied) }
+    '
+}
+
 install_policy() {
     local epoch epoch_dir effective
     stage=$(mktemp -d "$settings/.stage.XXXXXX")
@@ -461,12 +502,10 @@ install_policy() {
     publish "$candidate/launchd.plist" "$plist" 644
 
     effective=$(sshd -T -f "$settings/sshd_config" -C "user=$callback,host=localhost,addr=127.0.0.1")
-    grep -Fxq "listenaddress 127.0.0.1:$port" <<< "$effective" || fail "unexpected callback listen address"
-    local name
+    check_callback_address "$port" <<< "$effective" || fail "unexpected callback listen address"
     effective=$(sshd -T)
-    for name in "$requester" "$callback"; do
-        grep -Fxq "denyusers $name" <<< "$effective" || fail "$name is not denied by ordinary SSH"
-    done
+    check_service_account_denial "$requester" "$callback" <<< "$effective" ||
+        fail "Roger service accounts are not denied by ordinary SSH"
     dscl . -create "/Users/$callback" UserShell "$bundle_root/libexec/roger/roger-callback-shell"
     launchctl enable "system/$job"
     launchctl bootstrap system "$plist"
