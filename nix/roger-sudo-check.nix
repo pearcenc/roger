@@ -308,5 +308,26 @@ EOF
       if (check_record Groups _roger_request 353 PrimaryGroupID); then exit 1; fi
     )
   ''}
+  (
+    source ${./roger-sudo-activate.sh}
+    printf '%s\n' '# 127.0.0.1:2224 SSH-2.0-OpenSSH' '[127.0.0.1]:2224 ssh-ed25519 fixture-key' |
+      check_callback_key_record 2224 | grep -Fx 'ssh-ed25519 fixture-key'
+    printf '%s\n' '127.0.0.1 ssh-ed25519 fixture-key' |
+      check_callback_key_record 22 | grep -Fx 'ssh-ed25519 fixture-key'
+    if printf '%s\n' '[127.0.0.1]:2224 ssh-ed25519 fixture-key' '[127.0.0.1]:2224 ssh-ed25519 extra-key' |
+      check_callback_key_record 2224; then exit 1; fi
+    if printf '%s\n' '[127.0.0.1]:2225 ssh-ed25519 fixture-key' |
+      check_callback_key_record 2224; then exit 1; fi
+    printf '%s\n' 'ListenAddress 127.0.0.1:2224' | check_callback_address 2224
+    printf '%s\n' 'listenaddress 127.0.0.1:2224' | check_callback_address 2224
+    if printf '%s\n' 'ListenAddress 127.0.0.1:2224' 'ListenAddress 0.0.0.0:2224' | check_callback_address 2224; then exit 1; fi
+    if printf '%s\n' 'ListenAddress 127.0.0.1:22' | check_callback_address 2224; then exit 1; fi
+    printf '%s\n' 'DenyUsers _roger_request _roger_callback' |
+      check_service_account_denial _roger_request _roger_callback
+    printf '%s\n' 'denyusers _roger_request' 'denyusers _roger_callback' |
+      check_service_account_denial _roger_request _roger_callback
+    if printf '%s\n' 'DenyUsers _roger_request _roger_callback2' |
+      check_service_account_denial _roger_request _roger_callback; then exit 1; fi
+  )
   touch "$out"
 ''
