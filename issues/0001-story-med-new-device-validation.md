@@ -9,15 +9,14 @@
 Software checks do not establish the complete physical-phone behavior. Basic
 SSH, list/item release, fresh warm-session biometrics, cancellation, wrong-name/
 missing-item denial, expiry and encrypted retry/restart recovery were exercised
-before 0.1. The remaining device matrix was not accepted. The request-driven
-vault enrollment and approval flow introduced by #0031 also needs physical-device
-validation after it replaces policy-backed entries and catalog discovery.
+before 0.1. The current request-driven vault enrollment and approval flow
+introduced by #0031 still needs the physical-device checks below.
 
-A broker accepted a vault-directory request, but it expired while the phone
-was open. The same requester completed an SSH approval through that broker
-and phone during the discovery attempt. The operator found no matching vault
-discovery entry in the phone's History. The installed phone revision and the
-point where directory processing stopped are unverified.
+A vault-directory request previously expired while the phone was open,
+although the same requester completed an SSH approval through the same broker
+and phone. The operator found no matching entry in History. The installed
+revision and the point where processing stopped are unverified. Repeat discovery
+on a known phone build, both with Roger open and through the new push alert.
 
 ## Why it matters
 
@@ -32,8 +31,7 @@ them.
 - Verify two vault entries cannot share tokens/clients or release each other's
   data, including invalidation of just one entry.
 - Verify successful Forget and changed/removed run-time vault credentials
-  invalidate custody without changing SSH CA/transport identities; keep
-  destructive biometric changes for the recovery drill.
+  invalidate custody without changing SSH CA/transport identities.
 - Exercise a registered requester listing and reading from each run-time vault
   entry with fresh Face ID, cancellation with no read/upload, denial for an
   unknown or revoked requester and absence of approval-free item-catalog routes.

@@ -117,4 +117,4 @@ sudo -k
 sudo -n /usr/bin/true
 ```
 
-Wait for that invocation, approve the host and account on the phone, and check for exit status 0. Verify same-terminal reuse, rejection of a disallowed command, denial or expiry of a cold request, and independent administrator recovery with the listener unavailable. Keep recovery access until those host checks pass. [Host validation scope](../../issues/0039-feature-high-new-roger-backed-sudo-authentication.md) · [Diagnosing Roger sudo](../reference/commands.md#discovering-roger-backed-sudo)
+Wait for that invocation, approve the host and account on the phone, and check for exit status 0. Verify same-terminal reuse, rejection of a disallowed command, denial or expiry of a cold request, and independent administrator recovery with the listener unavailable. Keep recovery access until those host checks pass. [Host validation scope](../../issues/0039-feature-high-in-progress-roger-backed-sudo-authentication.md) · [Diagnosing Roger sudo](../reference/commands.md#discovering-roger-backed-sudo)

@@ -96,9 +96,10 @@ Activation checks the callback key against the public key derived from the
 listener’s local private key. It checks the root-owned bundle path and compares
 each staged artifact with the packaged build. The PAM module still verifies
 the embedded helper digest before spawning it. Identity creation and profile
-updates run under the requester UID. Root receives a bounded stream into a
-protected staging file and uses a hard link to publish the validated identity
-without replacing an existing key.
+updates run under the requester UID. That process handles files by name
+inside the requester-writable registration directory. Root receives a bounded
+stream into a protected staging file and uses a hard link to publish the
+validated identity without replacing an existing key.
 
 Before adding either sudoers grant, activation asks the host sudo binary for
 existing effective authority, including group grants. It then inspects the same engine’s effective Defaults with a temporary
@@ -120,7 +121,7 @@ rollback to a previously installed bundle.
 The manual path requires explicit host setup. Verify the module loading and
 service routing with the installed sudo, PAM and OpenSSH on a disposable
 macOS host or recovery-capable console before enabling agent access. See the
-open acceptance checks in [issue #0039](../../issues/0039-feature-high-new-roger-backed-sudo-authentication.md).
+open acceptance checks in [issue #0039](../../issues/0039-feature-high-in-progress-roger-backed-sudo-authentication.md).
 
 1. Verify an independent administrator can use conventional sudo from the
    console with Roger unavailable. Keep that account on its existing PAM

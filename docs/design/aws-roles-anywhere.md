@@ -1,24 +1,15 @@
-# Proposed AWS Roles Anywhere credential release
+# AWS Roles Anywhere credential release design
 
-**Status: design draft; end-to-end feature not implemented.**
-The isolated [intent and request verification libraries](../reference/aws-requests.md)
-implement canonical bytes, strict intake, profile validation/revisions, a pure
-phone verification gate, signed CLI proposal export/paste and broker delivery, and local Settings
-acceptance/grant storage with durable proposal decisions. They enable
-no AWS role-credential route or live anchor operation. A provider-independent
-durable enrollment/reconciliation engine now implements the public state and
-synthetic failure boundary for #0019, but has no SSO/bootstrap or AWS provider
-adapter. The separate SSO check below
-can contact Identity Center only during an explicit phone compatibility attempt. This document records the agreed
-extension for feature [#0012](../../issues/0012-feature-med-paused-aws-roles-anywhere.md).
-It does not change Roger 0.1's supported requests, routes or trust contracts.
-`AWS` IDs below reserve proposed requirements; implementation must promote the
-applicable contracts together with code and tests. Existing requirement IDs,
-wire version 1 and database versions remain independent of this work.
+Roger implements experimental [AWS enrollment and credential release](../reference/aws-requests.md)
+through the phone, broker and requester. The physical iPhone verified live
+enrollment and a separate release whose session was checked through read-only STS.
+The `AWS` IDs below identify the design requirements. The remaining hardening
+and validation of Roger are tracked in
+[#0012](../../issues/0012-feature-med-paused-aws-roles-anywhere.md).
 
 ## 1. Purpose and authority
 
-Roger will release AWS temporary credentials after explicit phone approval.
+Roger releases AWS temporary credentials after explicit phone approval.
 The phone authenticates directly to IAM Roles Anywhere with a certificate whose
 private key stays in its Secure Enclave. Identity Center SSO is used only to
 enroll or replace the phone's trust anchor. The broker queues requests and relays
@@ -76,10 +67,12 @@ release are implemented under #0012/#0019; live validation remains open.
 An explicit [phone SSO compatibility check](aws-sso.md) implements
 parts of AWS-007/012 without key enrollment or role credentials. Physical phone
 loopback return, token validation and browser cancellation were observed in #0014.
-The browser HTTP warning persists, and positive NFC YubiKey MFA remains unverified
-under #0012. [Local key and certificate staging](aws-keys.md) implements AWS-003/009/010
-and the local portion of AWS-020. The remote enrollment adapter is implemented;
-its physical-phone and live AWS observations below remain open.
+The browser HTTP warning persists. The observed sign-in did not identify which
+factor satisfied the IdP. [Local key and certificate staging](aws-keys.md)
+implements AWS-003/009/010 and the local portion of AWS-020. The remote
+enrollment adapter was exercised on the iPhone.
+[Enrollment and reconciliation checks](../../issues/0019-story-med-paused-aws-enrollment-and-anchor-reconciliation.md)
+track the remaining failure cases.
 
 | ID | Proposed requirement |
 | --- | --- |

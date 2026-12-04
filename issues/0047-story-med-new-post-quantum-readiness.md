@@ -1,16 +1,16 @@
-# 0047 — Inventory and plan the post-quantum transition
+# 0047 — Plan Roger’s post-quantum cryptography migration
 
 **Found:** Review against [NSA post-quantum transition guidance](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/)\
-**Affects:** Phone, requester, broker deployment, SSH and sudo host trust, secret release, release signing, provider integrations
+**Affects:** Roger’s wire protocol, SSH and sudo certificate formats, local key custody, sealed results and software dependencies
 
 ## What happens
 
 Roger fixes its SSH CA and phone transport signatures to P-256, its requester
 identity and SSH leaf keys to Ed25519, and its result encryption to X25519
 HPKE. The phone also wraps vault service-account tokens using P-256 ECIES.
-The repository documents individual primitives, but effective TLS and SSH
-negotiation, vendor readiness, and release-signing and device trust depend on
-the deployed products. [Protocol](../docs/reference/protocol.md) ·
+The repository documents individual primitives. It still needs a migration
+plan for the wire formats, keys and trust records Roger controls.
+[Protocol](../docs/reference/protocol.md) ·
 [Vault token custody](../docs/design/secret-release.md#3-token-enrollment-and-custody)
 
 ## Why it matters
@@ -22,16 +22,17 @@ leaves both application-level dependencies in place.
 
 ## What would close this
 
-- Record the purpose, algorithm and parameters, owning component or vendor,
-  installed version and patch level, cryptographic termination point, and
-  replacement constraints for in-scope cryptography. Include broker HTTPS,
-  native SSH, local sudo, vault token custody, result sealing, APNs,
-  1Password, paused AWS, app signing, and the device trust chain.
-- In an authorized test deployment, record the negotiated SSH key exchange,
-  host key and user certificate signing algorithms for native SSH and the sudo
-  callback. Record what would enable a migration of the SSH CA and requester
-  signing identity, including host trust replacement and independent recovery.
-  Document vendor-controlled paths that cannot be verified directly.
-- Track mitigations for dependencies that cannot yet move. The iOS and broker
-  follow-ups are #0048 (TLS), #0049 (result sealing), #0050 (phone transport
-  signatures), and #0051 (local token wrapping).
+- Inventory the algorithm, parameters, purpose, code owner and trust boundary
+  for Roger’s SSH CA and leaf keys, requester and phone signing identities,
+  sudo callback, sealed results, vault-token wrapping and paused AWS key custody.
+  Record constraints from pinned libraries, supported OS versions and protocol
+  compatibility. Document where Roger delegates cryptography to an external
+  component, including its broker HTTPS transport and native OpenSSH handoff.
+- Define migration requirements for the SSH CA, SSH leaf and requester signing
+  identities. Specify wire and stored-state versioning, interoperability with
+  supported OpenSSH versions, trust replacement, re-enrollment and recovery
+  behavior. Use synthetic interoperability checks to resolve questions about
+  options Roger can select or enforce.
+- Track mitigations for dependencies that cannot yet move. Roger's follow-ups
+  are #0049 (result sealing), #0050 (phone transport signatures), and #0051
+  (local token wrapping).

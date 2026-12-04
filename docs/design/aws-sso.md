@@ -2,11 +2,10 @@
 
 Roger implements an explicit Identity Center sign-in compatibility check for an
 accepted AWS profile. It is an observation tool for AWS-007/012, not AWS key
-enrollment, requester authorization or credential release. The implemented contract
-and observed compatibility are described here; remaining authentication and key
-enrollment work remains under [#0012](../../issues/0012-feature-med-paused-aws-roles-anywhere.md).
-The [Roles Anywhere design](aws-roles-anywhere.md) remains a proposal for
-the later enrollment/issuance pipeline.
+enrollment, requester authorization or credential release. See the
+[Roles Anywhere design](aws-roles-anywhere.md) for the enrollment and issuance
+pipeline and [#0019](../../issues/0019-story-med-paused-aws-enrollment-and-anchor-reconciliation.md)
+for remaining enrollment and reconciliation checks.
 
 ## Operator boundary
 
@@ -168,8 +167,7 @@ That warning remains a usability limitation of this HTTP loopback flow; its exac
 browser mechanism was not independently inspected. A 1Password passkey offer and
 credential filling were reported, with no separate NFC YubiKey challenge observed.
 Which factor satisfied the identity provider's policy is not established; the
-check does not enforce or attest MFA. Positive NFC hardware-key verification and
-any resulting federation-policy decision remain under #0012.
+check does not enforce or attest MFA.
 
 OAuth token types are case insensitive, and unused token response extensions must
 be ignored under [RFC 6749 section 5.1](https://www.rfc-editor.org/rfc/rfc6749#section-5.1).
