@@ -33,7 +33,9 @@ in #0039.
   Confirm refusal of unsafe provisioning file types and ownership, account ID
   collisions and a pinned host-key mismatch. Verify that repeat activation
   recognizes the installer’s exact multiword Directory Service marker and
-  rejects an unrelated or multi-valued marker.
+  rejects an unrelated or multi-valued marker. Confirm activation accepts
+  nix-darwin’s root-owned, read-only sudoers include while continuing to reject
+  unrelated sudoers permission and syntax diagnostics.
 - Verify ordinary SSH rejects both service accounts. Confirm the locked
   callback account works only on the dedicated listener with the reserved
   principal. Change the port or trust input and check that launchd runs the
