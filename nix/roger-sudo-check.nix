@@ -329,5 +329,34 @@ EOF
     if printf '%s\n' 'DenyUsers _roger_request _roger_callback2' |
       check_service_account_denial _roger_request _roger_callback; then exit 1; fi
   )
+  (
+    source ${./roger-sudo-activate.sh}
+    candidate="$(pwd -P)/pam-candidate"
+    pam="$(pwd -P)/pam-policy"
+    mkdir "$candidate"
+    printf '%s\n' 'fixture PAM policy' > "$candidate/pam"
+    metadata() { :; }
+    stat() { printf '%s\n' "$fixture_metadata"; }
+    publish() { cp "$1" "$2"; touch pam-was-written; }
+
+    fixture_metadata='0 644'
+    publish_pam
+    test -f pam-was-written
+    rm pam-was-written
+    publish_pam
+    test ! -e pam-was-written
+    fixture_metadata='0 600'
+    publish_pam
+    test -f pam-was-written
+    rm pam-was-written
+    fixture_metadata='0 644'
+    printf '%s\n' 'different PAM policy' > "$candidate/pam"
+    publish_pam
+    test -f pam-was-written
+    rm pam-was-written "$pam"
+    ln -s "$candidate/pam" "$pam"
+    if (publish_pam); then exit 1; fi
+    test ! -e pam-was-written
+  )
   touch "$out"
 ''

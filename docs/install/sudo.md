@@ -74,6 +74,12 @@ and accepts zero for fresh approval on every invocation.
 
 ### Upgrade, roll back and remove
 
+On repeat activation, the installer checks the installed PAM file and leaves
+it in place when its contents, ownership and mode match. Installing, changing
+or removing the PAM file may require macOS authorization to administer system
+files. Use the independent administrator’s desktop session when macOS needs
+that consent.
+
 Use the independent administrator for each switch. The module removes the old
 agent grant, waits for in-flight sudo processes, and invalidates the old
 credentials. It stages a versioned bundle and verifies the restarted listener

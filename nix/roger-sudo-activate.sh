@@ -85,6 +85,19 @@ publish() {
     mv -fh "$temp" "$target"
 }
 
+publish_pam() {
+    # macOS can ask for consent to modify PAM even when the content is
+    # unchanged. Validate the installed file before skipping that write.
+    if present "$pam"; then
+        regular "$pam"
+        if [[ $(stat -f '%g %Lp' "$pam") == "0 644" ]] &&
+           cmp -s "$candidate/pam" "$pam"; then
+            return 0
+        fi
+    fi
+    publish "$candidate/pam" "$pam" 644
+}
+
 remove_file() {
     if present "$1"; then
         regular "$1"
@@ -498,7 +511,7 @@ install_policy() {
     publish "$candidate/phone-ca.pub" "$settings/phone-ca.pub" 644
     publish "$candidate/principals" "$settings/principals/$callback" 644
     publish "$candidate/sshd_config" "$settings/sshd_config" 644
-    publish "$candidate/pam" "$pam" 644
+    publish_pam
     publish "$candidate/launchd.plist" "$plist" 644
 
     effective=$(sshd -T -f "$settings/sshd_config" -C "user=$callback,host=localhost,addr=127.0.0.1")
