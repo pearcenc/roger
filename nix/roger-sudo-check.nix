@@ -358,5 +358,86 @@ EOF
     if (publish_pam); then exit 1; fi
     test ! -e pam-was-written
   )
+  ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+    (
+      source ${./roger-sudo-activate.sh}
+      state="$(pwd -P)/service-account-state"
+      candidate=/fixture/candidate
+      bundle_root=/fixture/bundle
+      callback_shell="$bundle_root/libexec/roger/roger-callback-shell"
+      mkdir "$state"
+      printf '%s\n' '_roger_request 503 353 _roger_callback 504 354' > "$state/accounts"
+      check_record() { :; }
+      regular() { test -f "$1"; }
+      protected_executable() { test "$1" = "$callback_shell"; }
+      id() {
+        case "$1" in
+          -u) printf '%s\n' 504 ;;
+          -g) printf '%s\n' 354 ;;
+          *) return 0 ;;
+        esac
+      }
+      sshd() { printf '%s\n' "$ordinary_policy"; }
+      dscl() {
+        if [[ "$1" != -plist ]]; then
+          case "$2" in
+            -read) return 0 ;;
+            -create|-delete) printf '%s\n' "$*" >> directory-writes ;;
+            *) return 1 ;;
+          esac
+          return
+        fi
+
+        attribute=$5
+        type=Standard
+        case "$attribute" in
+          RealName) value=_roger_callback ;;
+          PrimaryGroupID) value=354 ;;
+          NFSHomeDirectory) value=/var/empty ;;
+          IsHidden) type=Native; value=1 ;;
+          AuthenticationAuthority) value=$fixture_authority ;;
+          Password) value='*' ;;
+          UserShell) value=$installed_shell ;;
+          *) return 1 ;;
+        esac
+        printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
+        if [[ -n "$value" ]]; then
+          printf '<key>dsAttrType%s:%s</key><array><string>%s</string></array>' "$type" "$attribute" "$value"
+        fi
+        printf '%s\n' '</dict></plist>'
+      }
+
+      fixture_authority=
+      installed_shell=$callback_shell
+      ordinary_policy='DenyUsers _roger_request _roger_callback'
+      create_account _roger_callback 504 354 "$callback_shell"
+      quiesce_callback_account
+      test ! -e directory-writes
+
+      fixture_authority=fixture-authority
+      create_account _roger_callback 504 354 "$callback_shell"
+      grep -Fx '. -delete /Users/_roger_callback AuthenticationAuthority' directory-writes
+      test "$(wc -l < directory-writes)" -eq 1
+      rm directory-writes
+      fixture_authority=
+
+      ordinary_policy='DenyUsers _roger_request'
+      quiesce_callback_account
+      grep -Fx '. -create /Users/_roger_callback UserShell /usr/bin/false' directory-writes
+      test "$(wc -l < directory-writes)" -eq 1
+      rm directory-writes
+
+      ordinary_policy='DenyUsers _roger_request _roger_callback'
+      candidate=
+      quiesce_callback_account
+      grep -Fx '. -create /Users/_roger_callback UserShell /usr/bin/false' directory-writes
+      test "$(wc -l < directory-writes)" -eq 1
+      rm directory-writes
+
+      installed_shell=/usr/bin/false
+      quiesce_callback_account
+      test ! -e directory-writes
+    )
+  ''}
   touch "$out"
 ''

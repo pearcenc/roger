@@ -35,7 +35,9 @@ in #0039.
   recognizes the installer’s exact multiword Directory Service marker and
   rejects an unrelated or multi-valued marker. Confirm activation accepts
   nix-darwin’s root-owned, read-only sudoers include while continuing to reject
-  unrelated sudoers permission and syntax diagnostics.
+  unrelated sudoers permission and syntax diagnostics. Verify an ordinary SSH
+  switch with the same PAM policy and service accounts issues no system-file
+  consent request, while a disabled switch still locks the callback shell.
 - Verify ordinary SSH rejects both service accounts. Confirm the locked
   callback account works only on the dedicated listener with the reserved
   principal. Change the port or trust input and check that launchd runs the

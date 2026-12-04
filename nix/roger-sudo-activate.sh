@@ -150,26 +150,62 @@ check_record() {
     fi
 }
 
+directory_attribute() {
+    local record=$1 attribute=$2 type=${3:-Standard} plist value
+    plist=$(dscl -plist . -read "$record" "$attribute") || return 1
+    if value=$(printf '%s\n' "$plist" |
+        /usr/bin/plutil -extract "dsAttrType$type:$attribute" json -o - - 2>/dev/null); then
+        printf '%s\n' "$value"
+    elif [[ $(printf '%s\n' "$plist" | /usr/bin/plutil -convert json -o - -) == '{}' ]]; then
+        printf '%s\n' '[]'
+    else
+        return 1
+    fi
+}
+
+directory_attribute_matches() {
+    local record=$1 attribute=$2 expected=$3 type=${4:-Standard} actual
+    actual=$(directory_attribute "$record" "$attribute" "$type") ||
+        fail "cannot read $attribute on $record"
+    expected=$(printf '["%s"]\n' "$expected" | /usr/bin/plutil -convert json -o - -) ||
+        fail "cannot encode $attribute on $record"
+    [[ "$actual" == "$expected" ]]
+}
+
+set_directory_attribute() {
+    if ! directory_attribute_matches "$@"; then
+        dscl . -create "$1" "$2" "$3"
+    fi
+}
+
 create_account() {
-    local name=$1 uid=$2 gid=$3 shell=$4 record
+    local name=$1 uid=$2 gid=$3 shell=$4 group record authority
     check_record Groups "$name" "$gid" PrimaryGroupID
     check_record Users "$name" "$uid" UniqueID
-    record=/Groups/$name
-    dscl . -create "$record" Comment "$marker"
-    dscl . -create "$record" RealName "$name"
-    dscl . -create "$record" PrimaryGroupID "$gid"
+    group=/Groups/$name
     record=/Users/$name
-    dscl . -create "$record" Comment "$marker"
-    dscl . -create "$record" RealName "$name"
-    dscl . -create "$record" UniqueID "$uid"
-    dscl . -create "$record" PrimaryGroupID "$gid"
-    dscl . -create "$record" NFSHomeDirectory /var/empty
-    dscl . -create "$record" IsHidden 1
-    if dscl . -read "$record" AuthenticationAuthority >/dev/null 2>&1; then
+    # IDs and the ownership marker were checked above on retained records.
+    # Writing a UniqueID again can require macOS desktop consent.
+    if ! dscl . -read "$group" PrimaryGroupID >/dev/null 2>&1; then
+        dscl . -create "$group" Comment "$marker"
+        dscl . -create "$group" PrimaryGroupID "$gid"
+    fi
+    if ! dscl . -read "$record" UniqueID >/dev/null 2>&1; then
+        dscl . -create "$record" Comment "$marker"
+        dscl . -create "$record" UniqueID "$uid"
+    fi
+    set_directory_attribute "$group" RealName "$name"
+    set_directory_attribute "$record" RealName "$name"
+    set_directory_attribute "$record" PrimaryGroupID "$gid"
+    set_directory_attribute "$record" NFSHomeDirectory /var/empty
+    set_directory_attribute "$record" IsHidden 1 Native
+    authority=$(directory_attribute "$record" AuthenticationAuthority) ||
+        fail "cannot read authentication authority on $record"
+    if [[ "$authority" != '[]' ]]; then
         dscl . -delete "$record" AuthenticationAuthority
     fi
-    dscl . -create "$record" Password '*'
-    dscl . -create "$record" UserShell "$shell"
+    set_directory_attribute "$record" Password '*'
+    set_directory_attribute "$record" UserShell "$shell"
     [[ $(id -u "$name") == "$uid" && $(id -g "$name") == "$gid" ]] ||
         fail "cannot verify service account $name"
 }
@@ -477,8 +513,32 @@ check_service_account_denial() {
     '
 }
 
+quiesce_callback_account() {
+    local saved_requester saved_uid saved_gid saved_callback saved_callback_uid saved_callback_gid
+    local record shell effective
+    if ! present "$state/accounts"; then return 0; fi
+    regular "$state/accounts"
+    read -r saved_requester saved_uid saved_gid saved_callback saved_callback_uid saved_callback_gid < "$state/accounts"
+    [[ "$saved_callback" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "invalid retained callback account"
+    check_record Users "$saved_callback" "$saved_callback_uid" UniqueID
+    if ! id "$saved_callback" >/dev/null 2>&1; then return 0; fi
+    record=/Users/$saved_callback
+    if [[ -n "$candidate" ]]; then
+        shell=$bundle_root/libexec/roger/roger-callback-shell
+        if directory_attribute_matches "$record" UserShell "$shell" &&
+            effective=$(sshd -T) &&
+            check_service_account_denial "$saved_requester" "$saved_callback" <<< "$effective"; then
+            # The loopback listener and proof grant are already withdrawn.
+            # Keep the same protected shell only with ordinary SSH denied.
+            protected_executable "$shell"
+            return 0
+        fi
+    fi
+    set_directory_attribute "$record" UserShell /usr/bin/false
+}
+
 install_policy() {
-    local epoch epoch_dir effective
+    local epoch epoch_dir effective callback_shell initial_shell=/usr/bin/false
     stage=$(mktemp -d "$settings/.stage.XXXXXX")
     trap 'cleanup_switch "$?"' EXIT
     trap 'exit 1' HUP INT TERM
@@ -492,7 +552,12 @@ install_policy() {
         publish "$stage/accounts" "$state/accounts" 600
     fi
     create_account "$requester" "$requester_uid" "$requester_gid" /usr/bin/false
-    create_account "$callback" "$callback_uid" "$callback_gid" /usr/bin/false
+    callback_shell=$bundle_root/libexec/roger/roger-callback-shell
+    if id "$callback" >/dev/null 2>&1 &&
+        directory_attribute_matches "/Users/$callback" UserShell "$callback_shell"; then
+        initial_shell=$callback_shell
+    fi
+    create_account "$callback" "$callback_uid" "$callback_gid" "$initial_shell"
     no_external_grant "$requester"
     no_external_grant "$callback"
     if [[ -s "$candidate/agent-sudoers" ]]; then
@@ -519,7 +584,7 @@ install_policy() {
     effective=$(sshd -T)
     check_service_account_denial "$requester" "$callback" <<< "$effective" ||
         fail "Roger service accounts are not denied by ordinary SSH"
-    dscl . -create "/Users/$callback" UserShell "$bundle_root/libexec/roger/roger-callback-shell"
+    set_directory_attribute "/Users/$callback" UserShell "$callback_shell"
     launchctl enable "system/$job"
     launchctl bootstrap system "$plist"
     verify_listener
@@ -609,16 +674,8 @@ case "$action" in
         remove_file "$state/pending-agent"
         remove_file "$inspection"
         stop_listener
-        if present "$state/accounts"; then
-            regular "$state/accounts"
-            read -r saved_requester saved_uid saved_gid saved_callback saved_callback_uid saved_callback_gid < "$state/accounts"
-            [[ "$saved_callback" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "invalid retained callback account"
-            check_record Users "$saved_callback" "$saved_callback_uid" UniqueID
-            if id "$saved_callback" >/dev/null 2>&1; then
-                dscl . -create "/Users/$saved_callback" UserShell /usr/bin/false
-            fi
-        fi
         remove_file "$proof"
+        quiesce_callback_account
         ;;
     finish)
         check_activation_lock
