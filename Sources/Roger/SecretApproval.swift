@@ -67,19 +67,23 @@ extension AppModel {
             do {
                 let record = try await secretStore.deny(request, audience: origin, note: "", now: now, code: code)
                 await deliverSecret(record)
-            } catch { secretMessages[request.id] = "Secret request rejected; decision delivery is pending." }
+            } catch { approvalFeedback.messages[request.id] = "Secret request rejected. The decision is waiting to be sent." }
         }
         secretHistory = await secretStore.all()
     }
     func approveSecret(_ shown: SecretReview) async {
-        guard !busy, let secretStore else { return }
-        busy = true; approvalTime = now
-        defer { busy = false; approvalTime = nil }
         let request = shown.request
+        guard beginApprovalAction(for: request.id) else { return }
+        defer { endApprovalAction() }
+        guard let secretStore else {
+            approvalFeedback.messages[request.id] = "Roger couldn’t open the vault approval history. Unlock the phone and try again."
+            return
+        }
+        approvalTime = now
         do {
             let review = try secretReview(request)
             guard review.matchesAuthorization(of: shown) else { throw TokenFailure.staleReview }
-            secretMessages[request.id] = "Authorizing and reading 1Password…"
+            approvalFeedback.messages[request.id] = "Authorizing and reading 1Password…"
             let reader = ApprovalVaultReader(reader: try vaultReader(entryID: review.credential.entry.id))
             let record = try await secretStore.approve(review, reader: reader)
             secretHistory = await secretStore.all()
@@ -92,66 +96,85 @@ extension AppModel {
         } catch {
             secretHistory = await secretStore.all()
             if secretRecord(request.id)?.decision != nil {
-                secretMessages[request.id] = "Decision held locally. Retry saves and sends the same result without another read."
+                approvalFeedback.messages[request.id] = ApprovalDeliveryStage.saving.failureMessage(for: error)
+            } else if error as? SecretReadFailure == .cancelled {
+                approvalFeedback.messages[request.id] = "Biometric approval was cancelled or failed. Try again or deny the request."
             } else if let e = error as? SecretReadFailure {
-                secretMessages[request.id] = "1Password read failed (\(e.rawValue)). Nothing sent. Try again with fresh biometric approval, or deny."
-            } else { secretMessages[request.id] = explain(error) }
+                approvalFeedback.messages[request.id] = "1Password read failed (\(e.rawValue)). Nothing sent. Try again or deny the request."
+            } else { reportApprovalError(error, for: request.id) }
         }
         await refreshTokens()
     }
     func denySecret(_ request: SecretRequest, note: String) async {
-        guard !busy, let secretStore, let origin = configuredOrigin else { return }
-        busy = true; defer { busy = false }
+        guard let secretStore, let origin = configuredOrigin, beginApprovalAction(for: request.id) else { return }
+        defer { endApprovalAction() }
         do {
             let record = try await secretStore.deny(request, audience: origin, note: note, now: now)
             await deliverSecret(record)
-        } catch { secretMessages[request.id] = explain(error) }
+        } catch { reportApprovalError(error, for: request.id) }
         secretHistory = await secretStore.all()
     }
     func retrySecret(_ request: SecretRequest) async {
-        guard !busy, let secretStore else { return }
-        busy = true; defer { busy = false }
+        guard let secretStore, beginApprovalAction(for: request.id) else { return }
+        defer { endApprovalAction() }
         if let record = await secretStore.record(request.id) { await deliverSecret(record) }
     }
-    func recoverSecretDeliveries(origin: String) async throws {
+    func recoverSecretDeliveries(origin: String, isCurrent: () -> Bool) async throws {
         guard let secretStore else { return }
         for record in try await secretStore.pending(audience: origin, now: now) {
-            guard !busy, configuredOrigin == origin else { return }
-            busy = true; await deliverSecret(record); busy = false
-            if let updated = await secretStore.record(record.id), updated.needsDelivery,
+            guard isCurrent() else { return }
+            busy = true
+            await deliverSecret(record)
+            let updated = await secretStore.record(record.id)
+            busy = false
+            guard isCurrent() else { return }
+            if updated?.needsDelivery == true,
                !pendingSecrets.contains(where: { $0.id == record.id }) { pendingSecrets.append(record.request) }
         }
-        secretHistory = await secretStore.all()
+        let records = await secretStore.all()
+        if isCurrent() { secretHistory = records }
     }
     func deliverSecret(_ record: SecretHistoryRecord) async {
-        guard let client, let secretStore, record.audience == configuredOrigin, record.needsDelivery else { return }
+        guard record.needsDelivery else { return }
+        guard let client, let secretStore, record.audience == configuredOrigin else {
+            approvalFeedback.messages[record.id] = "Roger couldn’t connect to the broker for this decision. Check Settings and retry delivery."
+            return
+        }
+        var stage = ApprovalDeliveryStage.saving
+        let deliveryFailure: String?
         do {
             guard record.request.expiresAt > now else {
                 try await secretStore.expire(now); throw ApprovalError.expired
             }
             try await secretStore.flush()
+            stage = .submitting
             let state = try await client.submit(record)
             guard state.v == 1, state.requestId == record.id, state.createdAt == record.request.createdAt,
                   state.expiresAt == record.request.expiresAt,
                   state.state == (record.decision == "approved" ? "released" : "denied"),
                   state.sealedResult == record.sealedResult?.base64EncodedString(),
                   state.denialCode == record.denialCode, state.denialReason == record.denialReason else { throw ApprovalError.invalidRequest }
+            stage = .acknowledged
             try await secretStore.delivered(record.id, outcome: .acknowledged)
-            pendingSecrets.removeAll { $0.id == record.id }
-            if selected == record.id { selected = nil }
-            secretMessages[record.id] = record.decision == "approved" ? "Broker acknowledged encrypted delivery. Requester receipt is unknown." : "Denial acknowledged by the broker."
+            deliveryFailure = nil
         } catch {
             if let failure = error as? BrokerFailure, ["expired", "denied", "released", "issued"].contains(failure.state ?? "") {
                 try? await secretStore.delivered(record.id, outcome: .rejected)
-                pendingSecrets.removeAll { $0.id == record.id }
-                if selected == record.id { selected = nil }
-                secretMessages[record.id] = "Broker refused the stored decision. Encrypted delivery stopped; see History."
+                deliveryFailure = failure.state == "expired" ? "The request expired before the broker accepted the decision. See History."
+                    : "The broker already has a conflicting decision. See History."
             } else if error as? ApprovalError == .expired {
-                pendingSecrets.removeAll { $0.id == record.id }
-                if selected == record.id { selected = nil }
-                secretMessages[record.id] = "Request expired. Encrypted result removed."
-            } else { secretMessages[record.id] = "Decision awaiting acknowledgment. Retry sends the stored encrypted result without another read." }
+                deliveryFailure = "The request expired before Roger could send the decision."
+            } else if stage == .acknowledged {
+                deliveryFailure = stage.failureMessage(for: error)
+            } else {
+                approvalFeedback.messages[record.id] = stage.failureMessage(for: error)
+                secretHistory = await secretStore.all()
+                return
+            }
         }
+        pendingSecrets.removeAll { $0.id == record.id }
+        if selected == record.id { selected = nil }
+        approvalFeedback.finish(record.id, failure: deliveryFailure)
         secretHistory = await secretStore.all()
     }
     func deleteSecretHistory(_ record: SecretHistoryRecord) async {

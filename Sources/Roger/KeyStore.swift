@@ -135,10 +135,16 @@ actor KeyStore {
         // This is key access authorization, not an independent UI check before an unrestricted key.
         do { try await context.evaluateAccessControl(access, operation: .useKeySign, localizedReason: reason) }
         catch {
-            if (error as NSError).code == LAError.biometryLockout.rawValue {
+            switch (error as? LAError)?.code {
+            case .biometryLockout:
                 throw KeyFailure(message: "Biometrics locked out. Unlock the phone with its passcode, then try again.")
+            case .userCancel:
+                throw KeyFailure(message: "Biometric approval was cancelled. Tap Approve to try again.")
+            case .appCancel, .systemCancel:
+                throw KeyFailure(message: "Biometric approval was interrupted. Tap Approve to try again.")
+            default:
+                throw KeyFailure(message: "Biometric verification failed. Tap Approve to try again.")
             }
-            throw KeyFailure(message: "Biometric authorization cancelled or failed. Nothing was issued.")
         }
         var error: Unmanaged<CFError>?
         guard let result = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, message as CFData, &error) else {

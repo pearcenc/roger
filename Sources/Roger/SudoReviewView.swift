@@ -11,6 +11,8 @@ struct SudoReviewView: View {
     var body: some View {
         let review = try? model.review(request)
         let operation = CertificateApprovalRequest.sudo(request)
+        let record = model.stored(request.requestId)
+        let status = model.approvalFeedback.status(for: request.requestId, busy: model.busy) ?? record?.deliveryDescription
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Open a sudo credential window").font(.headline)
@@ -27,15 +29,16 @@ struct SudoReviewView: View {
                 PlainValue(title: "Request ID", value: request.requestId)
             }.padding()
         }
-        .approvalBar {
-            if let record = model.stored(request.requestId) {
-                Text(record.deliveryDescription).font(.callout)
-                Button("Retry delivery") { Task { await model.retryCertificate(request.requestId) } }
-                    .disabled(model.busy)
+        .approvalBar(status: status) {
+            if let record {
+                if record.needsDelivery {
+                    Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
+                        .buttonStyle(.borderedProminent).disabled(model.busy)
+                }
             } else {
                 ApprovalButtons(
                     busy: model.busy,
-                    approveDisabled: review == nil || model.keyInvalidated,
+                    approveDisabled: review == nil || model.ca == nil || model.keyInvalidated,
                     approveLabel: "Approve sudo window",
                     approveHint: "Uses biometric authorization to approve this sudo request"
                 ) {

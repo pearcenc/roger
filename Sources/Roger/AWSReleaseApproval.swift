@@ -39,27 +39,36 @@ extension AppModel {
                                 requesterLabel: requester.label, generation: generation)
     }
 
-    func receiveAWS(_ request: AWSRequest, origin: String) async {
+    func receiveAWS(_ request: AWSRequest, origin: String, isCurrent: () -> Bool) async {
         guard let store = awsReleaseStore else { return }
         do {
             _ = try await awsReleaseReview(request)
+            guard isCurrent() else { return }
             if !pendingAWS.contains(where: { $0.requestId == request.requestId }) { pendingAWS.append(request) }
         } catch {
+            guard isCurrent() else { return }
+            busy = true; defer { busy = false }
             do {
                 let record = try await store.deny(request, audience: origin, note: "", now: now, code: "policy_rejected")
                 await deliverAWS(record)
-            } catch { awsReleaseMessages[request.requestId] = "AWS request rejected; decision delivery is pending." }
+            } catch { approvalFeedback.messages[request.requestId] = "AWS request rejected. The decision is waiting to be sent." }
         }
-        awsReleaseHistory = await store.all()
+        let records = await store.all()
+        if isCurrent() { awsReleaseHistory = records }
     }
 
     func approveAWS(_ request: AWSRequest) async {
-        guard !busy, let store = awsReleaseStore, let keys = awsKeys else { return }
-        busy = true; approvalTime = now
-        defer { busy = false; approvalTime = nil }
+        let id = request.requestId
+        guard beginApprovalAction(for: id) else { return }
+        defer { endApprovalAction() }
+        guard let store = awsReleaseStore, let keys = awsKeys else {
+            approvalFeedback.messages[id] = "Roger couldn’t open the AWS signing key or approval history. Check AWS setup in Settings."
+            return
+        }
+        approvalTime = now
         do {
             let review = try await awsReleaseReview(request)
-            awsReleaseMessages[request.requestId] = "Authorizing the Secure Enclave key and requesting a 15-minute AWS session…"
+            approvalFeedback.messages[id] = "Authorizing and requesting an AWS session…"
             let record = try await store.approve(review.verified) { [weak self] in
                 guard let self else { throw ApprovalError.policyRejected }
                 // Resolve current trust and the one usable generation again at
@@ -79,44 +88,64 @@ extension AppModel {
             awsReleaseHistory = await store.all(); await deliverAWS(record)
         } catch {
             awsReleaseHistory = await store.all()
-            if let record = await store.record(request.requestId), record.decision != nil {
-                awsReleaseMessages[request.requestId] = "Decision held locally. Retry sends the same encrypted result without another AWS session."
+            if awsReleaseRecord(id)?.decision != nil {
+                approvalFeedback.messages[id] = ApprovalDeliveryStage.saving.failureMessage(for: error)
+            } else if let failure = error as? AWSProviderFailure {
+                switch failure {
+                case .invalidConfiguration: approvalFeedback.messages[id] = "AWS session configuration is invalid. Check AWS setup in Settings."
+                case .invalidResponse: approvalFeedback.messages[id] = "Roger couldn’t verify the AWS session response."
+                case .rejected: approvalFeedback.messages[id] = "AWS Roles Anywhere refused the session request."
+                case .expired: approvalFeedback.finish(id, failure: "The request expired while Roger was contacting AWS.")
+                case .unavailable: approvalFeedback.messages[id] = "Roger couldn’t contact AWS Roles Anywhere. Try again or deny the request."
+                }
             } else {
-                awsReleaseMessages[request.requestId] = "AWS session was not released. You can try again with fresh biometric approval, or deny."
+                reportApprovalError(error, for: id)
             }
         }
     }
 
     func denyAWS(_ request: AWSRequest, note: String) async {
-        guard !busy, let store = awsReleaseStore, let origin = configuredOrigin else { return }
-        busy = true; defer { busy = false }
+        guard let store = awsReleaseStore, let origin = configuredOrigin, beginApprovalAction(for: request.requestId) else { return }
+        defer { endApprovalAction() }
         do { await deliverAWS(try await store.deny(request, audience: origin, note: note, now: now)) }
-        catch { awsReleaseMessages[request.requestId] = explain(error) }
+        catch { reportApprovalError(error, for: request.requestId) }
         awsReleaseHistory = await store.all()
     }
 
     func retryAWS(_ request: AWSRequest) async {
-        guard !busy, let store = awsReleaseStore else { return }
-        busy = true; defer { busy = false }
+        guard let store = awsReleaseStore, beginApprovalAction(for: request.requestId) else { return }
+        defer { endApprovalAction() }
         if let record = await store.record(request.requestId) { await deliverAWS(record) }
     }
 
-    func recoverAWSDeliveries(origin: String) async throws {
+    func recoverAWSDeliveries(origin: String, isCurrent: () -> Bool) async throws {
         guard let store = awsReleaseStore else { return }
         for record in try await store.pending(audience: origin, now: now) {
-            guard !busy, configuredOrigin == origin else { return }
-            busy = true; await deliverAWS(record); busy = false
-            if let updated = await store.record(record.id), updated.needsDelivery,
+            guard isCurrent() else { return }
+            busy = true
+            await deliverAWS(record)
+            let updated = await store.record(record.id)
+            busy = false
+            guard isCurrent() else { return }
+            if updated?.needsDelivery == true,
                !pendingAWS.contains(where: { $0.requestId == record.id }) { pendingAWS.append(record.request) }
         }
-        awsReleaseHistory = await store.all()
+        let records = await store.all()
+        if isCurrent() { awsReleaseHistory = records }
     }
 
     func deliverAWS(_ record: AWSReleaseRecord) async {
-        guard let client, let store = awsReleaseStore, record.audience == configuredOrigin, record.needsDelivery else { return }
+        guard record.needsDelivery else { return }
+        guard let client, let store = awsReleaseStore, record.audience == configuredOrigin else {
+            approvalFeedback.messages[record.id] = "Roger couldn’t connect to the broker for this decision. Check Settings and retry delivery."
+            return
+        }
+        var stage = ApprovalDeliveryStage.saving
+        let deliveryFailure: String?
         do {
             guard record.request.expiresAt > now else { try await store.expire(now); throw ApprovalError.expired }
             try await store.flush()
+            stage = .submitting
             let state = try await client.submit(record)
             guard state.v == 1, state.requestId == record.id,
                   state.createdAt == record.request.createdAt, state.expiresAt == record.request.expiresAt,
@@ -124,23 +153,27 @@ extension AppModel {
                   state.sealedResult == record.sealedResult?.base64EncodedString(),
                   state.denialCode == record.denialCode, state.denialReason == record.denialReason
             else { throw ApprovalError.invalidRequest }
+            stage = .acknowledged
             try await store.delivered(record.id, outcome: .acknowledged)
-            pendingAWS.removeAll { $0.requestId == record.id }; selected = nil
-            awsReleaseMessages[record.id] = record.decision == "approved"
-                ? "Broker acknowledged the encrypted AWS session. Requester receipt is unknown."
-                : "Denial acknowledged by the broker."
+            deliveryFailure = nil
         } catch {
             if let failure = error as? BrokerFailure, ["expired", "denied", "released"].contains(failure.state ?? "") {
                 try? await store.delivered(record.id, outcome: .rejected)
-                pendingAWS.removeAll { $0.requestId == record.id }; selected = nil
-                awsReleaseMessages[record.id] = "Broker refused the stored decision; encrypted delivery stopped."
+                deliveryFailure = failure.state == "expired" ? "The request expired before the broker accepted the decision. See History."
+                    : "The broker already has a conflicting decision. See History."
             } else if error as? ApprovalError == .expired {
-                pendingAWS.removeAll { $0.requestId == record.id }; selected = nil
-                awsReleaseMessages[record.id] = "Request expired. Encrypted result removed."
+                deliveryFailure = "The request expired before Roger could send the decision."
+            } else if stage == .acknowledged {
+                deliveryFailure = stage.failureMessage(for: error)
             } else {
-                awsReleaseMessages[record.id] = "Decision awaiting acknowledgment. Retry sends the stored ciphertext without another AWS session."
+                approvalFeedback.messages[record.id] = stage.failureMessage(for: error)
+                awsReleaseHistory = await store.all()
+                return
             }
         }
+        pendingAWS.removeAll { $0.requestId == record.id }
+        if selected == record.id { selected = nil }
+        approvalFeedback.finish(record.id, failure: deliveryFailure)
         awsReleaseHistory = await store.all()
     }
 }

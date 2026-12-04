@@ -1,11 +1,12 @@
-#if os(iOS)
-import Foundation
-import RogerCore
-
 struct BrokerFailure: Error, Sendable {
     let code: String
     let state: String?
 }
+
+#if os(iOS)
+import Foundation
+import RogerCore
+
 struct PhoneRegistration: Codable, Sendable { let v: Int; let deviceLabel: String; let transportKey: String; let caKey: String }
 struct PhoneRegistrationResult: Decodable, Sendable { let v: Int; let phoneId: String; let caFingerprint: String; let serverTime: UInt64?; let pushConfigured: Bool? }
 struct PendingEnrollments: Decodable, Sendable { let v: Int; let enrollments: [RequesterEnrollment] }
