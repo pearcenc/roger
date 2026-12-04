@@ -185,9 +185,8 @@ AWS SSO compatibility: `swift test --filter 'awsAuthorization|awsLoopback'` exer
 flow/HTTP/parser failures, ignored token extensions with strict required-field/
 duplicate protection, and real Mac loopback binding/receipt/cancellation; full Swift CI also compiles the iPhone browser adapter.
 [Physical callback/token/cancellation checks](device.md#aws-sso-compatibility)
-were observed under #0014. Which factor satisfied the IdP and positive NFC YubiKey
-verification remain open under #0012. No automated test calls AWS or changes an
-anchor.
+were observed under #0014. The sign-in observation could not establish which
+factor satisfied the IdP. No automated test calls AWS or changes an anchor.
 
 AWS local keys/certificates: `swift test --filter 'awsGeneration|awsCertificate'`
 and `go test -race ./internal/awscert`. Full Swift CI compiles the real unsigned

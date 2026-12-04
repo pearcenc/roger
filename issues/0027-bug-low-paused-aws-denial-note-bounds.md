@@ -5,9 +5,9 @@
 
 ## What happens
 
-`POST /v1/approvals/{id}/result` rejects a `denialReason` that is empty,
+`POST /v2/approvals/{id}/result` rejects a supplied `denialReason` that is empty,
 whitespace-only, over 4096 bytes or invalid UTF-8 (`internal/broker/results.go`,
-PRO-048). `POST /v1/aws/approvals/{id}/result` decodes the same `api.Decision`
+PRO-048). `POST /v2/aws/approvals/{id}/result` decodes the same `api.Decision`
 but `validAWSDecision` never checks `denialReason`. Within the 64 KiB body
 limit it stores an empty, whitespace-only or oversized note, and the shared
 state response returns it to the requester. This was found by reading the code;

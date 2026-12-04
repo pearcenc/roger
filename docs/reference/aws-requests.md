@@ -12,8 +12,9 @@ broker delivery with durable configuration decisions and replay protection.
 separately. The physical iPhone verified live enrollment and separately
 approved a release consumed by `roger aws exec`. A read-only STS identity
 check verified the released session assumed the configured role in the
-expected AWS account. No DNS operation was part of that test. The [design requirements](../design/aws-roles-anywhere.md) retain the
-remaining CA replacement, recovery and production-integration work.
+expected AWS account. No DNS operation was part of that test. The
+[Roles Anywhere design](../design/aws-roles-anywhere.md) covers CA replacement
+and recovery.
 
 ## Canonical bytes
 
