@@ -2,9 +2,12 @@
 import SwiftUI
 
 extension View {
-    func approvalBar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    func approvalBar<Content: View>(status: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6, content: content)
+            VStack(alignment: .leading, spacing: 6) {
+                content()
+                if let status { Text(status).font(.callout).frame(maxWidth: .infinity, alignment: .leading) }
+            }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal)
                 .padding(.vertical, 6)

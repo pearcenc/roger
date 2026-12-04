@@ -26,12 +26,11 @@ enum VaultConnectionStatus {
     var keyInvalidated = false
     var pending: [CertificateApprovalRequest] = []
     var pendingSecrets: [SecretRequest] = []
-    var secretMessages: [String: String] = [:]
+    var approvalFeedback = ApprovalFeedback()
     var secretRejectionNotice: String?
     var secretHistory: [SecretHistoryRecord] = []
     var secretStore: SecretLedger?
     var pendingAWS: [AWSRequest] = []
-    var awsReleaseMessages: [String: String] = [:]
     var awsReleaseHistory: [AWSReleaseRecord] = []
     var awsReleaseStore: AWSReleaseLedger?
     var selected: String?
@@ -87,7 +86,7 @@ enum VaultConnectionStatus {
     private var store: ApprovalLedger?
     var client: BrokerClient?
     private var exportDirectory: URL?
-    private var refreshing = false
+    @ObservationIgnored private var approvalRefresh = ApprovalQueueRefresh()
     var now: UInt64 { UInt64(Date().timeIntervalSince1970) }
 
     func load() async {
@@ -132,7 +131,7 @@ enum VaultConnectionStatus {
                 try await awsReleaseStore.expire(now)
                 self.awsReleaseStore = awsReleaseStore; awsReleaseHistory = await awsReleaseStore.all()
             } catch {
-                awsReleaseMessages["storage"] = "AWS release history is unavailable. SSH and 1Password approvals remain enabled."
+                awsMessage = "AWS release history is unavailable."
             }
             loadStage = "loading phone signing keys"
             let keys = try KeyStore(directory: directory)
@@ -310,7 +309,7 @@ enum VaultConnectionStatus {
         do {
             let client = try BrokerClient(origin: brokerURLInput, keys: keys)
             queueStatus = .checking
-            pending = []; pendingSecrets = []; secretMessages = [:]; enrollments = []; selected = nil
+            pending = []; pendingSecrets = []; approvalFeedback = .init(); enrollments = []; selected = nil
             self.client = client; configuredOrigin = brokerURLInput
             UserDefaults.standard.set(brokerURLInput, forKey: "brokerOrigin")
             _ = try await client.register(ca: ca)
@@ -333,12 +332,13 @@ enum VaultConnectionStatus {
         clearBrokerState()
     }
     private func clearBrokerState() {
+        approvalRefresh.invalidate()
         pushUploadTask?.cancel(); pushUploadTask = nil
         awsProposals = []; client = nil; configuredOrigin = nil; brokerURLInput = ""
         registered = false; hasBrokerRegistration = false
         pushSetup.brokerConfigured = nil; pushSetup.tokenAccepted = false; pushSetup.failure = nil
         connection = "Not configured"; lastContact = nil; serverTime = nil
-        pending = []; pendingSecrets = []; pendingAWS = []; secretMessages = [:]; enrollments = []; selected = nil; message = nil
+        pending = []; pendingSecrets = []; pendingAWS = []; approvalFeedback = .init(); enrollments = []; selected = nil; message = nil
         queueStatus = .checking
         UserDefaults.standard.removeObject(forKey: "brokerOrigin")
         UserDefaults.standard.removeObject(forKey: "registeredBrokerCA")
@@ -371,11 +371,12 @@ enum VaultConnectionStatus {
     }
 
     private func resetRuntimeForReload() {
+        approvalRefresh.invalidate()
         pushUploadTask?.cancel(); pushUploadTask = nil
         loaded = false; loading = false
         ca = nil; keyInvalidated = false
-        pending = []; pendingSecrets = []; secretMessages = [:]; secretRejectionNotice = nil
-        secretHistory = []; secretStore = nil; pendingAWS = []; awsReleaseMessages = [:]
+        pending = []; pendingSecrets = []; approvalFeedback = .init(); secretRejectionNotice = nil
+        secretHistory = []; secretStore = nil; pendingAWS = []
         awsReleaseHistory = []; awsReleaseStore = nil; selected = nil; enrollments = []
         awsGenerations = nil; awsKeys = nil; awsGenerationArchive = .init(); awsGenerationWritePending = false
         awsGenerationProtectionVerified = false; awsGenerationMessage = nil
@@ -389,7 +390,7 @@ enum VaultConnectionStatus {
         serverTime = nil; tokenStates = [:]; tokenMessage = nil; tokenStorageReady = false
         vaultConnectionStatus = [:]
         tokens = nil; keys = nil; localDataResetter = nil; applicationDirectory = nil
-        client = nil; exportDirectory = nil; refreshing = false
+        client = nil; exportDirectory = nil
     }
     func checkConnection() async {
         guard !busy, let client, let origin = configuredOrigin else { return }
@@ -416,10 +417,11 @@ enum VaultConnectionStatus {
         requesterTrust = values
     }
     func decideEnrollment(_ enrollment: RequesterEnrollment, approve: Bool) async {
-        guard !busy, let origin = configuredOrigin,
+        guard let origin = configuredOrigin,
               enrollment.expiresAt > now,
-              !requesterTrust.contains(where: { $0.origin == origin && $0.enrollment.id == enrollment.id }) else { return }
-        busy = true; defer { busy = false }
+              !requesterTrust.contains(where: { $0.origin == origin && $0.enrollment.id == enrollment.id }),
+              beginApprovalAction() else { return }
+        defer { busy = false }
         do {
             let trust = try RequesterTrust(origin: origin, enrollment: enrollment, decision: approve ? "approved" : "denied")
             let values = requesterTrust + [trust]
@@ -458,10 +460,11 @@ enum VaultConnectionStatus {
         } catch { message = "Enrollment decision saved. Delivery will retry without changing your decision." }
     }
     func revokeRequester(_ requester: RequesterEnrollment) async {
-        guard !busy, let origin = configuredOrigin,
-              let index = requesterTrust.firstIndex(where: { $0.origin == origin && $0.enrollment == requester && $0.isActive })
+        guard let origin = configuredOrigin,
+              let index = requesterTrust.firstIndex(where: { $0.origin == origin && $0.enrollment == requester && $0.isActive }),
+              beginApprovalAction()
         else { return }
-        busy = true; defer { busy = false }
+        defer { busy = false }
         do {
             var values = requesterTrust
             values[index].revoke()
@@ -482,34 +485,64 @@ enum VaultConnectionStatus {
         guard !uploadingPushToken else { return }
         pushUploadTask = Task { await uploadPushToken() }
     }
+    func beginApprovalAction(for id: String? = nil) -> Bool {
+        guard approvalFeedback.begin(id, busy: busy) else { return false }
+        approvalRefresh.invalidate()
+        busy = true
+        return true
+    }
+    func endApprovalAction() {
+        approvalFeedback.end()
+        approvalTime = nil
+        busy = false
+    }
+
+    func reportApprovalError(_ error: Error, for id: String) {
+        switch error as? ApprovalError {
+        case .expired:
+            approvalFeedback.finish(id, failure: explain(error))
+        case .alreadyDecided where stored(id) == nil && secretRecord(id)?.decision == nil && awsReleaseRecord(id)?.decision == nil:
+            approvalFeedback.messages[id] = "Roger couldn’t start the decision. History may be busy or the request may already be closed. Try again if it’s still pending."
+        default:
+            approvalFeedback.messages[id] = explain(error)
+        }
+    }
     func refresh() async {
         // A slow token upload must not delay discovering or deciding approvals.
         schedulePushTokenUpload()
-        guard !busy, !refreshing, fatal == nil, let client, let store, let origin = configuredOrigin else { return }
-        refreshing = true; defer { refreshing = false }
+        guard !Task.isCancelled, !busy, fatal == nil, let client, let store, let origin = configuredOrigin,
+              let refreshID = approvalRefresh.begin() else { return }
+        defer { approvalRefresh.finish(refreshID) }
+        func isCurrent() -> Bool {
+            !Task.isCancelled && !busy && approvalRefresh.isCurrent(refreshID)
+        }
         do {
             for trust in requesterTrust where trust.origin == origin && !trust.acknowledged {
-                guard !busy, configuredOrigin == origin else { return }
+                guard isCurrent() else { return }
                 busy = true; await deliverEnrollment(trust); busy = false
             }
             let proposed = try await client.enrollments()
-            guard !busy, configuredOrigin == origin else { return }
+            guard isCurrent() else { return }
             enrollments = proposed.filter { e in !requesterTrust.contains(where: { $0.origin == origin && $0.enrollment.id == e.id }) }
             // A committed broker decision disappears from its pending queue even when
             // the upload response never reached us. Recover from durable local history.
-            try await recoverSecretDeliveries(origin: origin)
-            try await recoverAWSDeliveries(origin: origin)
+            try await recoverSecretDeliveries(origin: origin, isCurrent: isCurrent)
+            guard isCurrent() else { return }
+            try await recoverAWSDeliveries(origin: origin, isCurrent: isCurrent)
+            guard isCurrent() else { return }
             let recoveries = try await store.pendingDeliveries(audience: origin)
             for record in recoveries {
-                guard !busy, configuredOrigin == origin else { return }
+                guard isCurrent() else { return }
                 busy = true; await deliver(record); busy = false
                 if stored(record.id)?.needsDelivery == true, record.request.expiresAt > now,
                    !pending.contains(where: { $0.requestId == record.id }) { pending.append(record.request) }
             }
+            guard isCurrent() else { return }
             let response = try await client.pending()
-            guard !busy, configuredOrigin == origin else { return }
+            let records = await store.all()
+            guard isCurrent() else { return }
             serverTime = response.serverTime; connection = "Connected and registered"; rememberRegistration(); registered = true; lastContact = Date()
-            history = await store.all()
+            history = records
             let unresolved = history.filter { $0.audience == origin && $0.needsDelivery && $0.request.expiresAt > now }
             let incoming = Set(response.approvals.map(\.requestId)).union(unresolved.map(\.id))
             let secretUnresolved = secretHistory.filter { $0.audience == origin && $0.needsDelivery && $0.request.expiresAt > now }
@@ -519,19 +552,20 @@ enum VaultConnectionStatus {
             pending.removeAll { !incoming.contains($0.requestId) }
             if !vanished.isEmpty { message = "Request no longer pending at the broker." }
             for summary in response.approvals {
-                guard !busy, configuredOrigin == origin else { return }
+                guard isCurrent() else { return }
                 if await store.isRetired(summary.requestId) { continue }
                 if await secretStore?.isRetired(summary.requestId) == true { continue }
                 if let record = await secretStore?.record(summary.requestId), record.decision != nil { continue }
-                if let record = try await store.record(summary.requestId) {
-                    guard !busy, configuredOrigin == origin else { return }
+                let existing = try await store.record(summary.requestId)
+                guard isCurrent() else { return }
+                if let record = existing {
                     if record.audience == origin, record.needsDelivery, record.request.expiresAt > now,
                        !pending.contains(where: { $0.requestId == record.id }) { pending.append(record.request) }
                     continue
                 }
                 if pending.contains(where: { $0.requestId == summary.requestId }) || pendingSecrets.contains(where: { $0.id == summary.requestId }) { continue }
                 let envelope = try await client.request(summary.requestId)
-                guard !busy, configuredOrigin == origin else { return }
+                guard isCurrent() else { return }
                 serverTime = envelope.serverTime
                 guard envelope.state == "pending" else { continue }
                 let request: CertificateApprovalRequest
@@ -565,114 +599,136 @@ enum VaultConnectionStatus {
                     message = "Request rejected by local intent validation."
                 }
             }
+            guard isCurrent() else { return }
             let awsResponse = try await client.pendingAWS()
-            guard !busy, configuredOrigin == origin else { return }
+            guard isCurrent() else { return }
             serverTime = awsResponse.serverTime
             let awsUnresolved = awsReleaseHistory.filter { $0.audience == origin && $0.needsDelivery && $0.request.expiresAt > now }
             let awsIncoming = Set(awsResponse.approvals.map(\.requestId)).union(awsUnresolved.map(\.id))
             pendingAWS.removeAll { !awsIncoming.contains($0.requestId) }
             for summary in awsResponse.approvals {
-                guard !busy, configuredOrigin == origin else { return }
+                guard isCurrent() else { return }
                 if await awsReleaseStore?.isRetired(summary.requestId) == true { continue }
-                if let record = await awsReleaseStore?.record(summary.requestId) {
+                let existing = await awsReleaseStore?.record(summary.requestId)
+                guard isCurrent() else { return }
+                if let record = existing {
                     if record.decision == nil, !pendingAWS.contains(where: { $0.requestId == record.id }) { pendingAWS.append(record.request) }
                     continue
                 }
                 if pendingAWS.contains(where: { $0.requestId == summary.requestId }) { continue }
                 let envelope = try await client.awsRequest(summary.requestId)
-                guard !busy, configuredOrigin == origin else { return }
+                guard isCurrent() else { return }
                 serverTime = envelope.serverTime
-                await receiveAWS(envelope.request, origin: origin)
+                await receiveAWS(envelope.request, origin: origin, isCurrent: isCurrent)
             }
-            history = await store.all()
+            let currentHistory = await store.all()
+            guard isCurrent() else { return }
+            history = currentHistory
             if let selected, !pending.contains(where: { $0.requestId == selected }) &&
                 !pendingSecrets.contains(where: { $0.id == selected }) &&
                 !pendingAWS.contains(where: { $0.requestId == selected }) { self.selected = nil }
             queueStatus = .current
         } catch {
-            guard !Task.isCancelled, !busy, configuredOrigin == origin else { return }
-            history = await store.all(); connection = "Not connected"; message = explain(error)
+            let currentHistory = await store.all()
+            guard isCurrent() else { return }
+            history = currentHistory; connection = "Not connected"; message = explain(error)
             queueStatus = .unreachable
             registered = false; pushSetup.brokerConfigured = nil
         }
     }
     func stored(_ id: String) -> HistoryRecord? { history.first { $0.id == id && !$0.offline } }
     func approve(_ request: CertificateApprovalRequest) async {
-        guard !busy, let keys, let store else { return }
-        logger.info("approval_started request_id=\(request.requestId, privacy: .public)")
-        busy = true; approvalTime = now
-        defer { busy = false; approvalTime = nil }
+        let id = request.requestId
+        guard beginApprovalAction(for: id) else { return }
+        defer { endApprovalAction() }
+        guard let keys, let store else {
+            approvalFeedback.messages[id] = "Roger couldn’t open the signing key or approval history. Unlock the phone and try again."
+            return
+        }
+        logger.info("approval_started request_id=\(id, privacy: .public)")
+        let approvedAt = now
+        approvalTime = approvedAt
+        approvalFeedback.messages[id] = "Waiting for biometric approval…"
         do {
             let signer = try await keys.signer()
             let record: HistoryRecord
             switch request {
             case .ssh(let ssh):
-                record = try await store.approve(try review(ssh), signer: signer, now: approvalTime!)
+                record = try await store.approve(try review(ssh), signer: signer, now: approvedAt)
             case .sudo(let sudo):
-                record = try await store.approve(try review(sudo), signer: signer, now: approvalTime!)
+                record = try await store.approve(try review(sudo), signer: signer, now: approvedAt)
             }
             logger.info("certificate_stored request_id=\(request.requestId, privacy: .public)")
             history = await store.all()
-            message = "Certificate signed and stored. Sending to broker."
+            approvalFeedback.messages[id] = "Certificate saved. Sending to the broker…"
             await deliver(record)
         } catch {
             history = await store.all(); keyInvalidated = await keys.isInvalidated()
-            if let record = stored(request.requestId), !record.isDurable { message = record.deliveryDescription + " Retry saves the same decision." }
-            else { message = explain(error) }
+            if let record = stored(id), !record.isDurable {
+                approvalFeedback.messages[id] = record.deliveryDescription + " Retry saves the same decision."
+            } else { reportApprovalError(error, for: id) }
         }
     }
     func deny(_ request: CertificateApprovalRequest, note: String) async {
-        guard !busy, let store, let origin = configuredOrigin else { return }
-        busy = true; defer { busy = false }
+        guard let store, let origin = configuredOrigin, beginApprovalAction(for: request.requestId) else { return }
+        defer { endApprovalAction() }
         do {
             try await store.deny(request, note: note, now: now, audience: origin)
             history = await store.all()
             if let record = try await store.record(request.requestId) { await deliver(record) }
         } catch {
             history = await store.all()
-            if let record = stored(request.requestId), !record.isDurable { message = record.deliveryDescription + " Retry saves the same decision." }
-            else { message = explain(error) }
+            if let record = stored(request.requestId), !record.isDurable {
+                approvalFeedback.messages[record.id] = record.deliveryDescription + " Retry saves the same decision."
+            } else { reportApprovalError(error, for: request.requestId) }
         }
     }
     func retryCertificate(_ id: String) async {
-        guard !busy, let store else { return }
-        busy = true; defer { busy = false }
+        guard let store, beginApprovalAction(for: id) else { return }
+        defer { endApprovalAction() }
         do { if let record = try await store.record(id) { await deliver(record) } }
-        catch { message = explain(error) }
+        catch { approvalFeedback.messages[id] = ApprovalDeliveryStage.saving.failureMessage(for: error) }
     }
     private func deliver(_ record: HistoryRecord) async {
-        guard let client, let store, record.audience == configuredOrigin, !record.offline else { return }
-        var brokerAccepted = false
+        guard let client, let store, record.audience == configuredOrigin, !record.offline else {
+            approvalFeedback.messages[record.id] = "Roger couldn’t connect to the broker for this decision. Check Settings and retry delivery."
+            return
+        }
+        var stage = ApprovalDeliveryStage.saving
         do {
             try await store.flushPending()
+            stage = .submitting
             let state = try await client.submit(record)
             guard state.requestId == record.id, state.v == 1,
                   state.state == (record.certificate == nil ? "denied" : "issued") else { throw ApprovalError.invalidRequest }
             guard state.certificate == record.certificate, state.denialCode == record.denialCode,
                   state.denialReason == record.denialReason else { throw ApprovalError.invalidRequest }
-            brokerAccepted = true
+            stage = .acknowledged
             try await store.acknowledge(record.id)
-            pending.removeAll { $0.requestId == record.id }; selected = nil
+            pending.removeAll { $0.requestId == record.id }
+            if selected == record.id { selected = nil }
             connection = "Connected and registered"; rememberRegistration(); registered = true; lastContact = Date()
-            if let expiry = record.validBefore {
-                message = "Certificate signed; broker acknowledged. Valid until \(Date(timeIntervalSince1970: Double(expiry)).formatted())."
-            } else { message = "Denial acknowledged by the broker." }
+            approvalFeedback.finish(record.id)
         } catch {
             connection = "Decision not acknowledged"
-            if brokerAccepted {
+            if stage == .acknowledged {
                 connection = "Connected; local history update failed"; rememberRegistration(); registered = true; lastContact = Date()
-                message = "Broker acknowledged, but the local history update could not be saved. No additional signature will be made."
+                pending.removeAll { $0.requestId == record.id }
+                if selected == record.id { selected = nil }
+                approvalFeedback.finish(record.id, failure: stage.failureMessage(for: error))
             } else if let failure = error as? BrokerFailure, failure.state == "expired" {
                 let status = record.certificate == nil ? "Denied, not delivered before expiry" : "Signed, not accepted by broker; certificate remains valid until expiry; revocation is the remedy"
                 try? await store.delivery(record.id, status: status, outcome: .rejected)
-                pending.removeAll { $0.requestId == record.id }; selected = nil
-                message = status
+                pending.removeAll { $0.requestId == record.id }
+                if selected == record.id { selected = nil }
+                approvalFeedback.finish(record.id, failure: status)
             } else if let failure = error as? BrokerFailure, let state = failure.state, ["issued", "denied"].contains(state) {
                 let status = "Broker reports a conflicting \(state) decision. This phone's stored decision is retained in History."
                 try? await store.delivery(record.id, status: status, outcome: .rejected)
-                pending.removeAll { $0.requestId == record.id }; selected = nil
-                message = status
-            } else { message = "Decision stored but not acknowledged. Retry sends the same decision and needs no new signature." }
+                pending.removeAll { $0.requestId == record.id }
+                if selected == record.id { selected = nil }
+                approvalFeedback.finish(record.id, failure: status)
+            } else { approvalFeedback.messages[record.id] = stage.failureMessage(for: error) }
         }
         history = await store.all()
     }
@@ -681,8 +737,6 @@ enum VaultConnectionStatus {
         pendingAWS.removeAll { $0.expiresAt <= now }
         Task { try? await awsReleaseStore?.expire(now); awsReleaseHistory = await awsReleaseStore?.all() ?? [] }
         pendingSecrets.removeAll { $0.expiresAt <= now }
-        let activeSecretIDs = Set(pendingSecrets.map(\.id))
-        secretMessages = secretMessages.filter { activeSecretIDs.contains($0.key) }
         Task { try? await secretStore?.expire(now); secretHistory = await secretStore?.all() ?? [] }
         let expired = pending.filter { $0.expiresAt <= now }
         pending.removeAll { $0.expiresAt <= now }
@@ -691,6 +745,8 @@ enum VaultConnectionStatus {
                 ? "Request deadline passed. A signed certificate stays valid until its own expiry; delivery status is in History."
                 : "Request expired."
         }
+        let activeIDs = Set(pending.map(\.requestId) + pendingSecrets.map(\.id) + pendingAWS.map(\.requestId))
+        approvalFeedback.messages = approvalFeedback.messages.filter { activeIDs.contains($0.key) }
         if let selected, !pending.contains(where: { $0.requestId == selected }) &&
             !pendingSecrets.contains(where: { $0.id == selected }) &&
             !pendingAWS.contains(where: { $0.requestId == selected }) { self.selected = nil }
@@ -741,7 +797,7 @@ enum VaultConnectionStatus {
             default: return "Broker response failed validation or refused the operation."
             }
         }
-        if error is KeyFailure { return error.localizedDescription }
+        if error is KeyFailure || error is TokenFailure { return error.localizedDescription }
         if error is URLError { return "Broker connection failed. Stored decisions can be retried." }
         return "Operation failed. No further artifact was delivered. Check device storage and connection."
     }

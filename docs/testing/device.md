@@ -46,6 +46,23 @@ restart the app/broker: retries must reuse the identical stored artifact without
 another signature. Keep output and metadata sufficient to distinguish these
 outcomes without exporting private keys.
 
+Keep Roger open after requests arrive. Delay a broker queue response so it
+arrives after an approval is acknowledged. Verify that the same request ID stays
+out of the review, the requester receives the result, and the next refresh
+shows any other pending requests. Repeat for a stored decision retried after a
+lost response. Confirm that retry uses the original decision and requires no
+biometric prompt.
+
+On SSH and sudo reviews, cancel the biometric prompt and confirm that the
+reason appears beside Approve. Retry and verify that the previous message
+clears. Interrupt broker delivery after signing and check that the review
+explains the delivery failure and offers a retry of the saved decision. If the
+broker rejects delivery as expired, confirm that the notice stays visible after
+the review closes. At a larger Dynamic Type size, confirm that each message
+remains readable.
+After a successful approval or denial, verify that the queue returns quietly
+and History shows the broker acknowledgment.
+
 ## Notifications
 
 With APNs configured for the app's actual team, topic and environment, exercise

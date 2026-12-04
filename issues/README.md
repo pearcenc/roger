@@ -10,6 +10,10 @@ parallel progress lists. Historical work is available through Git.
 
 ## Roadmap
 
+### Phone approvals
+
+- [Verify the foreground approval queue on iPhone (#0053)](0053-story-med-new-verify-foreground-approval-queue.md)
+
 ### Roger-backed local sudo authentication
 
 - [Validate Roger sudo authentication on macOS (#0039)](0039-feature-high-in-progress-roger-backed-sudo-authentication.md)

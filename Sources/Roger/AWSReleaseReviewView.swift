@@ -35,17 +35,16 @@ struct AWSReleaseReviewView: View {
                     let remaining = request.expiresAt > current ? request.expiresAt - current : 0
                     FieldBlock("Approval deadline") { Text("\(remaining)s remaining").monospacedDigit() }
                 }
-                if let status = model.awsReleaseMessages[request.requestId] {
-                    Text(status).foregroundStyle(.secondary)
-                }
                 TextField("Optional denial note", text: $note, axis: .vertical).textFieldStyle(.roundedBorder)
                     .disabled(model.awsReleaseRecord(request.requestId)?.decision != nil)
             }.padding()
         }
-        .approvalBar {
+        .approvalBar(status: model.approvalFeedback.status(for: request.requestId, busy: model.busy)) {
             if let record = model.awsReleaseRecord(request.requestId), record.decision != nil {
-                Button("Retry stored decision") { Task { await model.retryAWS(request) } }
-                    .buttonStyle(.borderedProminent).disabled(model.busy)
+                if record.needsDelivery {
+                    Button("Retry stored decision") { Task { await model.retryAWS(request) } }
+                        .buttonStyle(.borderedProminent).disabled(model.busy)
+                }
             } else {
                 ApprovalButtons(
                     busy: model.busy,

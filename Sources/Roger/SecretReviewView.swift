@@ -52,7 +52,6 @@ struct SecretReviewView: View {
                 if !reviewIsCurrent, (try? model.secretReview(request)) != nil {
                     Button("Review current vault and requester") { review = try? model.secretReview(request) }
                 }
-                if let message = model.secretMessages[request.id] { Text(message).font(.callout) }
                 if let attempt = record?.attempts.last { Text("Last attempt: " + attempt.outcome).font(.caption).foregroundStyle(.secondary) }
                 DisclosureGroup("Technical details") {
                     VStack(alignment: .leading, spacing: 12) {
@@ -68,10 +67,12 @@ struct SecretReviewView: View {
                 }
             }.padding()
         }
-        .approvalBar {
+        .approvalBar(status: model.approvalFeedback.status(for: request.id, busy: model.busy)) {
             if record?.decision != nil {
-                Button("Retry saving and delivery") { Task { await model.retrySecret(request) } }
-                    .buttonStyle(.borderedProminent).disabled(model.busy)
+                if record?.needsDelivery == true {
+                    Button("Retry saving and delivery") { Task { await model.retrySecret(request) } }
+                        .buttonStyle(.borderedProminent).disabled(model.busy)
+                }
             } else {
                 ApprovalButtons(
                     busy: model.busy,
@@ -85,7 +86,6 @@ struct SecretReviewView: View {
                     denying = true
                     model.busy = true
                 }
-                if model.busy && !denying { Text("Authorizing, reading and delivering…").font(.callout) }
             }
         }
         .sheet(isPresented: $denying, onDismiss: { model.busy = false; model.expire() }) {

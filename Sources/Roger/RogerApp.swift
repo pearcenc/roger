@@ -160,6 +160,16 @@ struct MainView: View {
                     .padding(.horizontal, 16).padding(.vertical, 2)
                     .background(Color(uiColor: .secondarySystemBackground))
                     Divider()
+                    if let notice = model.approvalFeedback.notice {
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(notice).frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Dismiss approval status", systemImage: "xmark") { model.approvalFeedback.notice = nil }
+                                .labelStyle(.iconOnly)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .font(.callout).padding(.leading, 16).padding(.trailing, 8)
+                        .padding(.vertical, 6).background(.bar)
+                    }
                     if model.queueStatus == .unreachable && (!(model.pending.isEmpty && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty) || !model.enrollments.isEmpty) {
                         Text("Broker unreachable. Showing previously fetched requests.")
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -361,6 +371,8 @@ struct ReviewView: View {
     var resolved: CertificateReview? { try? model.review(request) }
 
     var body: some View {
+        let record = model.stored(request.requestId)
+        let status = model.approvalFeedback.status(for: request.requestId, busy: model.busy) ?? record?.deliveryDescription
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("SSH access").font(.headline)
@@ -392,11 +404,12 @@ struct ReviewView: View {
                 }.font(.body)
             }.padding()
         }
-        .approvalBar {
-            if let record = model.stored(request.requestId) {
-                Text(record.deliveryDescription).font(.callout)
-                Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
-                    .buttonStyle(.borderedProminent).disabled(model.busy)
+        .approvalBar(status: status) {
+            if let record {
+                if record.needsDelivery {
+                    Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
+                        .buttonStyle(.borderedProminent).disabled(model.busy)
+                }
             } else {
                 ApprovalButtons(
                     busy: model.busy,
