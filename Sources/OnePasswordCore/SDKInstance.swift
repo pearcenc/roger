@@ -15,7 +15,7 @@ final class SDKInstance: SDKSession {
     private let store: Store
     private var instance: Instance!
     private var clients = Set<UInt64>()
-    private var unusable = false
+    private(set) var isUsable = true
 
     init(moduleURL: URL) throws {
         store = Store(engine: Engine(configuration: EngineConfiguration(fuelMetering: true, epochInterruption: true)))
@@ -39,7 +39,7 @@ final class SDKInstance: SDKSession {
     }
 
     func beginRead(deadline: ContinuousClock.Instant) throws {
-        guard !unusable else { throw SDKFailure(stage: .read, reason: .unusable) }
+        guard isUsable else { throw SDKFailure(stage: .read, reason: .unusable) }
         state.deadline = deadline
         state.cleaningUp = false
         state.lastStatus = 0
@@ -64,10 +64,10 @@ final class SDKInstance: SDKSession {
         store.fuel = Fuel(remaining: Self.signInFuel)
         let data = try call("init_client", JSONSerialization.data(withJSONObject: config))
         guard let client = try? JSONDecoder().decode(UInt64.self, from: data) else {
-            unusable = true // A client may exist, but its identity is unknown.
+            isUsable = false // A client may exist, but its identity is unknown.
             throw CoreError.malformed
         }
-        guard clients.insert(client).inserted else { unusable = true; throw CoreError.malformed }
+        guard clients.insert(client).inserted else { isUsable = false; throw CoreError.malformed }
         return client
     }
 
@@ -97,7 +97,7 @@ final class SDKInstance: SDKSession {
         defer { kernel.reset(input: []) }
         var executing = false
         do {
-            guard !unusable else { throw SDKFailure(stage: stage, reason: .unusable) }
+            guard isUsable else { throw SDKFailure(stage: stage, reason: .unusable) }
             try state.checkDeadline()
             // Cleanup has its own short bound even after the approved read's
             // deadline. It cannot make HTTP requests or continue a partial read.
@@ -121,15 +121,15 @@ final class SDKInstance: SDKSession {
             }
             return Data(try kernel.output())
         } catch let error as CoreError {
-            // An interrupted export may have partially mutated SDK state. A
-            // normal provider timeout response or an expired call that never
-            // started does not poison an otherwise usable interpreter.
-            if error == .timeout && executing { unusable = true }
+            // An error escaping an import aborts the export before the guest
+            // can unwind. Completed exports and calls that never started can
+            // keep using the interpreter.
+            if executing { isUsable = false }
             throw error
         }
         catch let error as SDKFailure { throw error }
         catch {
-            unusable = true
+            isUsable = false
             // WasmKit's trap reason is package-private. Match only this fixed
             // runtime marker; never retain or expose the trap/backtrace text.
             let reason: SDKFailure.Reason

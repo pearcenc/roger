@@ -18,6 +18,11 @@ and phone. The operator found no matching entry in History. The installed
 revision and the point where processing stopped are unverified. Repeat discovery
 on a known phone build, both with Roger open and through the new push alert.
 
+The operator also reports intermittent 1Password read failures after approval
+that clear after quitting Roger and reapproving. A host regression test covers
+discarding an unusable SDK interpreter and rebuilding it after fresh approval.
+The trigger on the physical phone is unverified.
+
 ## Why it matters
 
 Enclave custody, run-time credential changes and per-request approval need
@@ -30,6 +35,10 @@ them.
   camera permission failure, phone restart and update/reinstall persistence.
 - Verify two vault entries cannot share tokens/clients or release each other's
   data, including invalidation of just one entry.
+- On a known iPhone build, check that a warm 1Password read interrupted by a
+  provider connection failure can be reapproved in the same app launch after
+  connectivity returns. Exercise repeated approvals after backgrounding as
+  described in the [device guide](../docs/testing/device.md#secret-release-and-custody).
 - Verify successful Forget and changed/removed run-time vault credentials
   invalidate custody without changing SSH CA/transport identities.
 - Exercise a registered requester listing and reading from each run-time vault

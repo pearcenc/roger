@@ -3,9 +3,11 @@ import Testing
 @testable import OnePasswordCore
 
 private final class StubSession: SDKSession {
+    var isUsable = true
     var events: [String] = []
     var invocationFailure: CoreError?
     var signInFailure: CoreError?
+    var interruptedExport: SDKFailure?
     var cleanupFailure = false
     var nextClient: UInt64 = 42
     var invokedClients: [UInt64] = []
@@ -13,6 +15,7 @@ private final class StubSession: SDKSession {
     func beginRead(deadline: ContinuousClock.Instant) throws { events.append("begin") }
     func signIn(token: String) throws -> UInt64 {
         events.append("sign-in")
+        try interrupt(.signIn)
         if let signInFailure { throw signInFailure }
         let client = nextClient
         nextClient += 1
@@ -23,6 +26,7 @@ private final class StubSession: SDKSession {
         events.append("invoke")
         #expect(activeClients.contains(client))
         invokedClients.append(client)
+        try interrupt(.read)
         if let invocationFailure { throw invocationFailure }
         return Data("[]".utf8)
     }
@@ -31,6 +35,13 @@ private final class StubSession: SDKSession {
         #expect(activeClients.contains(client))
         if cleanupFailure { throw CoreError.other }
         activeClients.remove(client)
+    }
+
+    private func interrupt(_ stage: SDKFailure.Stage) throws {
+        if let interruptedExport, interruptedExport.stage == stage {
+            isUsable = false
+            throw interruptedExport
+        }
     }
 }
 
@@ -95,11 +106,13 @@ private let credential = SDKCredential(entryID: "entry", vaultID: "vault", gener
     #expect(stub.events == before)
 }
 
-@Test func sdkNetworkFailureRetainsSessionButRetryNeedsAuthorization() throws {
+@Test func sdkCompletedProviderTimeoutRetainsSessionButRetryNeedsAuthorization() throws {
     let coordinator = SDKReadCoordinator()
     let stub = StubSession()
-    stub.invocationFailure = .network
-    #expect(throws: CoreError.network) {
+    // A completed SDK export can report a provider HTTP 408 or 504 without
+    // interrupting the interpreter.
+    stub.invocationFailure = .timeout
+    #expect(throws: CoreError.timeout) {
         try coordinator.read(.item(vaultID: "vault", itemID: "item"), credential: credential, deadline: .now,
                              authorize: {}, token: { "synthetic" }, makeSession: { stub })
     }
@@ -160,7 +173,7 @@ private let credential = SDKCredential(entryID: "entry", vaultID: "vault", gener
     }
 }
 
-@Test func sdkRefusesUseAfterCleanupFailure() throws {
+@Test func sdkDiscardsInterpreterAfterFailedClientCleanup() throws {
     let coordinator = SDKReadCoordinator()
     let stub = StubSession()
     _ = try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
@@ -168,12 +181,50 @@ private let credential = SDKCredential(entryID: "entry", vaultID: "vault", gener
     stub.cleanupFailure = true
     #expect(throws: CoreError.other) { try coordinator.invalidate(entryID: "entry") }
     let before = stub.events
-    #expect(throws: CoreError.other) {
-        try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
-                             authorize: { Issue.record("Poisoned instance authorized") },
-                             token: { "synthetic" }, makeSession: { stub })
-    }
+    try coordinator.invalidate(entryID: "entry")
+    let replacement = StubSession()
+    _ = try coordinator.read(.list(vaultID: "vault"), credential: credential, deadline: .now,
+                             authorize: { replacement.events.append("authorize") },
+                             token: { "synthetic" }, makeSession: { replacement })
     #expect(stub.events == before)
+    #expect(replacement.events == ["authorize", "begin", "sign-in", "invoke"])
+}
+
+@Test(arguments: [SDKFailure.Stage.signIn, .read])
+func sdkInterruptedExportDiscardsAllCachedClientsAndWaitsForFreshAuthorization(stage: SDKFailure.Stage) throws {
+    let coordinator = SDKReadCoordinator()
+    let stub = StubSession()
+    let read = SDKRead.list(vaultID: "vault")
+    let other = SDKCredential(entryID: "other", vaultID: "vault", generation: UUID())
+    let failed = stage == .signIn ? credential : other
+    _ = try coordinator.read(read, credential: other, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: { stub })
+
+    stub.interruptedExport = SDKFailure(stage: stage, reason: .trap)
+    let replacement = StubSession()
+    let before = stub.events.count
+    #expect(throws: SDKFailure.self) {
+        try coordinator.read(read, credential: failed, deadline: .now,
+                             authorize: {}, token: { "synthetic" }, makeSession: {
+            Issue.record("Failed approval loaded another interpreter"); return replacement
+        })
+    }
+    #expect(stub.events.dropFirst(before) == ["begin", stage == .signIn ? "sign-in" : "invoke"])
+    let after = stub.events
+    #expect(throws: CoreError.auth) {
+        try coordinator.read(read, credential: other, deadline: .now,
+                             authorize: { throw CoreError.auth }, token: {
+            Issue.record("Cancelled approval must not load a token"); return "synthetic"
+        }, makeSession: {
+            Issue.record("Cancelled approval must not reload the interpreter"); return replacement
+        })
+    }
+    _ = try coordinator.read(read, credential: other, deadline: .now,
+                             authorize: { replacement.events.append("authorize") },
+                             token: { replacement.events.append("unwrap"); return "synthetic" },
+                             makeSession: { replacement.events.append("load"); return replacement })
+    #expect(stub.events == after)
+    #expect(replacement.events == ["authorize", "load", "begin", "unwrap", "sign-in", "invoke"])
 }
 
 @Test func sdkEvictingOneEntryPreservesOtherAuthenticatedClient() throws {
