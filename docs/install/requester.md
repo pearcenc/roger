@@ -18,7 +18,7 @@
    roger register --broker https://broker.example --name "My agent"
    ```
 
-3. Open the registration request on the phone. Compare the proposed fingerprint with **Key** printed by the CLI. If they match, tap **Register requester**. The CLI prints `Registered` and the requester ID. If the wait expires, rerun `roger register` to resume with the same identity.
+3. Open Roger on the paired phone to see the pending registration, then open the request. Compare the proposed fingerprint with **Key** printed by the CLI. If they match, tap **Register requester**. The CLI prints `Registered` and the requester ID. If the wait expires, rerun `roger register` to resume with the same identity.
 
 The default profile is `~/.config/roger/roger.json`. For separate identities, put each profile in its own private directory and pass `--config FILE` on registration and subsequent commands. Choose a [workflow](../../README.md#set-up-roger) to make the first access request.
 
