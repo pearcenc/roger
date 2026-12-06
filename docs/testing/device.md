@@ -107,6 +107,12 @@ exact provider vault ID in Settings.
 - Repeat a warm read: another biometric approval is required. Cancellation must
   perform no provider read or release. Rename/delete an item between review and
   approval and verify final name-mismatch/item-not-found behavior.
+- With a warm vault client for a synthetic item, interrupt a read by interrupting
+  provider connectivity while keeping the broker reachable. Restore connectivity
+  and approve the still-pending request with fresh biometrics in the same app
+  launch. Verify that the interrupted attempt released nothing and that the
+  new approval succeeds. Repeat after leaving Roger in the background and
+  opening the next request from its alert if push is configured.
 - Exercise synthetic output boundaries, two-entry isolation, phone restart and
   update/reinstall persistence. Successful Forget or a token generation change must invalidate the old review without changing the SSH CA/transport identities.
 - Interrupt delivery before acceptance and after commit/lost acknowledgment.

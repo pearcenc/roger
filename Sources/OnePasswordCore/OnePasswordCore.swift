@@ -1,7 +1,7 @@
 import Foundation
 
 /// The vendored module pin is checked by scripts/fetch-op-core.sh before bundling.
-/// The SDK worker and its lazily loaded instance live until the app closes.
+/// The SDK worker reuses its lazily loaded instance while it remains usable.
 public enum OnePasswordCore {
     // Raw SDK output goes only to the app's vault adapter for strict decoding
     // and RogerCore projection. No view, log or history may receive it.

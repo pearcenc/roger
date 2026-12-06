@@ -188,7 +188,7 @@ enum VaultConnectionStatus {
         } catch let error as TokenFailure {
             vaultConnectionStatus[entryID] = .failed(error.rawValue)
         } catch let error as SDKFailure {
-            let action = error.reason == .provider ? "Check the service account’s vault access." : "Close and reopen Roger before trying again."
+            let action = error.reason == .provider ? "Check the service account’s vault access." : "Tap Test connection to try again."
             vaultConnectionStatus[entryID] = .failed("The 1Password SDK failed during \(error.stage.rawValue). \(action) Diagnostic: \(error.description)")
         } catch let error as CoreError {
             let detail: String
@@ -203,7 +203,7 @@ enum VaultConnectionStatus {
             vaultConnectionStatus[entryID] = .failed(detail)
         } catch {
             // Never surface provider text or an error's description.
-            vaultConnectionStatus[entryID] = .failed("Could not verify the vault connection. Reopen Roger and try again.")
+            vaultConnectionStatus[entryID] = .failed("Could not verify the vault connection. Tap Test connection to try again.")
         }
         if let tokens { tokenStates = await tokens.states() }
     }

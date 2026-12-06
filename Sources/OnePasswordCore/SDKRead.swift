@@ -41,6 +41,7 @@ enum SDKRead: Sendable {
 }
 
 protocol SDKSession: AnyObject {
+    var isUsable: Bool { get }
     func beginRead(deadline: ContinuousClock.Instant) throws
     func signIn(token: String) throws -> UInt64
     func invoke(_ read: SDKRead, client: UInt64) throws -> Data
@@ -64,7 +65,6 @@ final class SDKReadCoordinator {
     }
     private var session: (any SDKSession)?
     private var clients: [String: CachedClient] = [:]
-    private var unusable = false
 
     func read(_ read: SDKRead, credential: SDKCredential, deadline: ContinuousClock.Instant,
               authorize: () throws -> Void, token: () throws -> String,
@@ -72,13 +72,15 @@ final class SDKReadCoordinator {
         do {
             _ = try read.invocation(client: 0)
             guard !credential.entryID.isEmpty, credential.vaultID == read.vaultID else { throw CoreError.malformed }
-            guard !unusable else { throw CoreError.other }
             // The app supplies a fresh, per-read biometric key authorization.
             // It also checks enrollment/key validity even on the cached path.
             // Failure reaches neither token loading nor the SDK.
             try authorize()
             if session == nil { session = try makeSession() }
             let session = session!
+            defer {
+                if !session.isUsable { discardSession() }
+            }
             if let cached = clients[credential.entryID], cached.credential != credential {
                 try invalidate(entryID: credential.entryID)
             }
@@ -103,16 +105,22 @@ final class SDKReadCoordinator {
     }
 
     /// Called by token replacement/forgetting, policy removal or enrollment
-    /// invalidation. A cleanup failure prevents any further use of the core.
+    /// invalidation. If cleanup fails, discard the interpreter and all its
+    /// clients, and let the caller report the failed operation.
     func invalidate(entryID: String) throws {
         guard let cached = clients.removeValue(forKey: entryID), let session else { return }
         do { try session.release(client: cached.id) }
-        catch { unusable = true; throw CoreError.other }
+        catch { discardSession(); throw CoreError.other }
+    }
+
+    private func discardSession() {
+        clients.removeAll()
+        session = nil
     }
 }
 
-/// One lazy app-lifetime worker, with one interpreter, a large native stack and
-/// serialized reads. Neither the interpreter nor its store leaves this thread.
+/// One lazy app-lifetime worker with a large native stack and serialized reads.
+/// Neither the current interpreter nor its store leaves this thread.
 final class SDKWorker: @unchecked Sendable {
     private let condition = NSCondition()
     private var jobs: [@Sendable (SDKReadCoordinator) -> Void] = []
