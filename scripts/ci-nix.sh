@@ -38,10 +38,11 @@ consumer="$(cd "$consumer" && pwd -P)"
 nixpkgs_rev="$(
   nix eval --impure --raw --expr '(builtins.fromJSON (builtins.readFile ./flake.lock)).nodes.nixpkgs.locked.rev'
 )"
+# Actions checks out one commit, so Nix cannot count its ancestors.
 cat > "$consumer/flake.nix" <<EOF
 {
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/$nixpkgs_rev";
-  inputs.roger.url = "git+file://$PWD";
+  inputs.roger.url = "git+file://$PWD?shallow=1";
   inputs.roger.inputs.nixpkgs.follows = "nixpkgs";
   outputs = { self, nixpkgs, roger }: {
     packages.$system.default = roger.packages.$system.default;
