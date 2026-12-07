@@ -27,6 +27,10 @@ import (
 
 const sudoConfig = "/private/etc/roger-pam/config.json"
 
+func (r *sudoReport) check(name, state, detail string) {
+	r.Checks = append(r.Checks, sudoCheck{name, state, detail})
+}
+
 func commandOutput(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL=C"}

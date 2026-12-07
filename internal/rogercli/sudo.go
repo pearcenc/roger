@@ -26,9 +26,6 @@ type sudoReport struct {
 	Checks               []sudoCheck `json:"checks"`
 }
 
-func (r *sudoReport) check(name, state, detail string) {
-	r.Checks = append(r.Checks, sudoCheck{name, state, detail})
-}
 func sudoCommand(out io.Writer) *cobra.Command {
 	group := cli.Group("sudo", "Inspect local macOS sudo integration without authenticating")
 	group.GroupID = "discovery"

@@ -65,3 +65,19 @@ jobs:
           persist-credentials: false
       - run: nix --version
       - run: ./scripts/ci-nix.sh
+  windows-smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      group: local-build
+      labels: grey-runny-windows
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify Windows x64 guest
+        shell: powershell
+        run: |
+          if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') {
+            throw "Expected a Windows x64 runner."
+          }
+          Get-CimInstance Win32_OperatingSystem -ErrorAction Stop |
+            Select-Object Caption, Version, BuildNumber
