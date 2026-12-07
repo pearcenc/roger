@@ -1,0 +1,67 @@
+name: Native builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+concurrency:
+  group: roger-native-build-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  go:
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      group: local-build
+      labels: [linux, x64]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - run: ./scripts/ci-go.sh
+      - run: ./scripts/check-docs.py
+      - run: ./fixtures/generate.sh --check --producer go
+  swift:
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      group: local-build
+      labels: [macOS, ARM64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Check runner toolchain
+        run: |
+          swift --version
+          xcrun --sdk iphoneos --show-sdk-version
+      - run: ./scripts/ci-swift.sh
+  nix:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - system: x86_64-linux
+            os: linux
+            arch: x64
+          - system: aarch64-darwin
+            os: macOS
+            arch: ARM64
+    name: Nix packages (${{ matrix.system }})
+    runs-on:
+      group: local-build
+      labels: ["${{ matrix.os }}", "${{ matrix.arch }}"]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: nix --version
+      - run: ./scripts/ci-nix.sh

@@ -37,7 +37,13 @@ after a port or trust change, and the fail-closed sudo Defaults parser. Host act
 The script builds the requester and broker on the current platform and the PAM bundle
 on macOS, checks their release versions and the packaged callback shell, and
 builds the requester from a clean downstream flake with a shared Nixpkgs input.
-The CI jobs use the trusted Linux and macOS runners with Nix available.
+
+[Pull request CI](../../.github/workflows/ci.yml) runs the Go and Swift checks
+on GitHub-hosted runners. The [native build workflow](../../.github/workflows/native-build.yml)
+runs Go, Swift and Nix checks through the `local-build` group on Linux x64
+and macOS ARM64. It runs after changes reach `main` and can be dispatched
+manually from `main`. The local runners need Nix for the package checks,
+and the macOS runner needs Xcode with the iPhoneOS SDK.
 
 ## Suite map
 
