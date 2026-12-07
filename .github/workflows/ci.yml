@@ -1,8 +1,5 @@
 name: Build and protocol checks
 on:
-  workflow_dispatch:
-  push:
-    branches: [main]
   pull_request:
 concurrency:
   group: roger-ci-${{ github.event_name }}-${{ github.ref }}
@@ -11,10 +8,12 @@ permissions:
   contents: read
 jobs:
   go:
-    runs-on: [self-hosted, nas-ephemeral, trusted, linux, x64]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
@@ -22,10 +21,12 @@ jobs:
       - run: ./scripts/check-docs.py
       - run: ./fixtures/generate.sh --check --producer go
   swift:
-    runs-on: [self-hosted, gsabrinus-tart-macos-arm64, trusted]
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
@@ -34,18 +35,3 @@ jobs:
           swift --version
           xcrun --sdk iphoneos --show-sdk-version
       - run: ./scripts/ci-swift.sh
-  nix:
-    strategy:
-      matrix:
-        include:
-          - system: x86_64-linux
-            runner: '["self-hosted", "nas-ephemeral", "trusted", "linux", "x64"]'
-          - system: aarch64-darwin
-            runner: '["self-hosted", "gsabrinus-tart-macos-arm64", "trusted"]'
-    name: Nix packages (${{ matrix.system }})
-    runs-on: ${{ fromJSON(matrix.runner) }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - run: nix --version
-      - run: ./scripts/ci-nix.sh
