@@ -22,11 +22,15 @@ for key in "${KEYS[@]}"; do
     SAVED_VALUES[${#SAVED_VALUES[@]}]="${!key}"
   fi
 done
-if [ -f signing/local.config ]; then . signing/local.config; fi
+if [ -f signing/local.config ]; then
+  # This optional file contains local signing inputs.
+  # shellcheck source=/dev/null
+  . signing/local.config
+fi
 for ((i=0; i<${#SAVED_KEYS[@]}; i++)); do
   printf -v "${SAVED_KEYS[$i]}" '%s' "${SAVED_VALUES[$i]}"
 done
-for key in "${KEYS[@]}"; do export "$key"; done
+export "${KEYS[@]}"
 mkdir -p build/swift-cache
 export CLANG_MODULE_CACHE_PATH="$PWD/build/swift-cache"
 PREFLIGHT=(preflight)
@@ -43,6 +47,8 @@ swift build "${FLAGS[@]}"
 BIN="$(swift build "${FLAGS[@]}" --show-bin-path)"
 scripts/render-logo.sh
 swift scripts/signing.swift prepare "$BIN/Roger" "$SDK_VERSION"
+# DEV_IDENTITY comes from local config or an environment override.
+# shellcheck disable=SC2153
 codesign --force --timestamp=none --sign "$DEV_IDENTITY" --entitlements build/Roger.entitlements build/Roger.app
 swift scripts/signing.swift verify "${PREFLIGHT[@]:1}"
 if [ "$INSTALL" = 1 ]; then

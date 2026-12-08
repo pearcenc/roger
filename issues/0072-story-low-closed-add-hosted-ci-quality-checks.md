@@ -1,0 +1,24 @@
+# 0072 — Add hosted CI quality checks
+
+**Found:** Operator decision after the feature #0061 local trials\
+**Affects:** GitHub Actions workflow and maintainers' test commands\
+**Depends on:** #0061
+
+## What happens
+
+The hosted build and test workflow lacks workflow security auditing,
+ShellCheck, Swift formatting, coverage gates and PAM sanitizers.
+
+## What would close this
+
+- Run zizmor, ShellCheck, Swift formatting, Go and Swift coverage, and PAM
+  sanitizers on GitHub-hosted runners for pull requests and pushes to `main`.
+- Enforce a 70% aggregate threshold each for Go statement and Swift line coverage.
+
+## Outcome
+
+Added zizmor and ShellCheck on Ubuntu and Swift formatting and PAM sanitizers on
+macOS. Both hosted language jobs collect and gate coverage. The
+[testing guide](../docs/testing/README.md#automated-checks) describes their
+coverage scope and local commands. Local macOS coverage was 85.58%.
+The first hosted run will measure Linux Go coverage.

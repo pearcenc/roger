@@ -1,5 +1,5 @@
-@testable import Roger
 import Testing
+@testable import Roger
 
 @Test func foregroundRefreshIsInvalidatedByApproval() throws {
     var refresh = ApprovalQueueRefresh()

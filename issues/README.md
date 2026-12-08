@@ -10,20 +10,6 @@ parallel progress lists. Historical work is available through Git.
 
 ## Roadmap
 
-### Local quality and security checks
-
-- [Evaluate potential CI checks locally (#0061)](0061-feature-low-new-evaluate-ci-checks-locally.md)
-  - [Evaluate workflow and shell linting (#0062)](0062-story-low-new-lint-workflows-and-shell.md)
-  - [Evaluate secret scanning (#0063)](0063-story-low-new-scan-for-secrets.md)
-  - [Evaluate bounded Go fuzzing (#0064)](0064-story-low-new-run-go-fuzz-targets.md)
-  - [Evaluate repeat Go vulnerability scanning (#0065)](0065-story-low-new-rerun-go-vulnerability-scan.md)
-  - [Evaluate sanitizers for the PAM C tests (#0066)](0066-story-low-new-sanitize-pam-tests.md)
-  - [Evaluate local dependency review (#0067)](0067-story-low-new-review-dependency-changes-locally.md)
-  - [Evaluate Swift formatting checks (#0068)](0068-story-low-new-lint-swift-format.md)
-  - [Evaluate local CodeQL analysis (#0069)](0069-story-low-new-evaluate-local-codeql.md)
-  - [Measure Go test coverage locally (#0070)](0070-story-low-new-measure-go-coverage.md)
-  - [Measure Swift test coverage locally (#0071)](0071-story-low-new-measure-swift-coverage.md)
-
 ### Distribution
 
 - [Include license notices with distributed binaries (#0060)](0060-story-med-new-package-license-notices.md)
