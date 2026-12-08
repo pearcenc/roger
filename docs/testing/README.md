@@ -45,6 +45,8 @@ iPhone build. **Lint (Linux)** runs ShellCheck on tracked shell scripts, and
 **Formatting and sanitizers (macOS)** checks Swift import order and trailing
 whitespace and runs the standalone PAM C tests under AddressSanitizer and
 UndefinedBehaviorSanitizer. **Workflow audit** runs zizmor offline.
+**Dependency review** runs on pull requests and checks dependency changes
+recognized by GitHub's dependency graph for known vulnerabilities.
 
 The hosted jobs require 70% aggregate coverage separately for Go statements and
 Swift lines. Go measures all first-party packages built by the Linux race

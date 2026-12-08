@@ -86,6 +86,16 @@ jobs:
           persist-credentials: false
       - name: ShellCheck
         run: git ls-files -z -- '*.sh' | xargs -0 shellcheck
+  dependency_review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
   macos_quality:
     name: Formatting and sanitizers (macOS)
     runs-on: macos-26
