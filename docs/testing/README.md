@@ -39,13 +39,12 @@ on macOS, checks their release versions and the packaged callback shell, and
 builds the requester from a clean downstream flake with a shared Nixpkgs input.
 
 [Hosted CI](../../.github/workflows/ci.yml) runs on pull requests and pushes to
-`main`. In the pull request's **Checks** tab, the Go and Swift suites have
-their usual entries alongside **Workflow audit (Linux)**, **ShellCheck
-(Linux)**, **Swift formatting (macOS)**, **PAM sanitizers (macOS)**, and
-**Coverage (Go and Swift)**.
-The workflow audit is offline, ShellCheck covers tracked shell scripts, and
-the Swift formatter checks import order and trailing whitespace. The PAM job
-runs the standalone C tests under AddressSanitizer and UndefinedBehaviorSanitizer.
+`main`. In the pull request's **Checks** tab, **Build and test (Linux)** runs
+the Go suite and **Build and test (macOS)** runs the Swift suite and unsigned
+iPhone build. **Lint (Linux)** runs ShellCheck on tracked shell scripts, and
+**Formatting and sanitizers (macOS)** checks Swift import order and trailing
+whitespace and runs the standalone PAM C tests under AddressSanitizer and
+UndefinedBehaviorSanitizer. **Workflow audit** runs zizmor offline.
 
 The hosted jobs require 70% aggregate coverage separately for Go statements and
 Swift lines. Go measures all first-party packages built by the Linux race
