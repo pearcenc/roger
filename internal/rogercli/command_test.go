@@ -134,8 +134,12 @@ func TestChildArgumentsAndFlagPlacement(t *testing.T) {
 func TestConfigAndIdentityGuidance(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
 	var out, stderr bytes.Buffer
-	if Run(t.Context(), []string{"ssh", "test-host"}, &out, &stderr) != 1 || !strings.Contains(stderr.String(), filepath.Join(home, ".config", "roger", "roger.json")) || !strings.Contains(stderr.String(), "roger register --broker URL --name NAME") {
+	if Run(t.Context(), []string{"ssh", "test-host"}, &out, &stderr) != 1 ||
+		!strings.Contains(stderr.String(), filepath.Join(home, ".config", "roger", "roger.json")) ||
+		!strings.Contains(stderr.String(), filepath.Join(home, ".roger", "roger.json")) ||
+		!strings.Contains(stderr.String(), "roger register --broker URL --name NAME") {
 		t.Fatal(&stderr)
 	}
 	path, _ := testConfig(t)

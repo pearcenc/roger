@@ -28,10 +28,12 @@ the same release and reset affected state explicitly:
   its SSH CA, and leaves external services and host trust in place.
 - **Requester CLI.** Delete the selected Roger profile's config, identity and
   runtime files, then re-register and rebuild its Roger known-hosts file from
-  trusted host keys. The default profile is under `~/.config/roger/`. With
-  `--config FILE`, verify the identity and known-hosts paths and remove only
-  files dedicated to the profile being reset. Remove each managed alias
-  directory for that profile using its `configFile` path as a reference.
+  trusted host keys. Check the [profile lookup order](requester.md#requester-profile-lookup)
+  or the `--config FILE` override to identify the selected profile. Verify the
+  identity and known-hosts paths and remove only files dedicated to that
+  profile. Remove each managed alias directory for that profile using its
+  `configFile` path as a reference. Pass `--config FILE` to re-register at
+  the same path after removal.
 - **Broker.** Stop it, discard the incompatible data in its dedicated state
   directory, and start with an empty, owner-only state directory. Update and
   validate the broker configuration for the new release, then pair and enroll

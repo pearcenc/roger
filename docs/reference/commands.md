@@ -55,10 +55,14 @@ Use `roger-broker config validate --config FILE`, `roger-broker serve --config F
 
 ## Requester configuration and commands
 
-Use a private profile with `roger --config FILE register --broker https://roger-broker.example-tailnet.ts.net --name NAME`.
-Compare its fingerprint with the phone. The default profile is
-`~/.config/roger/roger.json`. Set `sshTargets` in the profile after registration.
-Each target is keyed by its unique host ID.
+Run `roger register --broker https://roger-broker.example-tailnet.ts.net --name NAME`
+and compare its fingerprint with the phone. Roger checks
+`$XDG_CONFIG_HOME/roger/roger.json` first, using `~/.config/roger/roger.json`
+when `XDG_CONFIG_HOME` is unset, empty, or relative. If the first profile is
+missing, it checks `~/.roger/roger.json`. Initial registration creates the
+first path when both are missing. Pass `--config FILE` to select a profile
+directly on registration and subsequent commands. Set `sshTargets` in the
+profile after registration. Each target is keyed by its unique host ID.
 
 ```json
 {
@@ -78,6 +82,10 @@ default, then the local username. Source precedence is `--source`, the
 target's `sourceAddresses`, the profile's optional `sourceAddresses` map, then
 a direct IPv4 route when the target is marked `"sourcePreserving":true`.
 Record the host public key under the same host ID in `knownHostsFile`.
+If the profile omits `knownHostsFile`, it defaults to `known_hosts` beside the
+selected profile. For a custom profile that relied on the previous shared
+default, explicitly set `"knownHostsFile": "~/.config/roger/known_hosts"` to
+continue using those pins.
 
 ### Discovering and adding targets
 
@@ -102,7 +110,7 @@ roger ssh-config init deploy@storage
 P-256 public key, optionally with its comment. The command writes the pin
 before adding the target and accepts a retry with identical settings. It
 rejects conflicting targets and pins. Apply deliberate host-key rotations or
-target updates separately. Use `--config FILE` consistently across commands.
+target updates separately.
 
 ### Using a managed OpenSSH alias
 
@@ -176,7 +184,7 @@ credentials while the host accepts them.
 
 | ID | Contract |
 | --- | --- |
-| MNT-016 | The requester follows the shared CLI conventions below. `--config FILE` is persistent and accepted before or after subcommands. Flags and arguments are validated before config loading, runtime sweeping, key generation or network access. Missing configuration names its path and suggests registration or `--config`; missing identity suggests `identity init`; an unknown HOST names the missing `sshTargets` entry. Root help groups setup, SSH, secrets and AWS commands, describes fresh approvals and bounded SSH reuse, and lists MNT-011 statuses. |
+| MNT-016 | The requester follows the shared CLI conventions below. `--config FILE` is persistent, accepted before or after subcommands, and bypasses default discovery. Otherwise the requester uses the XDG user config location, followed by the home dot-directory location described above. Errors reading or validating the selected profile stop the command. Registration uses the first path when neither exists. Flags and arguments are validated before config discovery, runtime sweeping, key generation or network access. Missing configuration names the checked paths and suggests registration or `--config`; missing identity suggests `identity init`; an unknown HOST names the missing `sshTargets` entry. Root help groups setup, SSH, secrets and AWS commands, describes fresh approvals and bounded SSH reuse, and lists MNT-011 statuses. |
 | MNT-001 | `roger identity init` generates an Ed25519 identity key in a `0600` file inside a `0700` directory, refuses to overwrite an existing key, and prints the public key and fingerprint. The private key never leaves the machine. |
 | MNT-002 | Config and identity files are owner-only. SSH host trust is in known_hosts. The authenticated broker supplies the current CA fingerprint. |
 | MNT-003 | For each certificate request `roger` generates a new Ed25519 leaf key in a fresh `0700` directory under its private runtime directory. It uploads only the public key. |

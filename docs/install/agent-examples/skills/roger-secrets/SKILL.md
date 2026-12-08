@@ -7,17 +7,18 @@ description: Release selected fields from a Roger-enrolled 1Password item to an 
 
 Select the configured Roger vault entry, item ID, exact item name, field ID
 or unique label, and intended consumer before requesting release. Use the same
-requester profile for discovery and release. Run `roger secrets list --vault
-service-demo` with that profile only when item discovery is necessary. Item
-metadata goes to the transcript, and listing and release require separate
-phone approvals.
+requester profile for discovery and release. If the agent's instructions name
+a separate requester profile, add `--config FILE` to each `roger` command.
+Run `roger secrets list --vault service-demo` with that profile only when
+item discovery is necessary. Item metadata goes to the transcript, and listing
+and release require separate phone approvals.
 
 For example, the `service-demo` entry contains `example-item-id`, named
 `Example service credential`. The `token` field goes to the intended command
 in `SERVICE_TOKEN`. Replace the example metadata and consumer at setup:
 
 ```sh
-roger --config "$HOME/.config/roger/roger.json" secrets exec example-item-id \
+roger secrets exec example-item-id \
   --vault service-demo --name "Example service credential" \
   --reason "Check service status" --env SERVICE_TOKEN=token -- service-cli status
 ```

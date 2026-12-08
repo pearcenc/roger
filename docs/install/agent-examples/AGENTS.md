@@ -1,6 +1,8 @@
 # Roger access
 
-Use `roger --config "$HOME/.config/roger/roger.json"` for SSH and 1Password.
+Use `roger` with the default requester profile for SSH and 1Password. Roger
+looks under `$XDG_CONFIG_HOME/roger/` (normally `~/.config/roger/`) and then
+under `~/.roger/`.
 Use the installed CLI's version and command help if you need to confirm syntax.
 
 - **SSH.** Use ordinary SSH for `build.example`. For `automation@ops-mac`,
