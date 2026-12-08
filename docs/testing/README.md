@@ -49,7 +49,9 @@ Swift lines. Go measures all first-party packages built by the Linux race
 suite, including coverage across package boundaries. The fault-tagged suite
 runs separately. Swift measures first-party `Sources/` lines instrumented by
 the macOS test binaries. The report includes per-target results and omits
-iOS-only code. The workflows publish the totals in their job summaries.
+iOS-only code. On a pull request's **Checks** tab, open **CI check summary**
+for the six results and both coverage percentages. The jobs also publish
+their detailed coverage summaries.
 
 Use these commands to exercise the new checks locally:
 

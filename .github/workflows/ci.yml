@@ -13,6 +13,9 @@ jobs:
     name: PR Go
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      coverage_rate: ${{ steps.go.outputs.coverage_rate }}
+      coverage_outcome: ${{ steps.go.outputs.coverage_outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -20,7 +23,8 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-      - run: ./scripts/ci-go.sh
+      - id: go
+        run: ./scripts/ci-go.sh
         env:
           ROGER_CI_COVERAGE: '1'
       - run: ./scripts/check-docs.py
@@ -29,6 +33,11 @@ jobs:
     name: PR Swift
     runs-on: macos-26
     timeout-minutes: 30
+    outputs:
+      format: ${{ steps.format.outcome }}
+      coverage_rate: ${{ steps.swift.outputs.coverage_rate }}
+      coverage_outcome: ${{ steps.swift.outputs.coverage_outcome }}
+      pam: ${{ steps.pam.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -41,21 +50,28 @@ jobs:
           swift --version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Swift formatting
+        id: format
         run: ./scripts/check-swift-format.sh
-      - run: ./scripts/ci-swift.sh
+      - id: swift
+        run: ./scripts/ci-swift.sh
         env:
           ROGER_CI_COVERAGE: '1'
       - name: PAM sanitizers
+        id: pam
         run: ./scripts/test-pam-c.sh --sanitize
   lint:
     name: Workflow and shell lint
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      zizmor: ${{ steps.zizmor.outcome }}
+      shellcheck: ${{ steps.shellcheck.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Audit workflows with zizmor
+        id: zizmor
         run: |
           tool_dir="$(mktemp -d)"
           trap 'rm -rf "$tool_dir"' EXIT
@@ -67,4 +83,43 @@ jobs:
           tar -xzf "$tool_dir/zizmor.tar.gz" -C "$tool_dir" zizmor
           "$tool_dir/zizmor" --offline .github/workflows
       - name: ShellCheck
+        id: shellcheck
         run: git ls-files -z -- '*.sh' | xargs -0 shellcheck
+  summary:
+    name: CI check summary
+    needs: [go, swift, lint]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Summarize the six checks
+        env:
+          ZIZMOR: ${{ needs.lint.outputs.zizmor }}
+          SHELLCHECK: ${{ needs.lint.outputs.shellcheck }}
+          SWIFT_FORMAT: ${{ needs.swift.outputs.format }}
+          GO_COVERAGE: ${{ needs.go.outputs.coverage_outcome }}
+          GO_RATE: ${{ needs.go.outputs.coverage_rate }}
+          SWIFT_COVERAGE: ${{ needs.swift.outputs.coverage_outcome }}
+          SWIFT_RATE: ${{ needs.swift.outputs.coverage_rate }}
+          PAM: ${{ needs.swift.outputs.pam }}
+        run: |
+          row() {
+            local status
+            case "$2" in
+              success) status=Passed ;;
+              failure) status=Failed ;;
+              cancelled) status=Cancelled ;;
+              *) status='Not run' ;;
+            esac
+            printf '| %s | %s | %s |\n' "$1" "$status" "$3"
+          }
+          {
+            printf '## CI check summary\n\n| Check | Result | Details |\n| --- | --- | --- |\n'
+            row 'zizmor' "$ZIZMOR" 'Workflow security audit'
+            row 'ShellCheck' "$SHELLCHECK" 'Tracked shell scripts'
+            row 'Swift formatting' "$SWIFT_FORMAT" 'Import order and trailing whitespace'
+            row 'Go coverage' "$GO_COVERAGE" "${GO_RATE:-No measurement} · 70% minimum"
+            row 'Swift coverage' "$SWIFT_COVERAGE" "${SWIFT_RATE:-No measurement} · 70% minimum"
+            row 'PAM sanitizers' "$PAM" 'AddressSanitizer and UndefinedBehaviorSanitizer'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

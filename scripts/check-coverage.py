@@ -61,17 +61,22 @@ def main():
 
     covered = sum(hit for hit, _ in totals.values())
     total = sum(size for _, size in totals.values())
+    rate = f'{covered / total:.2%}'
+    passed = covered * 100 >= total * 70
     report = [f'### {args.language.title()} coverage', '']
     if len(totals) > 1:
         for name, (hit, size) in sorted(totals.items()):
             report.append(f'- {name}: {hit / size:.2%} ({hit}/{size} {unit})')
-    report.append(f'- Total: {covered / total:.2%} ({covered}/{total} {unit}, minimum 70%)')
+    report.append(f'- Total: {rate} ({covered}/{total} {unit}, minimum 70%)')
     text = '\n'.join(report) + '\n'
     print(text, end='')
     if summary := os.getenv('GITHUB_STEP_SUMMARY'):
         with open(summary, 'a') as output:
             output.write(text)
-    return int(covered * 100 < total * 70)
+    if outputs := os.getenv('GITHUB_OUTPUT'):
+        with open(outputs, 'a') as output:
+            output.write(f"coverage_rate={rate}\ncoverage_outcome={'success' if passed else 'failure'}\n")
+    return int(not passed)
 
 
 if __name__ == '__main__':
