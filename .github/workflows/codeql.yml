@@ -33,8 +33,7 @@ jobs:
             runner: ubuntu-24.04
             build-mode: none
           - language: swift
-            # The Swift bundle includes an x64 tracer. It crashed under Rosetta
-            # in default setup, so run natively on the Intel runner.
+            # The Swift bundle's x64 tracer crashed on the default ARM runner.
             runner: macos-26-intel
             build-mode: manual
     steps:
@@ -54,8 +53,21 @@ jobs:
       - name: Build unsigned iPhone app for analysis
         if: matrix.language == 'swift'
         run: ./scripts/build-unsigned-iphone.sh
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - id: analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
           # GitHub blocks uploads from this workflow while default setup is active.
           upload: ${{ vars.ROGER_CODEQL_UPLOAD == 'true' && 'always' || 'never' }}
+      - name: Verify iPhone app sources were scanned
+        if: matrix.language == 'swift'
+        env:
+          SWIFT_DATABASE: ${{ fromJSON(steps.analyze.outputs.db-locations).swift }}
+        run: |
+          sources=$(unzip -Z1 "$SWIFT_DATABASE/src.zip")
+          if ! grep -Eq '(^|/)Sources/Roger/RogerApp\.swift$' <<< "$sources"; then
+            echo '::error::The Swift CodeQL database is missing Sources/Roger/RogerApp.swift.'
+            exit 1
+          fi
+          count=$(grep -Ec '(^|/)Sources/Roger/.*\.swift$' <<< "$sources")
+          echo "Swift CodeQL scanned $count iPhone app source files, including RogerApp.swift." >> "$GITHUB_STEP_SUMMARY"

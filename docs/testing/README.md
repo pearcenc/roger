@@ -69,6 +69,17 @@ ROGER_CI_COVERAGE=1 scripts/ci-go.sh     # Linux matches the hosted gate
 ROGER_CI_COVERAGE=1 scripts/ci-swift.sh   # macOS with Xcode
 ```
 
+[CodeQL](../../.github/workflows/codeql.yml) has separate jobs for Go, C/C++,
+Python, GitHub Actions and Swift. The Swift job traces the same unsigned
+arm64 iPhoneOS build as hosted CI, using a hosted Intel Mac. Its job summary
+reports the number of app source files in the Swift database and the job
+fails if `Sources/Roger/RogerApp.swift` is missing.
+
+To activate result uploads after this workflow reaches `main`, disable CodeQL
+default setup in the repository's Advanced Security settings, set the Actions
+variable `ROGER_CODEQL_UPLOAD` to `true`, and dispatch **CodeQL** on `main`.
+GitHub blocks uploads from custom CodeQL workflows while default setup is active.
+
 The [Nix package checks workflow](../../.github/workflows/native-build.yml) installs
 Nix on GitHub-hosted Linux x64 and macOS ARM64 runners and runs the package
 checks after changes reach `main`. It can also be dispatched manually on a
