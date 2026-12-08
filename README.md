@@ -2,6 +2,22 @@
 
 Roger is a personal project exploring how one iPhone app can handle several kinds of approval for agents. You can approve an SSH login, authenticate an agent for sudo on a Mac, or release a secret from 1Password to a command. A broker you run carries requests to your phone and returns your decisions to the agent.
 
+### iPhone screenshots
+
+<p align="center">
+  <img src="docs/screenshots/ssh-approval.png" width="240" alt="SSH approval in Roger. Review a time-limited login to a specific host and account, with the login window and source scope shown.">
+  &emsp;
+  <img src="docs/screenshots/onepassword-list-items.png" width="240" alt="1Password item listing in Roger. Review a request to list item metadata from the enrolled Demo Vault.">
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/screenshots/sudo-approval.png" width="240" alt="sudo approval in Roger. Review a request to open a sudo authentication window on a Mac, with the invoking user and terminal shown.">
+  &emsp;
+  <img src="docs/screenshots/onepassword-release.png" width="240" alt="1Password secret release in Roger. Review a request to release a specific vault item, with the vault, item name, and requester shown.">
+</p>
+
 ## Set up Roger
 
 For a first installation, start with SSH. Use the same Roger revision for the broker, phone and requester. The current development release is 0.1.0. Pre-1.0 upgrades can require a fresh setup.
