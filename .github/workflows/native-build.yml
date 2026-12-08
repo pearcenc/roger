@@ -2,7 +2,7 @@ name: Native builds
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/test-hosted-native-builds]
 concurrency:
   group: roger-native-build-${{ github.ref }}
   cancel-in-progress: false
