@@ -16,3 +16,10 @@ excluded Swift from the active configuration.
   iPhone target, then verify the reported first-party analysis coverage.
 - Keep the existing CodeQL scans active while evaluating an alternative build
   configuration.
+
+## Outcome
+
+The hosted Intel macOS job traced the unsigned arm64 iPhoneOS build, completed
+Swift analysis, and verified that its database contained `RogerApp.swift`.
+Default setup continued scanning the other languages during validation.
+[Hosted validation run](https://github.com/pearcenc/roger/actions/runs/48171883594)

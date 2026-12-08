@@ -70,8 +70,8 @@ ROGER_CI_COVERAGE=1 scripts/ci-swift.sh   # macOS with Xcode
 ```
 
 [CodeQL](../../.github/workflows/codeql.yml) has separate jobs for Go, C/C++,
-Python, GitHub Actions and Swift. The Swift job compiles the `Roger` target
-and its dependencies for arm64 iPhoneOS on a hosted Intel Mac. Its job summary
+Python, GitHub Actions and Swift. The Swift job traces the same unsigned
+arm64 iPhoneOS build as hosted CI, using a hosted Intel Mac. Its job summary
 reports the number of app source files in the Swift database and the job
 fails if `Sources/Roger/RogerApp.swift` is missing.
 

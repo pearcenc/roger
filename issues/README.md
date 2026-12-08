@@ -10,10 +10,6 @@ parallel progress lists. Historical work is available through Git.
 
 ## Roadmap
 
-### CI
-
-- [Validate CodeQL analysis of the Swift app (#0075)](0075-story-low-new-validate-codeql-swift-analysis.md)
-
 ### Distribution
 
 - [Include license notices with distributed binaries (#0060)](0060-story-med-new-package-license-notices.md)
