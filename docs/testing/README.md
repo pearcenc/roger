@@ -38,7 +38,7 @@ The script builds the requester and broker on the current platform and the PAM b
 on macOS, checks their release versions and the packaged callback shell, and
 builds the requester from a clean downstream flake with a shared Nixpkgs input.
 
-[Pull request CI](../../.github/workflows/ci.yml) runs the Go and Swift checks
+[Pull request CI](../../.github/workflows/ci.yml) runs the `PR Go` and `PR Swift` checks
 on GitHub-hosted runners. The [native build workflow](../../.github/workflows/native-build.yml)
 runs Go, Swift and Nix checks through the `local-build` group on Linux x64
 and macOS ARM64. It runs after changes reach `main` and can be dispatched
