@@ -20,7 +20,7 @@ Confirm independent console sudo and keep that recovery session available.
 ```nix
 services.rogerSudo = {
   enable = true;
-  brokerOrigin = "https://broker.example";
+  brokerOrigin = "https://roger-broker.example-tailnet.ts.net";
   hostId = "example-mac";
   requesterId = "example-mac-sudo";
   agentUser = "agent";

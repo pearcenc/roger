@@ -8,7 +8,7 @@ broker config is an owner-only JSON file.
 ```json
 {
   "brokerId": "roger",
-  "advertisedOrigin": "https://broker.example",
+  "advertisedOrigin": "https://roger-broker.example-tailnet.ts.net",
   "listen": "127.0.0.1:8443",
   "stateDir": "/var/lib/roger",
   "limits": {"pendingPerRequester": 5, "pendingTotal": 100, "createPerMinute": 6},
@@ -25,7 +25,7 @@ Use `roger-broker config validate --config FILE`, `roger-broker serve --config F
 | --- | --- |
 | BRK-001 | All Go code lives in one module at the repository root and builds two binaries, `roger-broker` and `roger`, for macOS and Linux without cgo. Shared implementation lives under `internal/`. `roger-broker` MUST NOT import `internal/sealed`: it has no code that can open a sealed result. No Go package imports a 1Password SDK, runs `op`, or holds a 1Password credential. Dependencies are limited to the standard library, which supplies HPKE as `crypto/hpke`, `golang.org/x/crypto`, `golang.org/x/sync`, a pure-Go SQLite driver, and Cobra v1.10.2 with pflag v1.0.9 and Windows-only mousetrap v1.1.0. Cobra supplies one command tree, scoped/interspersed flags, help, suggestions and static shell completion for both binaries; no Viper or cobra/doc is imported. Cobra and mousetrap use Apache-2.0; pflag uses BSD-3-Clause. The pinned libraries were reviewed for parsing/error behavior and dependencies; any further addition needs a recorded reason. |
 | BRK-002 | Decode one owner-only configuration strictly. Reject unknown, duplicate or invalid members before serving. |
-| BRK-003 | The broker serves plain HTTP on a loopback address and refuses to start with any other `listen` address. It has no flag that lifts this. It does not terminate TLS, obtain certificates, or hold TLS keys. The operator supplies HTTPS in front of it on the same host; the reference deployment is `tailscale serve` forwarding to the loopback listener. |
+| BRK-003 | The broker serves plain HTTP on a loopback address and refuses to start with any other `listen` address. It has no flag that lifts this. It does not terminate TLS, obtain certificates, or hold TLS keys. The operator supplies HTTPS in front of it on the same host. The [broker setup guide](../install/broker.md#choose-the-broker-address) recommends Tailscale Serve or a tsnsrv sidecar forwarding to the loopback listener. |
 | BRK-004 | The broker ignores `X-Forwarded-For`, `Forwarded`, and every other proxy identity header. It records no caller address and shows none to the phone: behind the proxy every peer is the loopback address. |
 | BRK-005 | The broker runs under a dedicated service account, separate from every agent. At startup it sets a `0077` umask, creates its state directory as `0700` and files as `0600`, and refuses to start if its configuration, private files, state directory, or database are readable or writable by group or other, or if its executable or configuration is writable by another non-root user. |
 | BRK-026 | The broker reads the APNs key once at startup from a private file. It never writes it to logs, audit events, the database, or error messages. The broker holds no 1Password credential and has no configuration for one (SEC-001). |
@@ -55,14 +55,14 @@ Use `roger-broker config validate --config FILE`, `roger-broker serve --config F
 
 ## Requester configuration and commands
 
-Use a private profile with `roger --config FILE register --broker https://broker.example --name NAME`.
+Use a private profile with `roger --config FILE register --broker https://roger-broker.example-tailnet.ts.net --name NAME`.
 Compare its fingerprint with the phone. The default profile is
 `~/.config/roger/roger.json`. Set `sshTargets` in the profile after registration.
 Each target is keyed by its unique host ID.
 
 ```json
 {
-  "brokerUrl": "https://broker.example",
+  "brokerUrl": "https://roger-broker.example-tailnet.ts.net",
   "requesterId": "agent",
   "identityFile": "/private/roger/identity",
   "knownHostsFile": "/private/roger/known_hosts",
