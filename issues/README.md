@@ -16,6 +16,8 @@ parallel progress lists. Historical work is available through Git.
 
 ### Phone approvals
 
+- [Keep the review screen on the request the operator opened (#0076)](0076-bug-med-new-review-swap-under-operator.md)
+- [Stop one undecodable item from blocking the approval queue (#0077)](0077-bug-med-new-undecodable-input-blocks-phone-queue.md)
 - [Verify the foreground approval queue on iPhone (#0053)](0053-story-med-new-verify-foreground-approval-queue.md)
 
 ### Roger-backed local sudo authentication
