@@ -1,6 +1,6 @@
 import Foundation
-@testable import Roger
 import Testing
+@testable import Roger
 
 @Test func blockedApprovalShowsWhyWithoutReplacingAnotherRequestsProgress() {
     var feedback = ApprovalFeedback()

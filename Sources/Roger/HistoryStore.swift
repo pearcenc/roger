@@ -2,7 +2,6 @@
 import Foundation
 import RogerCore
 
-
 actor HistoryStore: DecisionStorage {
     private let url: URL
     init(directory: URL) { url = directory.appendingPathComponent("history.json") }

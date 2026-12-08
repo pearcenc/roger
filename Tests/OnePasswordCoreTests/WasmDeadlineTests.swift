@@ -1,7 +1,7 @@
 import Foundation
 import Testing
-import WasmKit
 import WAT
+import WasmKit
 @testable import OnePasswordCore
 
 private func deadlineStore(_ mode: EngineConfiguration.ThreadingModel) -> Store {

@@ -1,5 +1,5 @@
-import Testing
 import Foundation
+import Testing
 @testable import RogerCore
 
 private enum ConnectionFailure: Error { case refused }

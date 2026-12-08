@@ -11,6 +11,8 @@ present() { [[ -e "$1" || -L "$1" ]]; }
 metadata() {
     local path=$1 user=$2 mode acl
     [[ $(stat -f %u "$path") == "$user" ]] || fail "unexpected owner of $path"
+    # macOS ls exposes the ACL marker in the permission field.
+    # shellcheck disable=SC2012
     acl=$(ls -lde "$path" | awk 'NR == 1 { print $1 }')
     [[ -n "$acl" && "$acl" != *+* ]] || fail "extended ACL on $path"
     if [[ ! -L "$path" ]]; then
@@ -41,7 +43,7 @@ regular() {
 # protection above keeps a checked directory entry stable during traversal.
 protected_executable() {
     [[ -f "$1" && -x "$1" ]] || fail "expected an executable at $1"
-    local incoming=$1 resolved= component target parent hops=0
+    local incoming=$1 resolved='' component target parent hops=0
     incoming=${incoming#/}
     while [[ -n "$incoming" ]]; do
         if [[ "$incoming" == */* ]]; then
@@ -393,8 +395,9 @@ stage_bundle() {
     directory "$target"
     for file in pam_roger.so roger-pam roger-callback-shell; do
         regular "$target/$file"
-        [[ $(stat -f %Lp "$target/$file") == 755 ]] && cmp -s "$source/$file" "$target/$file" ||
+        if [[ $(stat -f %Lp "$target/$file") != 755 ]] || ! cmp -s "$source/$file" "$target/$file"; then
             fail "installed bundle differs from its verified package at $target/$file"
+        fi
     done
 }
 
@@ -455,7 +458,7 @@ check_nix_sudoers_include() {
 }
 
 validate_system_sudoers() {
-    local report line include= status=0
+    local report line include='' status=0
     local mode_warning="bad permissions, should be mode 0440"
     report=$(visudo -c 2>&1) || status=$?
     if (( status == 0 )); then
@@ -514,11 +517,11 @@ check_service_account_denial() {
 }
 
 quiesce_callback_account() {
-    local saved_requester saved_uid saved_gid saved_callback saved_callback_uid saved_callback_gid
+    local saved_requester _saved_uid _saved_gid saved_callback saved_callback_uid _saved_callback_gid
     local record shell effective
     if ! present "$state/accounts"; then return 0; fi
     regular "$state/accounts"
-    read -r saved_requester saved_uid saved_gid saved_callback saved_callback_uid saved_callback_gid < "$state/accounts"
+    read -r saved_requester _saved_uid _saved_gid saved_callback saved_callback_uid _saved_callback_gid < "$state/accounts"
     [[ "$saved_callback" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "invalid retained callback account"
     check_record Users "$saved_callback" "$saved_callback_uid" UniqueID
     if ! id "$saved_callback" >/dev/null 2>&1; then return 0; fi
@@ -657,6 +660,9 @@ preflight_paths
 
 if [[ -n "$candidate" ]]; then
     # Generated from strongly typed module inputs and shell-escaped by Nix.
+    declare requester requester_uid requester_gid callback callback_uid callback_gid
+    declare agent timeout_command bundle_root bundle_source port
+    # shellcheck source=/dev/null
     source "$candidate/inputs"
 fi
 
@@ -692,7 +698,7 @@ case "$action" in
         if present "$state/pending-agent"; then
             regular "$state/pending-agent"
             regular "$state/active"
-            read -r staged_agent staged_uid staged_epoch < "$state/active"
+            read -r staged_agent staged_uid _staged_epoch < "$state/active"
             [[ "$staged_agent" == "$agent" && $(id -u "$agent") == "$staged_uid" ]] ||
                 fail "agent identity changed before grant publication"
             # Recheck the listener and the agent's effective policy after the
