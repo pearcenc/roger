@@ -10,10 +10,6 @@ parallel progress lists. Historical work is available through Git.
 
 ## Roadmap
 
-### CI
-
-- [Validate hosted Nix package builds (#0073)](0073-story-low-in-progress-validate-hosted-nix-package-builds.md)
-
 ### Distribution
 
 - [Include license notices with distributed binaries (#0060)](0060-story-med-new-package-license-notices.md)
