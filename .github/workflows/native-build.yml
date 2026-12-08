@@ -25,10 +25,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        with:
-          enable_kvm: false
-          set_as_trusted_user: false
+      - name: Install Nix 2.36.0
+        shell: bash
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            https://releases.nixos.org/nix/nix-2.36.0/install --output "$work/install"
+          printf '%s  %s\n' 8388dfd4d3c3a0c2dc79f764d453eafcc244255f47c93c1958f4775af22f0353 \
+            "$work/install" | shasum -a 256 -c
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            certs=/etc/ssl/cert.pem
+          else
+            certs=/etc/ssl/certs/ca-certificates.crt
+          fi
+          printf '%s\n' 'experimental-features = nix-command flakes' 'max-jobs = auto' \
+            "ssl-cert-file = $certs" > "$work/nix.conf"
+          sh "$work/install" --daemon --no-channel-add --nix-extra-conf-file "$work/nix.conf"
+          printf '%s\n' /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
       - name: Check Nix runner
         env:
           EXPECTED_NIX_SYSTEM: ${{ matrix.system }}
