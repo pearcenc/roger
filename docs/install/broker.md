@@ -28,4 +28,4 @@ Save this as `broker.json` in your working directory. Set `advertisedOrigin` to 
 }
 ```
 
-Continue with your host guide to install the file and start the service. The broker checks ownership as its runtime account. Its config and optional APNs key must be owner-only regular files, and its state directory must be owner-only. Restart the service after configuration changes.
+Continue with your host guide to install the file and start the service. The broker checks ownership as its runtime account. Its config and optional APNs key must be owner-only regular files, and its state directory must be owner-only. For background alerts, follow the [APNs key and broker setup](push.md). Restart the service after configuration changes.

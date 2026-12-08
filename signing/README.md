@@ -1,23 +1,26 @@
 # Sign and install the iPhone app
 
-Check the [Mac, iPhone and signing prerequisites](../README.md#build-and-sign-the-iphone-app) first. Have your Apple Development identity in the login keychain and your iPhone paired and visible to Xcode.
+## Prepare the signing Mac and iPhone
 
-Run once from the repository root for the first install.
+1. Check the [toolchain and device requirements](../README.md#build-and-sign-the-iphone-app). Open full Xcode once to finish first-launch setup. Select that Xcode under **Settings → Locations → Command Line Tools**. From the Roger checkout, `xcrun --sdk iphoneos --show-sdk-version` should print an SDK version.
+2. In **Xcode → Settings → Apple Accounts**, sign in and select your paid developer team. Under **Manage Certificates**, use an existing **Apple Development** identity with its private key on this Mac, or use **+ → Apple Development** to create one. Setup looks in the login keychain. Check that `security find-identity -v -p codesigning ~/Library/Keychains/login.keychain-db` lists a valid Apple Development identity for that team. [Apple’s signing identity guide](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates)
+3. Connect and unlock the iPhone, accept the trust prompt, and pair it in Xcode. On the phone, enable **Settings → Privacy & Security → Developer Mode** and complete the restart and confirmation. Check that `xcrun devicectl list devices` shows the phone.
 
-```sh
-./signing/setup.sh
-./build.sh --install
-```
+## Provision the app
 
-Setup reads Apple Development identities from the login keychain, asks which one
-to use if necessary, derives the team ID from the certificate's subject OU, asks
-for a reverse-DNS prefix, and selects a physical iPhone from `devicectl`.
-It derives `<prefix>.roger` as the bundle ID. It uses the optional authenticated
-`asc` CLI to register that ID with Push Notifications, register the phone and
-create/download a development profile. Otherwise it explains the corresponding
-steps at <https://developer.apple.com/account/resources/> and asks for the
-profile's absolute path. It never creates a signing certificate or exports a
-private key. `./signing/setup.sh --force` replaces an existing local config.
+From the checkout root, run `./signing/setup.sh`. Select the signing identity and phone if prompted. Enter a reverse-DNS prefix you control (for example, `com.example` produces `com.example.roger`). Keep that bundle ID for future builds.
+
+If the [App Store Connect CLI](https://asccli.sh/) (`asc`) is authenticated for the team and can manage its identifiers, devices and profiles, setup provisions the app automatically. Otherwise setup pauses for a downloaded profile. While it waits, open the team’s [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/) and complete these steps with an account that can manage those resources.
+
+1. Under **Identifiers**, select or register an explicit App ID with the exact bundle ID from setup and the team ID as its prefix. Enable **Push Notifications** and save. [Register an App ID](https://developer.apple.com/help/account/identifiers/register-an-app-id)
+2. Under **Devices**, register the iPhone using the hardware UDID printed by setup, or confirm that device is already enabled.
+3. Under **Profiles**, generate an **iOS App Development** profile for that App ID, the development certificate selected on the Mac, and that iPhone. Generate a fresh profile if you just enabled Push Notifications on an existing ID. Download the `.mobileprovision` and enter its absolute path at the waiting prompt. [Create a development profile](https://developer.apple.com/help/account/provisioning-profiles/create-a-development-provisioning-profile/)
+
+Setup validates the profile and writes `signing/local.config` with `APNS_ENVIRONMENT='development'`. Run `./build.sh --install`, then [pair the phone](../docs/install/iphone.md#pair-the-phone). To receive background alerts, also [configure the broker’s APNs key](../docs/install/push.md). Foreground requests work with broker push disabled.
+
+## Local configuration and upgrades
+
+Use `./signing/setup.sh --force` to replace an existing local config.
 
 The six settings are documented in [local.config.example](local.config.example).
 The generated `local.config`, downloaded profiles and `installed` identity record

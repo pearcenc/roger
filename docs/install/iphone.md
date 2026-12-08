@@ -4,7 +4,7 @@
 
 ## Install
 
-Follow the [build and signing steps](../../README.md#build-and-sign-the-iphone-app) on the Mac, then open Roger on the iPhone.
+On the signing Mac, [prepare the development identity and phone](../../signing/README.md#prepare-the-signing-mac-and-iphone), then [provision, build and install Roger](../../signing/README.md#provision-the-app). Open Roger on the iPhone.
 
 ## Pair the phone
 

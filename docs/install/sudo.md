@@ -2,7 +2,7 @@
 
 Roger authenticates a local sudo credential window for one account. The host’s sudoers policy decides which commands it can run. With the example five-minute per-terminal policy, activity can extend the window and an approved root process can outlive it.
 
-**You need** a recovery-capable Mac, a working independent console administrator, a [paired iPhone and broker](iphone.md), and permission to provision two locked service accounts. Plan to enroll a dedicated requester identity for this Mac. The host needs OpenSSH with `ExposeAuthInfo`, PAM, and sudo 1.9.10 or newer for cold `sudo -n` authentication. Have the phone CA public key and the Mac’s SSH host public key available to verify locally.
+**You need** a recovery-capable Mac, a working independent console administrator, a [paired iPhone and broker](iphone.md), and permission to provision two locked service accounts. Plan to enroll a dedicated requester identity for this Mac. The host needs OpenSSH with `ExposeAuthInfo`, PAM, and sudo 1.9.10 or newer for cold `sudo -n` authentication. On the phone, open **Settings → Certificate authority → Share CA public key**. Transfer the file to the administrator over a trusted path and compare `ssh-keygen -lf FILE` with the fingerprint in Roger. Obtain the listener’s host public key directly on the Mac. For the default nix-darwin listener, use `/private/etc/ssh/ssh_host_ed25519_key.pub`.
 
 ## Install with nix-darwin
 
@@ -116,7 +116,7 @@ from `/Library/Roger` after confirming no retained configuration uses them.
 ## Install manually
 
 1. **Check recovery first.** Confirm the independent administrator can use ordinary sudo at the console with Roger unavailable. Save the current policy. Use a disposable Mac or a recovery-capable console for the first setup.
-2. **Build and stage the bundle.** On macOS, `scripts/build-pam.sh` uses the pinned Go toolchain and Xcode’s C compiler and macOS SDK. Apple silicon also has a [Nix package](../../README.md#build-with-nix). Follow the [numbered staging procedure](../design/sudo.md#staging-and-recovery) for the versioned root-owned paths, two locked service accounts, dedicated requester enrollment and public configuration. Compare the requester fingerprint on the phone before approving enrollment.
+2. **Build and stage the bundle.** Install the [requester CLI](requester.md) on the Mac for registration and diagnostics. For the dedicated service identity, use the registration procedure in the staging guide below. On macOS, `scripts/build-pam.sh` uses the pinned Go toolchain and Xcode’s C compiler and macOS SDK. Apple silicon also has a [Nix package](../../README.md#build-with-nix). Follow the [numbered staging procedure](../design/sudo.md#staging-and-recovery) for the versioned root-owned paths, two locked service accounts, dedicated requester enrollment and public configuration. Compare the requester fingerprint on the phone before approving enrollment.
 3. **Configure the listener and sudo policy.** Continue with steps 5–7 in that procedure. They specify the loopback-only listener, reserved principal, forced callback and exact zero-argument proof grant. OpenSSH invokes the forced command through the callback account’s login shell. Use the staged bundle’s `roger-callback-shell` for that account. Keep both service accounts out of ordinary SSH. Validate effective sshd and sudoers configuration before enabling the selected agent’s rule last.
 
 ## Verify a cold approval

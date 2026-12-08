@@ -15,7 +15,7 @@ Choose the Roger host ID and a real OS login account. This example uses `storage
    | `/etc/ssh/roger/principals/agent-ops` | A single line containing `storage-01:agent-ops` |
    | `/etc/ssh/roger/revoked.krl` | A key revocation list. Create it on first install with `sudo ssh-keygen -k -f /etc/ssh/roger/revoked.krl`. Verify it with `ssh-keygen -Q -l -f /etc/ssh/roger/revoked.krl`. |
 
-3. Configure `sshd` to use these files.
+3. Configure `sshd` to use these files. Put the directives in the global section of `/etc/ssh/sshd_config`, or in a drop-in included by that section.
 
    ```text
    TrustedUserCAKeys /etc/ssh/roger/privileged-ca.pub

@@ -38,11 +38,16 @@ Roger can receive requests while the app is open. For background alerts, see [pu
 
 ## Build the command-line tools
 
-Source builds use the toolchain pinned in [go.mod](go.mod), currently Go 1.27.4. CI builds for Apple silicon macOS and x86-64 or ARM64 Linux.
+On the first build machine, clone Roger and record the commit with `git rev-parse HEAD`. On each additional build machine, select that commit with `git checkout --detach COMMIT` in a fresh clone. Run the build commands from the checkout root.
 
 ```sh
 git clone https://github.com/pearcenc/roger.git
 cd roger
+```
+
+Go builds use the toolchain pinned in [go.mod](go.mod), currently Go 1.27.4. CI builds for Apple silicon macOS and x86-64 or ARM64 Linux.
+
+```sh
 mkdir -p build
 CGO_ENABLED=0 go build -o build/roger ./cmd/roger
 CGO_ENABLED=0 go build -o build/roger-broker ./cmd/roger-broker
@@ -67,10 +72,10 @@ The binaries are `result-roger/bin/roger` and `result-broker/bin/roger-broker`. 
 ## Build and sign the iPhone app
 
 - **Mac:** Full Xcode selected with `xcode-select`, Swift 6.3 or newer, the iPhoneOS SDK, and Python 3 for icon generation. Xcode 26.4 includes Swift 6.3 and runs on macOS Tahoe 26.2 or later. Check compatibility with your Mac and iPhone when choosing Xcode. [Apple’s Xcode requirements](https://developer.apple.com/xcode/system-requirements/)
-- **Signing:** A paid Apple Developer membership and an Apple Development certificate with its private key in your login keychain. Setup guides you through obtaining a development provisioning profile.
+- **Signing:** A paid Apple Developer membership and an Apple Development certificate with its private key in your login keychain. On a fresh Mac, [create the signing identity and prepare the phone](signing/README.md#prepare-the-signing-mac-and-iphone) before running setup.
 - **Device:** A physical iPhone running iOS 18 or later with a passcode, Face ID or Touch ID enrolled, Developer Mode enabled, and the device paired with the Mac in Xcode.
 
-From the repository root, check the selected tools, then configure signing and install.
+On the signing Mac, use the same [source checkout](#build-the-command-line-tools) as the broker. Roger is a Swift package. The scripts build and sign it directly. Check the selected tools, then run setup for the first install. See the [provisioning steps](signing/README.md#provision-the-app) for the choices at each prompt.
 
 ```sh
 swift --version
@@ -79,7 +84,7 @@ xcrun --sdk iphoneos --show-sdk-version
 ./build.sh --install
 ```
 
-To build a signed app without installing it, run `./build.sh`. Keep the team and bundle identifiers stable on upgrades so the app can open its keys. [Signing and provisioning details](signing/README.md) · [Pair the installed app](docs/install/iphone.md#pair-the-phone)
+To build a signed app without installing it, run `./build.sh`. Keep the team and bundle identifiers stable on upgrades so the app can open its keys. Setup enables the app’s development push entitlement. For background alerts, also [configure APNs on the broker](docs/install/push.md). [Pair the installed app](docs/install/iphone.md#pair-the-phone)
 
 ## Reset, upgrade and remove
 

@@ -4,5 +4,5 @@ TEAM_ID='YOURTEAMID'                       # OU of your Apple Development certif
 BUNDLE_ID='com.example.roger'              # a newly registered explicit App ID
 DEV_IDENTITY='CERTIFICATE_SHA1'             # security find-identity SHA-1 or exact name
 PROVISIONING_PROFILE='/absolute/path/development.mobileprovision'
-DEVICE_ID='YOUR_DEVICE_UDID'                # devicectl ID; required for --install
+DEVICE_ID='YOUR_DEVICE_UDID'                # hardware UDID registered in the profile; required for --install
 APNS_ENVIRONMENT='development'              # development, production, or empty to disable
