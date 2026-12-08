@@ -1,31 +1,87 @@
-# Give an agent access to Roger
+# Configure agents to use Roger
 
-System integrators own the skill files and routing instructions for their agents.
-Document the command an agent should run for each configured host and account.
-Phone approval authenticates access. The user's task determines which actions
-the agent may take.
+The system administrator owns the agents’ routing instructions and skills.
+Enroll the [requester](requester.md) and verify each enabled workflow
+with the intended account before handing it to an agent. Follow the
+[SSH](ssh.md), [sudo](sudo.md), and [1Password](1password.md) setup guides.
+Phone approval authenticates access. The user's request determines what the
+agent may do with it.
 
-- **SSH.** Name the destinations that use ordinary SSH and those that require
-  Roger, including the requester profile. Use `roger hosts list --json` for configured
-  IDs, accounts and source scope.
-  For Roger targets, a single remote command uses `roger ssh HOST -- COMMAND`.
-  For tools such as `scp`, initialize the managed alias once, refresh it, and
-  use the returned config file and alias after the refresh reports `ready`.
-  For example, `scp -F "$configFile" ./artifact "${alias}:/destination/"`.
-  Use `roger ssh-config status USER@HOST --json` to inspect local credentials
-  and `roger ssh-config install` to enable ordinary `ssh ALIAS` for the profile.
-  See [requester configuration](../reference/commands.md#requester-configuration-and-commands)
-  and [native OpenSSH](ssh.md#use-native-openssh).
-- **macOS sudo.** Name the invoking account on the target Mac so an agent can
-  check it with `roger sudo status --json` there. Use `roger sudo doctor`
-  for setup and authentication failures. Describe whether a cold `sudo -n` can send a
-  phone request, how long approval can take and where timestamps are reusable.
-  A privileged command over SSH may need separate login and sudo approvals.
-  Wait for the original invocation and report a denial. See [sudo authentication](../design/sudo.md).
-- **Secrets.** Identify the enrolled vault entry and intended consumer. List
-  items only when discovery is needed. Release selected fields to the consumer
-  with `roger secrets exec` using environment or file bindings, and keep values
-  out of arguments and transcripts. See [1Password release](1password.md).
-- **AWS.** Give the agent the accepted public profile file and expected account and role. Use `roger aws exec` to pass a short-lived session directly to the intended command. See [AWS setup](aws.md).
+## Copy the instruction files
 
-When upgrading a Home Manager configuration that imported `homeManagerModules.roger-skills`, remove that import and replace links into the old package’s `share/roger/skills` directory with your deployment’s instructions.
+Use the same routing text and skills for Codex and Claude. Merge the example
+[`AGENTS.md`](agent-examples/AGENTS.md) into the instruction file your client
+already loads (`AGENTS.md` or `CLAUDE.md`). Copy the three skill files into
+`~/.config/roger-agent/skills/` under the account running the client. The
+routing text explicitly tells the agent which file to read for each task.
+If you use a different installation path, update the references in the routing
+text.
+
+- [`AGENTS.md`](agent-examples/AGENTS.md) gives the profile and routes tasks.
+- [`skills/roger-ssh/SKILL.md`](agent-examples/skills/roger-ssh/SKILL.md) covers host discovery, refresh, and native OpenSSH.
+- [`skills/roger-sudo/SKILL.md`](agent-examples/skills/roger-sudo/SKILL.md) covers account discovery, approval, and terminal reuse.
+- [`skills/roger-secrets/SKILL.md`](agent-examples/skills/roger-secrets/SKILL.md) covers 1Password discovery and binding fields to a consumer.
+
+Replace the examples with the selected requester profile, SSH host IDs and
+accounts, sudo policy, and the vault entry, item, field, and consumer for each
+enabled secret workflow. Give agents the expected source scope for Roger SSH
+if it needs to be supplied explicitly. Remove routes for workflows you haven't
+enabled. Keep requester identities and secret values out of the instructions.
+
+## Prepare SSH aliases before handoff
+
+The administrator configures each target and verifies its host key through a
+trusted channel. Running as the requester OS user with its enrolled profile,
+the administrator initializes each managed alias once. For example:
+
+```sh
+roger --config "$HOME/.config/roger/roger.json" ssh-config init automation@ops-mac
+```
+
+Init uses local configuration and needs no phone approval. The agent can
+inspect and refresh the initialized alias during a task. If setup is missing
+or the target or pinned key has changed, the agent asks the administrator to
+resolve it.
+
+The explicit `ssh -F CONFIG_FILE ALIAS` workflow works without installing an
+Include. To enable plain `ssh ALIAS`, the administrator can use
+`roger ssh-config install` for writable user configuration or
+`roger ssh-config install --print-include` for declarative or read-only
+configuration. Use the same requester profile as for alias initialization.
+See the [managed alias reference](../reference/commands.md#using-a-managed-openssh-alias)
+for OpenSSH requirements and how to isolate the existing settings.
+
+## Choose when to keep a terminal open
+
+- For a one-shot remote command, `roger ssh HOST -- COMMAND` can wait and exit
+  in a single invocation. For native OpenSSH, keep the original
+  `roger ssh-config refresh` process alive through phone approval. If the
+  shell tool returns a session handle while the process is waiting, resume
+  that session.
+- For an interactive remote shell or sudo work that needs terminal reuse,
+  use a persistent local terminal for the refresh and open a remote PTY with
+  `ssh -tt -F CONFIG_FILE ALIAS`. Run the commands at that remote shell prompt
+  and close it when the work is done. For local per-terminal sudo timestamps,
+  keep the same local terminal across sudo calls. Opening another terminal or
+  SSH connection can lose timestamp reuse.
+- Keep a pending sudo or secret-release process alive until it returns. SSH
+  login and sudo authentication can require separate phone approvals. On
+  denial or expiry, report the outcome and stop the workflow.
+
+## Test the handoff
+
+Start fresh sessions with the deployed instructions. Use the
+[synthetic agent test procedure](../testing/README.md#testing-downstream-agent-guidance)
+with a copy of the instructions adapted to the fixture's profiles, hosts, and
+vault. Check routing, approval waits, denial, and secret binding. Verify the
+Mac's sudo policy and timestamp behavior separately with the
+[cold approval checks](sudo.md#verify-a-cold-approval).
+
+If you also enable [experimental AWS access](aws.md), supply its accepted
+public profile file and the expected account and role. Use `roger aws exec`
+to give the intended command a short-lived session.
+
+When upgrading a Home Manager configuration that imported
+`homeManagerModules.roger-skills`, remove that import and replace links into
+the old package’s `share/roger/skills` directory with your deployment’s
+instructions.

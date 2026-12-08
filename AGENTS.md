@@ -57,6 +57,12 @@ For Roger CLI changes, verify the command reference and integrator examples
 against the built CLI's help and behavior. Update affected documentation in
 the same change.
 
+Keep the README's [agent environment setup](README.md#configure-agent-environments),
+the [agent configuration guide](docs/install/agent-guidance.md), and its
+example instruction and skill files current when requester setup, approval
+behavior, or agent-facing commands change. Use synthetic deployment details
+in the examples.
+
 Swift CI compiles an unsigned iPhone release and runs fixture/signing checks; Go
 CI includes race/fault suites, static/vulnerability checks and cross-platform
 builds. macOS SwiftPM, Security test keys, loopback tests and vulnerability
