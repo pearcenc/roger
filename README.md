@@ -2,6 +2,8 @@
 
 Roger is a personal project exploring how one iPhone app can handle several kinds of approval for agents. You can approve an SSH login, authenticate an agent for sudo on a Mac, or release a secret from 1Password to a command. A broker you run carries requests to your phone and returns your decisions to the agent.
 
+The iPhone acts as an SSH certificate authority, with its signing key held in the Secure Enclave. macOS sudo uses a separate SSH certificate profile to prove approval. The phone runs the 1Password SDK in a WebAssembly runtime. Experimental AWS support uses an enrolled certificate and a phone-held key to request short-lived credentials from IAM Roles Anywhere.
+
 ### iPhone screenshots
 
 <p align="center">
