@@ -54,7 +54,7 @@ and the macOS runner needs Xcode with the iPhoneOS SDK.
 | `Tests/OnePasswordCoreTests/` | Module pin, Extism/HTTP limits, fuel/deadline boundaries, fixed errors, session authorization/cache isolation; real pinned core with an intentionally invalid token |
 | `internal/api/`, `internal/wire/`, `internal/sshcert/`, `internal/sealed/` tests | Strict JSON, signed messages, independent certificate verification and HPKE opening |
 | `internal/broker/*_test.go` | SQLite migrations, auth and enrollment, queues, audit/privacy, pairing/APNs, retired-route rejection, concurrency and fault behavior |
-| `internal/cli/`, `internal/rogercli/command_test.go`, `internal/broker/cli_test.go` | State-free help/completion, scoped and interspersed flags, usage diagnostics, exact commands, and verbatim child arguments; existing requester/broker suites preserve lifecycle and exit-status compatibility |
+| `internal/cli/`, `internal/rogercli/{command,config,register}_test.go`, `internal/broker/cli_test.go` | State-free help/completion, scoped and interspersed flags, profile lookup and enrollment, usage diagnostics, exact commands, and verbatim child arguments |
 | `internal/rogercli/*_test.go` | Authenticated requester paths, key lifetimes, env/file bindings, redaction, process groups/terminals, signals and discovery |
 | `internal/pamroger/*_test.go` | Certificate trust, bounded callback input, proof attempt isolation and optional real OpenSSH authentication record check on macOS |
 | `scripts/tests/` | Synthetic signing/provisioning and build workflow; no Apple account or device |

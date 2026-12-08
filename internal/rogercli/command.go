@@ -33,8 +33,8 @@ func newCommand(out, stderr io.Writer) *cobra.Command {
 	for _, cmd := range root.Commands() {
 		cmd.GroupID = "discovery"
 	}
-	env := &commandEnvironment{configPath: "~/.config/roger/roger.json", out: out, stderr: stderr}
-	root.PersistentFlags().StringVar(&env.configPath, "config", env.configPath, "private requester configuration file")
+	env := &commandEnvironment{root: root, out: out, stderr: stderr}
+	root.PersistentFlags().String("config", "", "private requester profile (default search: $XDG_CONFIG_HOME/roger/roger.json, using ~/.config when unset or invalid, then ~/.roger/roger.json)")
 	env.addSetup(root)
 	env.addSSH(root)
 	root.AddCommand(env.secrets(), env.aws(), env.hostsCommand(), sudoCommand(out))
@@ -42,11 +42,20 @@ func newCommand(out, stderr io.Writer) *cobra.Command {
 }
 
 type commandEnvironment struct {
-	configPath  string
+	root        *cobra.Command
 	out, stderr io.Writer
 }
 
-func (e *commandEnvironment) path() (string, error) { return expand(e.configPath) }
+func (e *commandEnvironment) path() (string, error) { return e.resolvePath(false) }
+
+func (e *commandEnvironment) resolvePath(register bool) (string, error) {
+	flag := e.root.PersistentFlags().Lookup("config")
+	if flag.Changed {
+		return expand(flag.Value.String())
+	}
+	return defaultConfigPath(register)
+}
+
 func (e *commandEnvironment) load(sweepRuntime bool) (config, string, error) {
 	p, err := e.path()
 	if err != nil {
@@ -84,7 +93,7 @@ func (e *commandEnvironment) addSetup(root *cobra.Command) {
 		return nil
 	}
 	register.RunE = func(cmd *cobra.Command, _ []string) error {
-		p, err := e.path()
+		p, err := e.resolvePath(true)
 		if err != nil {
 			return err
 		}
@@ -93,7 +102,7 @@ func (e *commandEnvironment) addSetup(root *cobra.Command) {
 	root.AddCommand(register)
 	identityGroup := cli.Group("identity", "Manage the requester identity")
 	identityGroup.GroupID = "setup"
-	init := &cobra.Command{Use: "init", Short: "Create a private Ed25519 identity", Example: "roger --config ./roger.json identity init", Args: cobra.NoArgs, ValidArgsFunction: cobra.NoFileCompletions}
+	init := &cobra.Command{Use: "init", Short: "Create a private Ed25519 identity", Example: "roger identity init", Args: cobra.NoArgs, ValidArgsFunction: cobra.NoFileCompletions}
 	init.RunE = func(_ *cobra.Command, _ []string) error {
 		c, _, err := e.load(false)
 		if err != nil {

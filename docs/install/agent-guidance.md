@@ -17,14 +17,18 @@ routing text explicitly tells the agent which file to read for each task.
 If you use a different installation path, update the references in the routing
 text.
 
-- [`AGENTS.md`](agent-examples/AGENTS.md) gives the profile and routes tasks.
+- [`AGENTS.md`](agent-examples/AGENTS.md) gives the default profile and routes tasks.
 - [`skills/roger-ssh/SKILL.md`](agent-examples/skills/roger-ssh/SKILL.md) covers host discovery, refresh, and native OpenSSH.
 - [`skills/roger-sudo/SKILL.md`](agent-examples/skills/roger-sudo/SKILL.md) covers account discovery, approval, and terminal reuse.
 - [`skills/roger-secrets/SKILL.md`](agent-examples/skills/roger-secrets/SKILL.md) covers 1Password discovery and binding fields to a consumer.
 
-Replace the examples with the selected requester profile, SSH host IDs and
-accounts, sudo policy, and the vault entry, item, field, and consumer for each
-enabled secret workflow. Give agents the expected source scope for Roger SSH
+The examples use the agent account's [default profile lookup](requester.md#requester-profile-lookup).
+Run enrollment and alias setup with the same `HOME` and `XDG_CONFIG_HOME` as
+the agent. For a separate profile, document its path in the agent's instructions
+and pass `--config FILE` on every command that uses it,
+including SSH alias setup. Replace the example SSH host IDs and accounts, sudo
+policy, and the vault entry, item, field, and consumer for each enabled secret
+workflow. Give agents the expected source scope for Roger SSH
 if it needs to be supplied explicitly. Remove routes for workflows you haven't
 enabled. Keep requester identities and secret values out of the instructions.
 
@@ -35,7 +39,7 @@ trusted channel. Running as the requester OS user with its enrolled profile,
 the administrator initializes each managed alias once. For example:
 
 ```sh
-roger --config "$HOME/.config/roger/roger.json" ssh-config init automation@ops-mac
+roger ssh-config init automation@ops-mac
 ```
 
 Init uses local configuration and needs no phone approval. The agent can

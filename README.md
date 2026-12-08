@@ -40,10 +40,12 @@ Roger can receive requests while the app is open. For background alerts, see [pu
 
 ## Configure agent environments
 
-Once a workflow works, tell your agents which requester profile to use and
-when to use Roger for SSH, macOS sudo, and 1Password. The
-[agent configuration guide](docs/install/agent-guidance.md) has a copyable
-instruction file and skills for Codex and Claude, with setup and testing steps.
+Once a workflow works, tell your agents when to use Roger for SSH, macOS sudo,
+and 1Password. Roger finds the [default requester profile](docs/install/requester.md#requester-profile-lookup)
+for the agent's OS account. If you set up a separate profile, give agents its
+`--config` path. The [agent configuration guide](docs/install/agent-guidance.md)
+has a copyable instruction file and skills for Codex and Claude, with setup and
+testing steps.
 
 ## Build the command-line tools
 

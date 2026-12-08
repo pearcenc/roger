@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 
 	"github.com/joshpearce/roger/internal/wire"
@@ -50,26 +51,62 @@ func (target sshTarget) validate() error {
 	return nil
 }
 
+func defaultConfigPath(register bool) (string, error) {
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if !filepath.IsAbs(base) {
+		var err error
+		base, err = expand("~/.config")
+		if err != nil {
+			return "", err
+		}
+	}
+	primary := filepath.Join(base, "roger", "roger.json")
+	// An existing path selects the profile even if it fails validation when read.
+	if _, err := os.Lstat(primary); !errors.Is(err, os.ErrNotExist) {
+		return primary, nil
+	}
+	legacy, err := expand("~/.roger/roger.json")
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(legacy); !errors.Is(err, os.ErrNotExist) {
+		return legacy, nil
+	}
+	if register {
+		return primary, nil
+	}
+	return "", fmt.Errorf("missing config (checked %s and %s): run roger register --broker URL --name NAME or use --config FILE: %w", primary, legacy, os.ErrNotExist)
+}
+
 func loadConfig(path string) (config, error) {
-	var c config
 	data, err := readFile(path, true)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return c, fmt.Errorf("missing config %s: run roger register --broker URL --name NAME or use --config FILE: %w", path, err)
+		if errors.Is(err, os.ErrNotExist) {
+			return config{}, fmt.Errorf("missing config %s: run roger register --broker URL --name NAME or use --config FILE: %w", path, err)
 		}
-		return c, err
+		return config{}, fmt.Errorf("read config %s: %w", path, err)
 	}
-	if err = decode(data, &c); err != nil {
+	c, err := decodeConfig(path, data)
+	if err != nil {
+		return c, fmt.Errorf("load config %s: %w", path, err)
+	}
+	return c, nil
+}
+
+func decodeConfig(path string, data []byte) (config, error) {
+	var c config
+	if err := decode(data, &c); err != nil {
 		return c, err
 	}
 	if !idPattern.MatchString(c.RequesterID) {
 		return c, errors.New("invalid requesterId")
 	}
+	var err error
 	if c.IdentityFile, err = expand(c.IdentityFile); err != nil {
 		return c, err
 	}
 	if c.KnownHostsFile == "" {
-		c.KnownHostsFile = "~/.config/roger/known_hosts"
+		c.KnownHostsFile = filepath.Join(filepath.Dir(path), "known_hosts")
 	}
 	if c.KnownHostsFile, err = expand(c.KnownHostsFile); err != nil {
 		return c, err

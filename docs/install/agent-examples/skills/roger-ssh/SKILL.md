@@ -5,18 +5,18 @@ description: Discover Roger SSH destinations, refresh an initialized alias, and 
 
 # Use Roger SSH
 
-Read the requester profile path and routing in the agent's instructions.
-Run `roger --config "$HOME/.config/roger/roger.json" hosts list --json` and
-select the exact host ID and login account. Use the configured source scope or
-the administrator's explicit source scope. The administrator verifies the
-host key and runs `ssh-config init` as the requester user before handing off the
-alias. If the alias is missing or its trust settings need repair, report it to
-the administrator.
+Follow the routing in the agent's instructions. If those instructions name a
+separate requester profile, add `--config FILE` to each `roger` command below.
+Run `roger hosts list --json` and select the exact host ID and login account.
+Use the configured source scope or the administrator's explicit source scope.
+The administrator verifies the host key and runs `ssh-config init` as the
+requester user before handing off the alias. If the alias is missing or its
+trust settings need repair, report it to the administrator.
 
 For a one-shot command, use:
 
 ```sh
-roger --config "$HOME/.config/roger/roger.json" ssh automation@ops-mac \
+roger ssh automation@ops-mac \
   --reason "Check the remote account" -- id -un
 ```
 
@@ -24,8 +24,8 @@ For a native OpenSSH login or file transfer, inspect the initialized alias.
 Refresh when a new credential is needed:
 
 ```sh
-roger --config "$HOME/.config/roger/roger.json" ssh-config status automation@ops-mac --json
-roger --config "$HOME/.config/roger/roger.json" ssh-config refresh automation@ops-mac \
+roger ssh-config status automation@ops-mac --json
+roger ssh-config refresh automation@ops-mac \
   --reason "Open a session for the requested work"
 ```
 
