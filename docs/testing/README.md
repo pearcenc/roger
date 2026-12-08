@@ -66,11 +66,11 @@ ROGER_CI_COVERAGE=1 scripts/ci-go.sh     # Linux matches the hosted gate
 ROGER_CI_COVERAGE=1 scripts/ci-swift.sh   # macOS with Xcode
 ```
 
-The [native build workflow](../../.github/workflows/native-build.yml)
-runs Go, Swift and Nix checks through the `local-build` group on Linux x64
-and macOS ARM64. It runs after changes reach `main` and can be dispatched
-manually from `main`. The local runners need Nix for the package checks,
-and the macOS runner needs Xcode with the iPhoneOS SDK.
+The [native build workflow](../../.github/workflows/native-build.yml) installs
+Nix on GitHub-hosted Linux x64 and macOS ARM64 runners and runs the package
+checks after changes reach `main`. It can also be dispatched manually on a
+branch to verify packaging changes before merge. The hosted build and protocol
+workflow runs the Go and Swift suites, including the unsigned iPhone build.
 
 ## Suite map
 

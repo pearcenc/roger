@@ -9,59 +9,32 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  go:
-    if: github.ref == 'refs/heads/main'
-    runs-on:
-      group: local-build
-      labels: [linux, x64]
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
-      - run: ./scripts/ci-go.sh
-      - run: ./scripts/check-docs.py
-      - run: ./fixtures/generate.sh --check --producer go
-  swift:
-    if: github.ref == 'refs/heads/main'
-    runs-on:
-      group: local-build
-      labels: [macOS, ARM64]
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
-      - name: Check runner toolchain
-        run: |
-          swift --version
-          xcrun --sdk iphoneos --show-sdk-version
-      - run: ./scripts/ci-swift.sh
   nix:
-    if: github.ref == 'refs/heads/main'
     strategy:
+      fail-fast: false
       matrix:
         include:
           - system: x86_64-linux
-            os: linux
-            arch: x64
+            runner: ubuntu-24.04
           - system: aarch64-darwin
-            os: macOS
-            arch: ARM64
+            runner: macos-26
     name: Nix packages (${{ matrix.system }})
-    runs-on:
-      group: local-build
-      labels: ["${{ matrix.os }}", "${{ matrix.arch }}"]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: nix --version
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          enable_kvm: false
+          set_as_trusted_user: false
+      - name: Check Nix runner
+        env:
+          EXPECTED_NIX_SYSTEM: ${{ matrix.system }}
+        run: |
+          nix --version
+          system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+          printf 'Nix system %s (expected %s)\n' "$system" "$EXPECTED_NIX_SYSTEM"
+          test "$system" = "$EXPECTED_NIX_SYSTEM"
       - run: ./scripts/ci-nix.sh
