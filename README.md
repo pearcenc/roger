@@ -34,7 +34,14 @@ For a first installation, start with SSH. Use the same Roger revision for the br
 | Release of a 1Password item to a command | [1Password vault](docs/install/1password.md) |
 | A 15-minute AWS role session | [AWS Roles Anywhere](docs/install/aws.md) (experimental, further validation paused) |
 
-Roger can receive requests while the app is open. For background alerts, see [push notifications](docs/install/push.md). Once a workflow works, give the agent its profile and commands using [deployment-specific agent guidance](docs/install/agent-guidance.md).
+Roger can receive requests while the app is open. For background alerts, see [push notifications](docs/install/push.md).
+
+## Configure agent environments
+
+Once a workflow works, tell your agents which requester profile to use and
+when to use Roger for SSH, macOS sudo, and 1Password. The
+[agent configuration guide](docs/install/agent-guidance.md) has a copyable
+instruction file and skills for Codex and Claude, with setup and testing steps.
 
 ## Build the command-line tools
 
