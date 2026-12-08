@@ -22,8 +22,8 @@ Roger is a personal project exploring how one iPhone app can handle several kind
 
 For a first installation, start with SSH. Use the same Roger revision for the broker, phone and requester. The current development release is 0.1.0. Pre-1.0 upgrades can require a fresh setup.
 
-1. **Install one broker.** Choose a [Linux server with systemd](docs/install/broker-linux.md) or a [Mac with launchd](docs/install/broker-macos.md). You need a private HTTPS address reachable from the iPhone and agent machine.
-2. **Install and pair the iPhone app.** You need a Mac for signing and a physical iPhone with biometrics. [iPhone setup](docs/install/iphone.md)
+1. **Install one broker.** Choose a [Linux server with systemd](docs/install/broker-linux.md) or a [Mac with launchd](docs/install/broker-macos.md). We recommend a [private Tailscale HTTPS endpoint](docs/install/broker.md#choose-the-broker-address) reachable from the iPhone and agent machine.
+2. **Install and pair the iPhone app.** You need a Mac for signing and a physical iPhone with biometrics. If you use Tailscale for the broker, connect the phone and the agent machine to its tailnet. [iPhone setup](docs/install/iphone.md)
 3. **Enroll the requester.** Install the CLI on the machine where the agent runs. Approve its fingerprint on your phone. [Requester setup](docs/install/requester.md)
 4. **Enable the access you want.** Each guide lists its own prerequisites and a first request to verify setup.
 

@@ -15,7 +15,7 @@
 2. Replace the example URL and name. Run the command and leave it waiting.
 
    ```sh
-   roger register --broker https://broker.example --name "My agent"
+   roger register --broker https://roger-broker.example-tailnet.ts.net --name "My agent"
    ```
 
 3. Open Roger on the paired phone to see the pending registration, then open the request. Compare the proposed fingerprint with **Key** printed by the CLI. If they match, tap **Register requester**. The CLI prints `Registered` and the requester ID. If the wait expires, rerun `roger register` to resume with the same identity.
