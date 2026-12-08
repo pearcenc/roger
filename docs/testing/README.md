@@ -39,12 +39,12 @@ on macOS, checks their release versions and the packaged callback shell, and
 builds the requester from a clean downstream flake with a shared Nixpkgs input.
 
 [Hosted CI](../../.github/workflows/ci.yml) runs on pull requests and pushes to
-`main`. In the pull request's **Checks** tab, the Go and Swift suites have
-their usual entries alongside **Workflow audit (zizmor)**, **ShellCheck**,
-**Swift formatting**, **PAM sanitizers**, and **Coverage (Go and Swift)**.
-The workflow audit is offline, ShellCheck covers tracked shell scripts, and
-the Swift formatter checks import order and trailing whitespace. The PAM job
-runs the standalone C tests under AddressSanitizer and UndefinedBehaviorSanitizer.
+`main`. In the pull request's **Checks** tab, **Build and test (Linux)** runs
+the Go suite and **Build and test (macOS)** runs the Swift suite and unsigned
+iPhone build. **Lint (Linux)** runs ShellCheck on tracked shell scripts, and
+**Formatting and sanitizers (macOS)** checks Swift import order and trailing
+whitespace and runs the standalone PAM C tests under AddressSanitizer and
+UndefinedBehaviorSanitizer. **Workflow audit** runs zizmor offline.
 
 The hosted jobs require 70% aggregate coverage separately for Go statements and
 Swift lines. Go measures all first-party packages built by the Linux race
@@ -53,7 +53,8 @@ runs separately. Swift measures first-party `Sources/` lines instrumented by
 the macOS test binaries. The report includes per-target results and omits
 iOS-only code. The coverage job reads the existing suite results without
 rerunning the tests. The Actions run's **Summary** page includes a **CI
-check summary** table with all six outcomes and both coverage percentages.
+check summary** table with each check's runner OS, outcome, and coverage
+percentage where applicable.
 
 Use these commands to exercise the new checks locally:
 
@@ -66,11 +67,11 @@ ROGER_CI_COVERAGE=1 scripts/ci-go.sh     # Linux matches the hosted gate
 ROGER_CI_COVERAGE=1 scripts/ci-swift.sh   # macOS with Xcode
 ```
 
-The [native build workflow](../../.github/workflows/native-build.yml)
-runs Go, Swift and Nix checks through the `local-build` group on Linux x64
-and macOS ARM64. It runs after changes reach `main` and can be dispatched
-manually from `main`. The local runners need Nix for the package checks,
-and the macOS runner needs Xcode with the iPhoneOS SDK.
+The [Nix package checks workflow](../../.github/workflows/native-build.yml) installs
+Nix on GitHub-hosted Linux x64 and macOS ARM64 runners and runs the package
+checks after changes reach `main`. It can also be dispatched manually on a
+branch to verify packaging changes before merge. The hosted build and protocol
+workflow runs the Go and Swift suites, including the unsigned iPhone build.
 
 ## Suite map
 
