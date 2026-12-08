@@ -1,0 +1,61 @@
+name: CodeQL
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 8 * * 1'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            runner: ubuntu-24.04
+            build-mode: none
+          - language: c-cpp
+            runner: ubuntu-24.04
+            build-mode: none
+          - language: go
+            runner: ubuntu-24.04
+            build-mode: autobuild
+          - language: python
+            runner: ubuntu-24.04
+            build-mode: none
+          - language: swift
+            # The Swift bundle includes an x64 tracer. It crashed under Rosetta
+            # in default setup, so run natively on the Intel runner.
+            runner: macos-26-intel
+            build-mode: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - if: matrix.build-mode == 'autobuild'
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - name: Build unsigned iPhone app for analysis
+        if: matrix.language == 'swift'
+        run: ./scripts/build-unsigned-iphone.sh
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+          # GitHub blocks uploads from this workflow while default setup is active.
+          upload: ${{ vars.ROGER_CODEQL_UPLOAD == 'true' && 'always' || 'never' }}
