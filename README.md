@@ -102,3 +102,9 @@ To build a signed app without installing it, run `./build.sh`. Keep the team and
 For an existing installation, follow the [upgrade, reset and recovery guide](docs/install/recovery.md) before changing signing identifiers, replacing a phone, or discarding broker state.
 
 [Command reference](docs/reference/commands.md) · [Architecture](docs/architecture.md) · [Development](AGENTS.md) · [Testing](docs/testing/README.md) · [Open issues](issues/README.md)
+
+## License
+
+Roger's original code and documentation are available under the [MIT License](LICENSE).
+Third-party components carry their own license terms, including the [vendored
+1Password SDK core](third_party/onepassword/LICENSE).

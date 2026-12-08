@@ -10,6 +10,10 @@ parallel progress lists. Historical work is available through Git.
 
 ## Roadmap
 
+### Distribution
+
+- [Include license notices with distributed binaries (#0060)](0060-story-med-new-package-license-notices.md)
+
 ### Phone approvals
 
 - [Verify the foreground approval queue on iPhone (#0053)](0053-story-med-new-verify-foreground-approval-queue.md)
