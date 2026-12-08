@@ -1,4 +1,4 @@
-name: Native builds
+name: Nix package checks
 on:
   workflow_dispatch:
   push:

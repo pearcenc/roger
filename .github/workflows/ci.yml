@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
+      platform: ${{ runner.os }}
       coverage_rate: ${{ steps.go.outputs.coverage_rate }}
       coverage_outcome: ${{ steps.go.outputs.coverage_outcome }}
     steps:
@@ -34,6 +35,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
+      platform: ${{ runner.os }}
       coverage_rate: ${{ steps.swift.outputs.coverage_rate }}
       coverage_outcome: ${{ steps.swift.outputs.coverage_outcome }}
     steps:
@@ -52,9 +54,11 @@ jobs:
         env:
           ROGER_CI_COVERAGE: '1'
   workflow_audit:
-    name: Workflow audit (zizmor)
+    name: Workflow audit (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      platform: ${{ runner.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -71,9 +75,11 @@ jobs:
           tar -xzf "$tool_dir/zizmor.tar.gz" -C "$tool_dir" zizmor
           "$tool_dir/zizmor" --offline .github/workflows
   shellcheck:
-    name: ShellCheck
+    name: ShellCheck (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      platform: ${{ runner.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -81,18 +87,22 @@ jobs:
       - name: ShellCheck
         run: git ls-files -z -- '*.sh' | xargs -0 shellcheck
   swift_format:
-    name: Swift formatting
+    name: Swift formatting (macOS)
     runs-on: macos-26
     timeout-minutes: 10
+    outputs:
+      platform: ${{ runner.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - run: ./scripts/check-swift-format.sh
   pam:
-    name: PAM sanitizers
+    name: PAM sanitizers (macOS)
     runs-on: macos-26
     timeout-minutes: 10
+    outputs:
+      platform: ${{ runner.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -130,30 +140,36 @@ jobs:
       - name: Summarize the six checks
         env:
           ZIZMOR: ${{ needs.workflow_audit.result }}
+          ZIZMOR_PLATFORM: ${{ needs.workflow_audit.outputs.platform }}
           SHELLCHECK: ${{ needs.shellcheck.result }}
+          SHELLCHECK_PLATFORM: ${{ needs.shellcheck.outputs.platform }}
           SWIFT_FORMAT: ${{ needs.swift_format.result }}
+          SWIFT_FORMAT_PLATFORM: ${{ needs.swift_format.outputs.platform }}
           GO_COVERAGE: ${{ needs.go.outputs.coverage_outcome }}
+          GO_PLATFORM: ${{ needs.go.outputs.platform }}
           GO_RATE: ${{ needs.go.outputs.coverage_rate }}
           SWIFT_COVERAGE: ${{ needs.swift.outputs.coverage_outcome }}
+          SWIFT_PLATFORM: ${{ needs.swift.outputs.platform }}
           SWIFT_RATE: ${{ needs.swift.outputs.coverage_rate }}
           PAM: ${{ needs.pam.result }}
+          PAM_PLATFORM: ${{ needs.pam.outputs.platform }}
         run: |
           row() {
             local status
-            case "$2" in
+            case "$3" in
               success) status=Passed ;;
               failure) status=Failed ;;
               cancelled) status=Cancelled ;;
               *) status='Not run' ;;
             esac
-            printf '| %s | %s | %s |\n' "$1" "$status" "$3"
+            printf '| %s | %s | %s | %s |\n' "$1" "${2:-—}" "$status" "$4"
           }
           {
-            printf '## CI check summary\n\n| Check | Result | Details |\n| --- | --- | --- |\n'
-            row 'zizmor' "$ZIZMOR" 'Workflow security audit'
-            row 'ShellCheck' "$SHELLCHECK" 'Tracked shell scripts'
-            row 'Swift formatting' "$SWIFT_FORMAT" 'Import order and trailing whitespace'
-            row 'Go coverage' "$GO_COVERAGE" "${GO_RATE:-No measurement} · 70% minimum"
-            row 'Swift coverage' "$SWIFT_COVERAGE" "${SWIFT_RATE:-No measurement} · 70% minimum"
-            row 'PAM sanitizers' "$PAM" 'AddressSanitizer and UndefinedBehaviorSanitizer'
+            printf '## CI check summary\n\n| Check | Runner OS | Result | Details |\n| --- | --- | --- | --- |\n'
+            row 'zizmor' "$ZIZMOR_PLATFORM" "$ZIZMOR" 'Workflow security audit'
+            row 'ShellCheck' "$SHELLCHECK_PLATFORM" "$SHELLCHECK" 'Tracked shell scripts'
+            row 'Swift formatting' "$SWIFT_FORMAT_PLATFORM" "$SWIFT_FORMAT" 'Import order and trailing whitespace'
+            row 'Go coverage' "$GO_PLATFORM" "$GO_COVERAGE" "${GO_RATE:-No measurement} · 70% minimum"
+            row 'Swift coverage' "$SWIFT_PLATFORM" "$SWIFT_COVERAGE" "${SWIFT_RATE:-No measurement} · 70% minimum"
+            row 'PAM sanitizers' "$PAM_PLATFORM" "$PAM" 'AddressSanitizer and UndefinedBehaviorSanitizer'
           } | tee -a "$GITHUB_STEP_SUMMARY"

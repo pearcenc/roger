@@ -40,8 +40,9 @@ builds the requester from a clean downstream flake with a shared Nixpkgs input.
 
 [Hosted CI](../../.github/workflows/ci.yml) runs on pull requests and pushes to
 `main`. In the pull request's **Checks** tab, the Go and Swift suites have
-their usual entries alongside **Workflow audit (zizmor)**, **ShellCheck**,
-**Swift formatting**, **PAM sanitizers**, and **Coverage (Go and Swift)**.
+their usual entries alongside **Workflow audit (Linux)**, **ShellCheck
+(Linux)**, **Swift formatting (macOS)**, **PAM sanitizers (macOS)**, and
+**Coverage (Go and Swift)**.
 The workflow audit is offline, ShellCheck covers tracked shell scripts, and
 the Swift formatter checks import order and trailing whitespace. The PAM job
 runs the standalone C tests under AddressSanitizer and UndefinedBehaviorSanitizer.
@@ -53,7 +54,8 @@ runs separately. Swift measures first-party `Sources/` lines instrumented by
 the macOS test binaries. The report includes per-target results and omits
 iOS-only code. The coverage job reads the existing suite results without
 rerunning the tests. The Actions run's **Summary** page includes a **CI
-check summary** table with all six outcomes and both coverage percentages.
+check summary** table with each check's runner OS, outcome, and coverage
+percentage where applicable.
 
 Use these commands to exercise the new checks locally:
 
@@ -66,7 +68,7 @@ ROGER_CI_COVERAGE=1 scripts/ci-go.sh     # Linux matches the hosted gate
 ROGER_CI_COVERAGE=1 scripts/ci-swift.sh   # macOS with Xcode
 ```
 
-The [native build workflow](../../.github/workflows/native-build.yml) installs
+The [Nix package checks workflow](../../.github/workflows/native-build.yml) installs
 Nix on GitHub-hosted Linux x64 and macOS ARM64 runners and runs the package
 checks after changes reach `main`. It can also be dispatched manually on a
 branch to verify packaging changes before merge. The hosted build and protocol
