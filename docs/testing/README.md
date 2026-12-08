@@ -39,19 +39,21 @@ on macOS, checks their release versions and the packaged callback shell, and
 builds the requester from a clean downstream flake with a shared Nixpkgs input.
 
 [Hosted CI](../../.github/workflows/ci.yml) runs on pull requests and pushes to
-`main`. The Ubuntu jobs run Go, ShellCheck on tracked shell scripts, and an
-offline zizmor audit of the workflows. The macOS job runs Swift, checks import
-ordering and trailing whitespace in tracked Swift files, and runs the standalone
-PAM C tests with AddressSanitizer and UndefinedBehaviorSanitizer.
+`main`. In the pull request's **Checks** tab, the Go and Swift suites have
+their usual entries alongside **Workflow audit (zizmor)**, **ShellCheck**,
+**Swift formatting**, **PAM sanitizers**, and **Coverage (Go and Swift)**.
+The workflow audit is offline, ShellCheck covers tracked shell scripts, and
+the Swift formatter checks import order and trailing whitespace. The PAM job
+runs the standalone C tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 The hosted jobs require 70% aggregate coverage separately for Go statements and
 Swift lines. Go measures all first-party packages built by the Linux race
 suite, including coverage across package boundaries. The fault-tagged suite
 runs separately. Swift measures first-party `Sources/` lines instrumented by
 the macOS test binaries. The report includes per-target results and omits
-iOS-only code. On a pull request's **Checks** tab, open **CI check summary**
-for the six results and both coverage percentages. The jobs also publish
-their detailed coverage summaries.
+iOS-only code. The coverage job reads the existing suite results without
+rerunning the tests. The Actions run's **Summary** page includes a **CI
+check summary** table with all six outcomes and both coverage percentages.
 
 Use these commands to exercise the new checks locally:
 

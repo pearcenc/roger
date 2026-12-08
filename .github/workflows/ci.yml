@@ -34,10 +34,8 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
-      format: ${{ steps.format.outcome }}
       coverage_rate: ${{ steps.swift.outputs.coverage_rate }}
       coverage_outcome: ${{ steps.swift.outputs.coverage_outcome }}
-      pam: ${{ steps.pam.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -49,29 +47,19 @@ jobs:
         run: |
           swift --version
           xcrun --sdk iphoneos --show-sdk-version
-      - name: Swift formatting
-        id: format
-        run: ./scripts/check-swift-format.sh
       - id: swift
         run: ./scripts/ci-swift.sh
         env:
           ROGER_CI_COVERAGE: '1'
-      - name: PAM sanitizers
-        id: pam
-        run: ./scripts/test-pam-c.sh --sanitize
-  lint:
-    name: Workflow and shell lint
+  workflow_audit:
+    name: Workflow audit (zizmor)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    outputs:
-      zizmor: ${{ steps.zizmor.outcome }}
-      shellcheck: ${{ steps.shellcheck.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Audit workflows with zizmor
-        id: zizmor
         run: |
           tool_dir="$(mktemp -d)"
           trap 'rm -rf "$tool_dir"' EXIT
@@ -82,12 +70,58 @@ jobs:
             "$tool_dir/zizmor.tar.gz" | sha256sum --check --strict
           tar -xzf "$tool_dir/zizmor.tar.gz" -C "$tool_dir" zizmor
           "$tool_dir/zizmor" --offline .github/workflows
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: ShellCheck
-        id: shellcheck
         run: git ls-files -z -- '*.sh' | xargs -0 shellcheck
+  swift_format:
+    name: Swift formatting
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: ./scripts/check-swift-format.sh
+  pam:
+    name: PAM sanitizers
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: ./scripts/test-pam-c.sh --sanitize
+  coverage:
+    name: Coverage (Go and Swift)
+    needs: [go, swift]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify both coverage gates
+        env:
+          GO_COVERAGE: ${{ needs.go.outputs.coverage_outcome }}
+          GO_RATE: ${{ needs.go.outputs.coverage_rate }}
+          SWIFT_COVERAGE: ${{ needs.swift.outputs.coverage_outcome }}
+          SWIFT_RATE: ${{ needs.swift.outputs.coverage_rate }}
+        run: |
+          {
+            printf '## Coverage (70%% minimum each)\n\n'
+            printf -- '- Go statements: %s\n' "${GO_RATE:-No measurement}"
+            printf -- '- Swift lines: %s\n' "${SWIFT_RATE:-No measurement}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$GO_COVERAGE" == success && "$SWIFT_COVERAGE" == success ]]
   summary:
     name: CI check summary
-    needs: [go, swift, lint]
+    needs: [go, swift, workflow_audit, shellcheck, swift_format, pam]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -95,14 +129,14 @@ jobs:
     steps:
       - name: Summarize the six checks
         env:
-          ZIZMOR: ${{ needs.lint.outputs.zizmor }}
-          SHELLCHECK: ${{ needs.lint.outputs.shellcheck }}
-          SWIFT_FORMAT: ${{ needs.swift.outputs.format }}
+          ZIZMOR: ${{ needs.workflow_audit.result }}
+          SHELLCHECK: ${{ needs.shellcheck.result }}
+          SWIFT_FORMAT: ${{ needs.swift_format.result }}
           GO_COVERAGE: ${{ needs.go.outputs.coverage_outcome }}
           GO_RATE: ${{ needs.go.outputs.coverage_rate }}
           SWIFT_COVERAGE: ${{ needs.swift.outputs.coverage_outcome }}
           SWIFT_RATE: ${{ needs.swift.outputs.coverage_rate }}
-          PAM: ${{ needs.swift.outputs.pam }}
+          PAM: ${{ needs.pam.result }}
         run: |
           row() {
             local status

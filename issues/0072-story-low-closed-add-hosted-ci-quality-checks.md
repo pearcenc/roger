@@ -21,5 +21,6 @@ Added zizmor and ShellCheck on Ubuntu and Swift formatting and PAM sanitizers on
 macOS. Both hosted language jobs collect and gate coverage. The
 [testing guide](../docs/testing/README.md#automated-checks) describes their
 coverage scope and local commands. The first successful hosted run reported
-74.76% Go coverage and 85.63% Swift coverage. The CI check summary lists all
-six outcomes in one place.
+74.76% Go coverage and 85.63% Swift coverage. Workflow audit, ShellCheck, Swift
+formatting, PAM sanitizers, and the combined coverage result have individual
+PR check entries. The CI check summary lists all six outcomes in one place.
