@@ -22,5 +22,6 @@ remains open. A separate pending request can look identical in the review.
 - Cancel biometric approval, interrupt broker delivery, and let an attempted
   approval expire. Verify that the review or queue explains what stopped the
   approval and that the delivery retry uses the saved decision.
-- Verify that successful decisions return quietly to the queue and show the
-  broker acknowledgment in History.
+- Verify that successful decisions show the broker acknowledgment in History
+  and return to the queue. If a replacement opens automatically, follow the
+  device checks in #0076.

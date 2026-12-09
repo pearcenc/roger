@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 // SecretRequest carries only signed requester metadata, never a vault token or

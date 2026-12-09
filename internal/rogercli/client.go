@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/joshpearce/roger/internal/requester"
+	"github.com/pearcenc/roger/internal/requester"
 	"golang.org/x/crypto/ssh"
 )
 

@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"github.com/joshpearce/roger/internal/api"
+	"github.com/pearcenc/roger/internal/api"
 )
 
 func TestAWSProposalDecisionProcessFaultRecovery(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshpearce/roger/internal/sshcert"
+	"github.com/pearcenc/roger/internal/sshcert"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
 )

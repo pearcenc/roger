@@ -4,23 +4,38 @@ With Roger, you can approve an agent’s SSH login, macOS sudo access, or 1Passw
 
 The Secure Enclave on your iPhone holds the signing keys for SSH and sudo certificates and protects the stored 1Password vault tokens. The phone verifies signed requests and requires fresh biometrics for approval. The broker you run carries requests and decisions and relays released secrets encrypted for the requester.
 
+**Broker trust.** The requester trusts the broker and its HTTPS proxy to relay the phone’s responses faithfully. A compromised broker or proxy can substitute secret results or withhold requests. Genuine secret results stay encrypted for the requester. [Secret result authentication](docs/reference/protocol.md#92-sealing)
+
 Roger is early-stage, self-hosted software for a single operator. **Use it at your own risk.** Automated tests cover approval and credential handling. Before deploying, read the [security page](SECURITY.md) for the design limits and what you need to secure yourself.
 
 ### iPhone screenshots
 
-<p align="center">
-  <img src="docs/screenshots/ssh-approval.png" width="240" alt="SSH approval in Roger. Review a time-limited login to a specific host and account, with the login window and source scope shown.">
-  &emsp;
-  <img src="docs/screenshots/onepassword-list-items.png" width="240" alt="1Password item listing in Roger. Review a request to list item metadata from the enrolled Demo Vault.">
-</p>
-
-<br>
-
-<p align="center">
-  <img src="docs/screenshots/sudo-approval.png" width="240" alt="sudo approval in Roger. Review a request to open a sudo authentication window on a Mac, with the invoking user and terminal shown.">
-  &emsp;
-  <img src="docs/screenshots/onepassword-release.png" width="240" alt="1Password secret release in Roger. Review a request to release a specific vault item, with the vault, item name, and requester shown.">
-</p>
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/ssh-approval.png" width="240" alt="SSH approval showing the host, account, window for new logins, and source scope."><br>
+      SSH approval<br>
+      Review the window for new logins to a specific host and account.
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/onepassword-list-items.png" width="240" alt="1Password item listing request for the enrolled Demo Vault."><br>
+      1Password item listing<br>
+      Review a request to list item metadata from an enrolled vault.
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/sudo-approval.png" width="240" alt="sudo approval showing the Mac, invoking user, and terminal."><br>
+      sudo approval<br>
+      Review a request to open a sudo authentication window on a Mac.
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/onepassword-release.png" width="240" alt="1Password secret release showing the vault, item name, requester, and credential lifetime."><br>
+      1Password secret release<br>
+      Review a request to release a specific vault item.
+    </td>
+  </tr>
+</table>
 
 ## Set up Roger
 
@@ -33,7 +48,7 @@ For a first installation, start with SSH. Use the same Roger revision for the br
 
 | To approve | Configure |
 | --- | --- |
-| An SSH login to a specific account on a host | [SSH host and first login](docs/install/ssh.md) |
+| A window for new SSH logins to a specific account on a host | [SSH host and first login](docs/install/ssh.md) |
 | A local sudo authentication window on a Mac | [macOS sudo and recovery account](docs/install/sudo.md) |
 | Release of a 1Password item to a command | [1Password vault](docs/install/1password.md) |
 | A 15-minute AWS role session | [AWS Roles Anywhere](docs/install/aws.md) (experimental, further validation paused) |

@@ -60,8 +60,18 @@ explains the delivery failure and offers a retry of the saved decision. If the
 broker rejects delivery as expired, confirm that the notice stays visible after
 the review closes. At a larger Dynamic Type size, confirm that each message
 remains readable.
-After a successful approval or denial, verify that the queue returns quietly
-and History shows the broker acknowledgment.
+After a successful approval or denial, verify that History shows the broker
+acknowledgment. With two distinguishable synthetic requests pending, open the
+first and repeat for acknowledgment, expiry, and removal from the broker queue
+between refreshes. The second review should appear immediately, with one
+inline notice explaining the change and decision controls dimmed for one
+second while visible. Hold a touch on Approve through the replacement and
+release it after the delay. Only a new tap should start biometric approval.
+Repeat for Deny and verify that a held touch cannot open its dialog. In a
+controlled queue test, replace the second review again during the delay.
+Verify that the notice updates in place and the newest request has its own
+one-second delay. Confirm there is nothing to dismiss, and that a first
+request arriving to an empty queue can be acted on immediately.
 
 ## Notifications
 

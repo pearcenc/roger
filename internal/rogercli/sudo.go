@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/joshpearce/roger/internal/cli"
+	"github.com/pearcenc/roger/internal/cli"
 	"github.com/spf13/cobra"
 )
 

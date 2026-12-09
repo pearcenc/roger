@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/awsprofile"
-	"github.com/joshpearce/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/awsprofile"
+	"github.com/pearcenc/roger/internal/intents"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 )

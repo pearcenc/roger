@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/joshpearce/roger/internal/broker"
+	"github.com/pearcenc/roger/internal/broker"
 )
 
 func main() {

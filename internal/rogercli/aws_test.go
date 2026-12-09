@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/joshpearce/roger/internal/api"
+	"github.com/pearcenc/roger/internal/api"
 	"io"
 	"math"
 	"net/http"
@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshpearce/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/intents"
 	"golang.org/x/crypto/ssh"
 )
 

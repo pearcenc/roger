@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/cli"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/cli"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"

@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/joshpearce/roger/internal/rogercli"
+	"github.com/pearcenc/roger/internal/rogercli"
 )
 
 func main() {
