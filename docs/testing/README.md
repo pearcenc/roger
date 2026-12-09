@@ -45,6 +45,8 @@ iPhone build. **Lint (Linux)** runs ShellCheck on tracked shell scripts, and
 **Formatting and sanitizers (macOS)** checks Swift import order and trailing
 whitespace and runs the standalone PAM C tests under AddressSanitizer and
 UndefinedBehaviorSanitizer. **Workflow audit** runs zizmor offline.
+**Dependency review** runs on pull requests and checks dependency changes
+recognized by GitHub's dependency graph for known vulnerabilities.
 
 The hosted jobs require 70% aggregate coverage separately for Go statements and
 Swift lines. Go measures all first-party packages built by the Linux race
@@ -66,6 +68,17 @@ scripts/test-pam-c.sh --sanitize
 ROGER_CI_COVERAGE=1 scripts/ci-go.sh     # Linux matches the hosted gate
 ROGER_CI_COVERAGE=1 scripts/ci-swift.sh   # macOS with Xcode
 ```
+
+[CodeQL](../../.github/workflows/codeql.yml) has separate jobs for Go, C/C++,
+Python, GitHub Actions and Swift. The Swift job traces the same unsigned
+arm64 iPhoneOS build as hosted CI, using a hosted Intel Mac. Its job summary
+reports the number of app source files in the Swift database and the job
+fails if `Sources/Roger/RogerApp.swift` is missing.
+
+To activate result uploads after this workflow reaches `main`, disable CodeQL
+default setup in the repository's Advanced Security settings, set the Actions
+variable `ROGER_CODEQL_UPLOAD` to `true`, and dispatch **CodeQL** on `main`.
+GitHub blocks uploads from custom CodeQL workflows while default setup is active.
 
 The [Nix package checks workflow](../../.github/workflows/native-build.yml) installs
 Nix on GitHub-hosted Linux x64 and macOS ARM64 runners and runs the package

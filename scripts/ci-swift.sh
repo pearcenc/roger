@@ -20,12 +20,7 @@ if [[ "${ROGER_CI_COVERAGE:-0}" == 1 ]]; then
 else
   swift test
 fi
-SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
-# No credentials or device: compile the actual iPhone target without signing it.
-swift build --scratch-path build/swift-ios --configuration release --product Roger \
-  --triple arm64-apple-ios18.0 --sdk "$SDK" \
-  -Xlinker -platform_version -Xlinker ios -Xlinker 18.0 -Xlinker "$SDK_VERSION"
+scripts/build-unsigned-iphone.sh
 python3 -m unittest discover -s scripts/tests -v
 ./fixtures/generate.sh --check
 git diff --exit-code -- fixtures Package.resolved
