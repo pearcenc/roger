@@ -10,6 +10,10 @@ parallel progress lists. Historical work is available through Git.
 
 ## Roadmap
 
+### Development checks
+
+- [Verify Swift build reuse on hosted macOS CI (#0079)](0079-story-low-new-verify-swift-build-reuse-in-hosted-ci.md)
+
 ### Distribution
 
 - [Include license notices with distributed binaries (#0060)](0060-story-med-new-package-license-notices.md)

@@ -31,7 +31,7 @@ jobs:
       - run: ./scripts/check-docs.py
       - run: ./fixtures/generate.sh --check --producer go
   swift:
-    name: Build and test (macOS)
+    name: Swift tests (macOS)
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
@@ -42,17 +42,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - run: swift --version
+      - id: swift
+        run: ./scripts/ci-swift.sh --host-only
+        env:
+          ROGER_CI_COVERAGE: '1'
+  iphone:
+    name: Unsigned iPhone release build
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      platform: ${{ runner.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          go-version-file: go.mod
+          persist-credentials: false
       - name: Check runner toolchain
         run: |
           swift --version
           xcrun --sdk iphoneos --show-sdk-version
-      - id: swift
-        run: ./scripts/ci-swift.sh
-        env:
-          ROGER_CI_COVERAGE: '1'
+      - run: ./scripts/build-unsigned-iphone.sh
+      - run: git diff --exit-code -- Package.resolved
   workflow_audit:
     name: Workflow audit
     runs-on: ubuntu-24.04
@@ -104,6 +114,7 @@ jobs:
       platform: ${{ runner.os }}
       format: ${{ steps.format.outcome }}
       pam: ${{ steps.pam.outcome }}
+      python: ${{ steps.python.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         id: checkout
@@ -116,6 +127,29 @@ jobs:
         id: pam
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: ./scripts/test-pam-c.sh --sanitize
+      - name: Signing and repository tests
+        id: python
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: |
+          mkdir -p build/swift-cache
+          python3 -m unittest discover -s scripts/tests -v
+  macos:
+    name: Build and test (macOS)
+    needs: [swift, iphone, macos_quality]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verify macOS build and test results
+        env:
+          SWIFT: ${{ needs.swift.result }}
+          IPHONE: ${{ needs.iphone.result }}
+          PYTHON_TESTS: ${{ needs.macos_quality.outputs.python }}
+        run: |
+          printf 'Swift tests: %s\nUnsigned iPhone build: %s\nSigning and repository tests: %s\n' \
+            "$SWIFT" "$IPHONE" "$PYTHON_TESTS"
+          [[ "$SWIFT" == success && "$IPHONE" == success && "$PYTHON_TESTS" == success ]]
   coverage:
     name: Coverage
     needs: [go, swift]
@@ -139,13 +173,13 @@ jobs:
           [[ "$GO_COVERAGE" == success && "$SWIFT_COVERAGE" == success ]]
   summary:
     name: CI check summary
-    needs: [go, swift, workflow_audit, shellcheck, macos_quality]
+    needs: [go, swift, iphone, workflow_audit, shellcheck, macos_quality]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Summarize the six checks
+      - name: Summarize the checks
         env:
           ZIZMOR: ${{ needs.workflow_audit.result }}
           ZIZMOR_PLATFORM: ${{ needs.workflow_audit.outputs.platform }}
@@ -159,7 +193,10 @@ jobs:
           SWIFT_COVERAGE: ${{ needs.swift.outputs.coverage_outcome }}
           SWIFT_PLATFORM: ${{ needs.swift.outputs.platform }}
           SWIFT_RATE: ${{ needs.swift.outputs.coverage_rate }}
+          IPHONE: ${{ needs.iphone.result }}
+          IPHONE_PLATFORM: ${{ needs.iphone.outputs.platform }}
           PAM: ${{ needs.macos_quality.outputs.pam }}
+          PYTHON_TESTS: ${{ needs.macos_quality.outputs.python }}
         run: |
           row() {
             local status
@@ -178,5 +215,7 @@ jobs:
             row 'Swift formatting' "$MACOS_QUALITY_PLATFORM" "$SWIFT_FORMAT" 'Import order and trailing whitespace'
             row 'Go coverage' "$GO_PLATFORM" "$GO_COVERAGE" "${GO_RATE:-No measurement} · 70% minimum"
             row 'Swift coverage' "$SWIFT_PLATFORM" "$SWIFT_COVERAGE" "${SWIFT_RATE:-No measurement} · 70% minimum"
+            row 'Unsigned iPhone build' "$IPHONE_PLATFORM" "$IPHONE" 'arm64 iPhone release'
             row 'PAM sanitizers' "$MACOS_QUALITY_PLATFORM" "$PAM" 'AddressSanitizer and UndefinedBehaviorSanitizer'
+            row 'Signing and repository tests' "$MACOS_QUALITY_PLATFORM" "$PYTHON_TESTS" 'Synthetic signing, profiles, docs and harness conventions'
           } | tee -a "$GITHUB_STEP_SUMMARY"

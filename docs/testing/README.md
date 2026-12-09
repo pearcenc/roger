@@ -17,10 +17,16 @@ python3 -m unittest discover -s scripts/tests -v
 scripts/check-docs.py
 ```
 
-`./scripts/ci-swift.sh` stages/verifies the vendored SDK, builds/tests Swift,
-compiles an unsigned arm64 iPhone release, exercises synthetic signing/profile
-checks and verifies fixtures. It also checks that dependency resolution did not
-change the lockfile. An intentional dependency update belongs in the same change.
+`./scripts/ci-swift.sh` stages and verifies the vendored SDK, builds and runs
+the macOS tests, compiles an unsigned arm64 iPhone release, exercises synthetic
+signing and profile checks, and verifies fixtures. The Swift fixture producers
+reuse the macOS test build in the same coverage mode. Standalone fixture
+generation builds the Swift tests as needed. The CI script also checks that
+dependency resolution kept the lockfile intact. An intentional dependency
+update belongs in the same change.
+
+`./scripts/ci-swift.sh --host-only` runs the macOS tests and Swift fixture
+producers. Hosted CI runs the Go fixture producers on Linux.
 
 `./scripts/ci-go.sh` checks formatting/modules, vet, pinned staticcheck and
 vulnerability tooling, shuffled race tests, fault-tagged race tests, the release
@@ -40,11 +46,15 @@ builds the requester from a clean downstream flake with a shared Nixpkgs input.
 
 [Hosted CI](../../.github/workflows/ci.yml) runs on pull requests and pushes to
 `main`. In the pull request's **Checks** tab, **Build and test (Linux)** runs
-the Go suite and **Build and test (macOS)** runs the Swift suite and unsigned
-iPhone build. **Lint (Linux)** runs ShellCheck on tracked shell scripts, and
-**Formatting and sanitizers (macOS)** checks Swift import order and trailing
-whitespace and runs the standalone PAM C tests under AddressSanitizer and
-UndefinedBehaviorSanitizer. **Workflow audit** runs zizmor offline.
+the Go suite and verifies the Go fixture producers. **Swift tests (macOS)**
+runs the Swift suite and verifies the Swift fixture producers. The **Unsigned
+iPhone release build** runs in parallel. **Formatting and sanitizers (macOS)**
+checks Swift formatting and runs the standalone PAM C tests under
+AddressSanitizer and UndefinedBehaviorSanitizer. It also runs the synthetic
+signing and repository tests. **Build and test (macOS)** reports the combined
+status of the Swift tests, iPhone build, and signing and repository tests.
+**Lint (Linux)** runs ShellCheck on tracked shell scripts. **Workflow audit**
+runs zizmor offline.
 **Dependency review** runs on pull requests and checks dependency changes
 recognized by GitHub's dependency graph for known vulnerabilities.
 
