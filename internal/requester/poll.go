@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/joshpearce/roger/internal/api"
+	"github.com/pearcenc/roger/internal/api"
 )
 
 // WaitForDecision submits a validated request ID and retries the same body

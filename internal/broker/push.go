@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/apns"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/apns"
 )
 
 type pushSender interface {

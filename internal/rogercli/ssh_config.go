@@ -12,8 +12,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/joshpearce/roger/internal/cli"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/cli"
+	"github.com/pearcenc/roger/internal/wire"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 )

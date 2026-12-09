@@ -10,10 +10,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/intents"
-	"github.com/joshpearce/roger/internal/sshcert"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/sshcert"
+	"github.com/pearcenc/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
 

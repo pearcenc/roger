@@ -8,8 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/joshpearce/roger/internal/pamroger"
-	"github.com/joshpearce/roger/internal/version"
+	"github.com/pearcenc/roger/internal/pamroger"
+	"github.com/pearcenc/roger/internal/version"
 )
 
 func main() {

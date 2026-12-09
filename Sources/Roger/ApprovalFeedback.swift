@@ -4,7 +4,8 @@ import RogerCore
 struct ApprovalFeedback {
     private static let busyMessage = "Roger is finishing another operation. Try again when it finishes."
     var messages: [String: String] = [:]
-    var notice: String?
+    private(set) var notice: String?
+    private(set) var noticeRequestID: String?
     private var activeRequestID: String?
 
     mutating func begin(_ id: String?, busy: Bool) -> Bool {
@@ -17,7 +18,7 @@ struct ApprovalFeedback {
         activeRequestID = id
         if let id {
             messages[id] = nil
-            notice = nil
+            clearNotice()
         }
         return true
     }
@@ -30,7 +31,15 @@ struct ApprovalFeedback {
 
     mutating func finish(_ id: String, failure: String? = nil) {
         messages[id] = nil
-        if activeRequestID == id, let failure { notice = failure }
+        if activeRequestID == id, let failure {
+            notice = failure
+            noticeRequestID = id
+        }
+    }
+
+    mutating func clearNotice() {
+        notice = nil
+        noticeRequestID = nil
     }
 }
 

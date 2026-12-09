@@ -1,8 +1,8 @@
 package intents
 
 import (
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 // AWS validates the fixed operation and builds signing bytes. It does not verify

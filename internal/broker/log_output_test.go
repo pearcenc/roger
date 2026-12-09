@@ -13,7 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/joshpearce/roger/internal/api"
+	"github.com/pearcenc/roger/internal/api"
 )
 
 type writerFunc func([]byte) (int, error)

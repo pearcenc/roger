@@ -8,9 +8,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/intents"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 // Maintenance retains terminal IDs/content for one day beyond validity. Expired

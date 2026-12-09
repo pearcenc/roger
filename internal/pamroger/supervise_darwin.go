@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joshpearce/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/intents"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
 )

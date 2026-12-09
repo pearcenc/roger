@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshpearce/roger/internal/api"
+	"github.com/pearcenc/roger/internal/api"
 	"golang.org/x/crypto/ssh"
 )
 

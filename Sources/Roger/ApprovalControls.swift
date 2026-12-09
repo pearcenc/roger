@@ -1,6 +1,42 @@
 #if os(iOS)
 import SwiftUI
 
+struct ApprovalReviewControls {
+    var locked = false
+    var begin: @MainActor () -> Bool = { true }
+}
+
+extension EnvironmentValues {
+    @Entry var approvalReviewControls = ApprovalReviewControls()
+}
+
+struct ApprovalActionButton<Label: View>: View {
+    @Environment(\.approvalReviewControls) private var controls
+    var role: ButtonRole? = nil
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button(role: role) {
+            guard !controls.locked, controls.begin() else { return }
+            action()
+        } label: {
+            label()
+        }
+        .disabled(controls.locked)
+        .allowsHitTesting(!controls.locked)
+        .opacity(controls.locked ? 0.5 : 1)
+        // A button enabled after the delay starts with a fresh gesture state.
+        .id(controls.locked)
+    }
+}
+
+extension ApprovalActionButton where Label == Text {
+    init(_ title: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.init(role: role, action: action) { Text(title) }
+    }
+}
+
 extension View {
     func approvalBar<Content: View>(status: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
@@ -28,13 +64,13 @@ struct ApprovalButtons: View {
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
-            Button(action: approve) { decisionLabel(approved: true) }
+            ApprovalActionButton(action: approve) { decisionLabel(approved: true) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(approveLabel))
                 .accessibilityHint(Text(approveHint))
                 .disabled(busy || approveDisabled)
             Spacer(minLength: 0)
-            Button(role: .destructive, action: deny) { decisionLabel(approved: false) }
+            ApprovalActionButton(role: .destructive, action: deny) { decisionLabel(approved: false) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Deny")
                 .disabled(busy)

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshpearce/roger/internal/cli"
+	"github.com/pearcenc/roger/internal/cli"
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 )

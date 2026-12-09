@@ -1,4 +1,4 @@
-module github.com/joshpearce/roger
+module github.com/pearcenc/roger
 
 go 1.27.0
 

@@ -9,7 +9,7 @@ import (
 	"crypto/hpke"
 	"errors"
 
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 const (

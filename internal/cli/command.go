@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/joshpearce/roger/internal/version"
+	"github.com/pearcenc/roger/internal/version"
 	"github.com/spf13/cobra"
 )
 

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/intents"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 const awsTargetPrefix = "aws:"

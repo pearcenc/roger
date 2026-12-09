@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/sealed"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/sealed"
 	"golang.org/x/crypto/ssh"
 )
 

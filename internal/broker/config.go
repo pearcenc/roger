@@ -13,8 +13,8 @@ import (
 	"regexp"
 	"syscall"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/apns"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/apns"
 )
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)

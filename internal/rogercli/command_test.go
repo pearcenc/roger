@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshpearce/roger/internal/cli"
+	"github.com/pearcenc/roger/internal/cli"
 	"github.com/spf13/cobra"
 )
 

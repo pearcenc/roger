@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/intents"
 )
 
 func (b *testBroker) awsRequest(t *testing.T, id string) api.AWSRequest {

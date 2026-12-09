@@ -36,7 +36,7 @@ struct SecretReviewView: View {
                 if request.itemName != nil {
                     Text("Approval releases the entire supported item, including notes and supported field values.")
                     Text("Roger checks the item name in 1Password after approval and releases it only if the names match.")
-                    Text("Released values stay valid until they are changed in 1Password.")
+                    Text("Released credentials can be reused until they expire or the issuing service revokes them.")
                 } else if request.isDirectory {
                     Text("This requester asked for the configured Roger entry IDs.")
                 } else {
@@ -70,7 +70,7 @@ struct SecretReviewView: View {
         .approvalBar(status: model.approvalFeedback.status(for: request.id, busy: model.busy)) {
             if record?.decision != nil {
                 if record?.needsDelivery == true {
-                    Button("Retry saving and delivery") { Task { await model.retrySecret(request) } }
+                    ApprovalActionButton("Retry saving and delivery") { Task { await model.retrySecret(request) } }
                         .buttonStyle(.borderedProminent).disabled(model.busy)
                 }
             } else {

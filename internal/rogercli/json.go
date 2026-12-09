@@ -1,6 +1,6 @@
 package rogercli
 
-import "github.com/joshpearce/roger/internal/api"
+import "github.com/pearcenc/roger/internal/api"
 
 var errInvalid = api.ErrInvalid
 

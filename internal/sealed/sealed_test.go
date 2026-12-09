@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 type vector struct {

@@ -3,9 +3,9 @@ package intents
 import (
 	"bytes"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/sshcert"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/sshcert"
+	"github.com/pearcenc/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
 

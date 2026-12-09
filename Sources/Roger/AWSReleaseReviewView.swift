@@ -42,7 +42,7 @@ struct AWSReleaseReviewView: View {
         .approvalBar(status: model.approvalFeedback.status(for: request.requestId, busy: model.busy)) {
             if let record = model.awsReleaseRecord(request.requestId), record.decision != nil {
                 if record.needsDelivery {
-                    Button("Retry stored decision") { Task { await model.retryAWS(request) } }
+                    ApprovalActionButton("Retry stored decision") { Task { await model.retryAWS(request) } }
                         .buttonStyle(.borderedProminent).disabled(model.busy)
                 }
             } else {

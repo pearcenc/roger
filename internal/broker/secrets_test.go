@@ -14,10 +14,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/intents"
-	"github.com/joshpearce/roger/internal/sealed"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/intents"
+	"github.com/pearcenc/roger/internal/sealed"
+	"github.com/pearcenc/roger/internal/wire"
 	"golang.org/x/crypto/ssh"
 )
 

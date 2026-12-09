@@ -32,7 +32,7 @@ struct SudoReviewView: View {
         .approvalBar(status: status) {
             if let record {
                 if record.needsDelivery {
-                    Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
+                    ApprovalActionButton(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
                         .buttonStyle(.borderedProminent).disabled(model.busy)
                 }
             } else {
@@ -46,17 +46,29 @@ struct SudoReviewView: View {
                 } deny: {
                     denialNote = ""
                     confirmingDenial = true
+                    model.busy = true
                 }
             }
         }
-        .alert("Deny this sudo authentication request?", isPresented: $confirmingDenial) {
-            TextField("Optional note", text: $denialNote)
-            Button("Cancel", role: .cancel) {}
-            Button("Deny request", role: .destructive) {
-                let note = denialNote
-                Task { await model.deny(operation, note: note) }
-            }
-            .disabled(denialNote.utf8.count > 4096)
+        .sheet(isPresented: $confirmingDenial, onDismiss: { model.busy = false; model.expire() }) {
+            NavigationStack {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Form {
+                        if request.expiresAt <= UInt64(context.date.timeIntervalSince1970) {
+                            Text("This request expired. Close this dialog; no decision will be sent.")
+                        } else {
+                            Text("The note is returned to the requester. It grants no access.")
+                            TextField("Optional note", text: $denialNote, axis: .vertical)
+                            Button("Confirm denial", role: .destructive) {
+                                model.busy = false
+                                Task { await model.deny(operation, note: denialNote); confirmingDenial = false }
+                            }.disabled(denialNote.utf8.count > 4096)
+                        }
+                    }
+                }
+                .navigationTitle("Deny request")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { confirmingDenial = false } } }
+            }.presentationDetents([.medium, .large])
         }
         .id(request.requestId)
     }

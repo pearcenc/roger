@@ -1,8 +1,8 @@
 package intents
 
 import (
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 // Secret selects the canonical secret domain after the configured host kind

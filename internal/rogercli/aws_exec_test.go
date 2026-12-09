@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/joshpearce/roger/internal/api"
-	"github.com/joshpearce/roger/internal/awsprofile"
+	"github.com/pearcenc/roger/internal/api"
+	"github.com/pearcenc/roger/internal/awsprofile"
 )
 
 func testAWSProfile(t *testing.T) awsprofile.Profile {

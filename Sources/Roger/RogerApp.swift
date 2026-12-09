@@ -28,16 +28,20 @@ struct MainView: View {
     @State private var settings = false
     @State private var showingHistory = false
     @State private var selectedEnrollment: String?
+    @State private var reviewTransition = ApprovalReviewTransition()
     @State private var queuedRejectionNotice: String?
     @State private var presentedRejectionNotice = ""
     @State private var showingRejectionNotice = false
     @Environment(\.scenePhase) private var phase
     var body: some View {
+        let review = displayedReview
+        let showingReview = phase == .active && !settings && !showingHistory && !showingRejectionNotice
+        let delay = showingReview ? reviewTransition.delay : nil
         NavigationStack {
             Group {
                 if let fatal = model.fatal {
                     ContentUnavailableView("Approvals disabled", systemImage: "exclamationmark.shield", description: Text(fatal))
-                } else if model.pending.isEmpty && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty && model.enrollments.isEmpty {
+                } else if pendingReviewCount == 0 {
                     if !model.loaded {
                         ProgressView("Checking requests…")
                     } else if model.configuredOrigin == nil {
@@ -54,40 +58,22 @@ struct MainView: View {
                             ContentUnavailableView("All clear", systemImage: "checkmark.shield", description: Text("No requests waiting"))
                         }
                     }
-                } else if let enrollment = model.enrollments.first(where: { $0.id == selectedEnrollment }) {
+                } else if let review {
                     VStack(spacing: 0) {
-                        Button("All requests") { selectedEnrollment = nil }.padding().frame(maxWidth: .infinity, alignment: .leading).disabled(model.busy)
-                        EnrollmentView(model: model, enrollment: enrollment).id(enrollment.id)
-                    }
-                } else if model.enrollments.count == 1 && model.pending.isEmpty && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty, let enrollment = model.enrollments.first {
-                    EnrollmentView(model: model, enrollment: enrollment).id(enrollment.id)
-                } else if model.pendingSecrets.count == 1 && model.pending.isEmpty && model.pendingAWS.isEmpty && model.enrollments.isEmpty, let request = model.pendingSecrets.first {
-                    SecretReviewView(model: model, request: request)
-                } else if let selected = model.selected, let request = model.pendingSecrets.first(where: { $0.id == selected }) {
-                    VStack(spacing: 0) {
-                        Button("All requests") { model.selected = nil }.padding().disabled(model.busy)
-                        SecretReviewView(model: model, request: request)
-                    }
-                } else if model.pendingAWS.count == 1 && model.pending.isEmpty && model.pendingSecrets.isEmpty && model.enrollments.isEmpty, let request = model.pendingAWS.first {
-                    AWSReleaseReviewView(model: model, request: request)
-                } else if let selected = model.selected, let request = model.pendingAWS.first(where: { $0.requestId == selected }) {
-                    VStack(spacing: 0) {
-                        Button("All requests") { model.selected = nil }.padding().disabled(model.busy)
-                        AWSReleaseReviewView(model: model, request: request)
-                    }
-                } else if model.pending.count == 1 && model.pendingSecrets.isEmpty && model.pendingAWS.isEmpty && model.enrollments.isEmpty, let request = model.pending.first {
-                    certificateReview(request)
-                } else if let selected = model.selected, let request = model.pending.first(where: { $0.requestId == selected }) {
-                    VStack(spacing: 0) {
-                        Button("All requests") { model.selected = nil }.padding().frame(maxWidth: .infinity, alignment: .leading).disabled(model.busy)
-                        certificateReview(request)
+                        if pendingReviewCount > 1 {
+                            Button("All requests") { clearSelection() }
+                                .padding().frame(maxWidth: .infinity, alignment: .leading).disabled(model.busy)
+                        }
+                        reviewContent(review)
+                            .id(review.identity)
+                            .environment(\.approvalReviewControls, reviewControls(for: review.identity))
                     }
                 } else {
                     List {
                         if !model.enrollments.isEmpty {
                             Section("New requesters") {
                                 ForEach(model.enrollments) { enrollment in
-                                    Button { selectedEnrollment = enrollment.id } label: {
+                                    Button { clearSelection(); selectedEnrollment = enrollment.id } label: {
                                         VStack(alignment: .leading) {
                                             Text(DisplayText.sanitize(enrollment.label))
                                             Text("Requesting registration").font(.subheadline).foregroundStyle(.secondary)
@@ -97,7 +83,7 @@ struct MainView: View {
                             }
                         }
                         ForEach(model.pendingSecrets) { request in
-                            Button { model.selected = request.id } label: {
+                            Button { clearSelection(); model.selected = request.id } label: {
                                 VStack(alignment: .leading) {
                                     Text(DisplayText.sanitize(request.isDirectory ? request.targetDescription : (request.itemName ?? "List item names") + " · " + request.targetDescription))
                                     Text(request.id).font(.caption)
@@ -105,7 +91,7 @@ struct MainView: View {
                             }
                         }
                         ForEach(model.pendingAWS, id: \.requestId) { request in
-                            Button { model.selected = request.requestId } label: {
+                            Button { clearSelection(); model.selected = request.requestId } label: {
                                 VStack(alignment: .leading) {
                                     Text("AWS session · " + DisplayText.sanitize(request.profileId))
                                     Text(request.requestId).font(.caption)
@@ -113,7 +99,7 @@ struct MainView: View {
                             }
                         }
                         ForEach(model.pending, id: \.requestId) { request in
-                            Button { model.selected = request.requestId } label: {
+                            Button { clearSelection(); model.selected = request.requestId } label: {
                                 VStack(alignment: .leading) {
                                     switch request {
                                     case .ssh(let ssh):
@@ -136,9 +122,9 @@ struct MainView: View {
                         RogerBrand().fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 16)
                         HStack(spacing: 0) {
-                            Button("History", systemImage: "clock.arrow.circlepath") { showingHistory = true }
+                            Button("History", systemImage: "clock.arrow.circlepath") { reviewTransition.clearNotice(); showingHistory = true }
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
-                            Button("Settings", systemImage: "gearshape") { settings = true }
+                            Button("Settings", systemImage: "gearshape") { reviewTransition.clearNotice(); settings = true }
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .labelStyle(.iconOnly).font(.title3).buttonStyle(.plain)
@@ -160,10 +146,14 @@ struct MainView: View {
                     .padding(.horizontal, 16).padding(.vertical, 2)
                     .background(Color(uiColor: .secondarySystemBackground))
                     Divider()
-                    if let notice = model.approvalFeedback.notice {
+                    if let notice = reviewTransition.notice {
+                        Text(notice).font(.callout)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.vertical, 8).background(.bar)
+                    } else if let notice = model.approvalFeedback.notice {
                         HStack(alignment: .top, spacing: 12) {
                             Text(notice).frame(maxWidth: .infinity, alignment: .leading)
-                            Button("Dismiss approval status", systemImage: "xmark") { model.approvalFeedback.notice = nil }
+                            Button("Dismiss approval status", systemImage: "xmark") { model.approvalFeedback.clearNotice() }
                                 .labelStyle(.iconOnly)
                                 .frame(minWidth: 44, minHeight: 44)
                         }
@@ -178,8 +168,21 @@ struct MainView: View {
                 }
             }
         }
+        .onChange(of: review?.identity, initial: true) { _, next in
+            let previous = reviewTransition.review
+            let previousEnd = previous.flatMap { end(of: $0) }
+            let failure = previous?.id.requestID == model.approvalFeedback.noticeRequestID ? model.approvalFeedback.notice : nil
+            reviewTransition.show(next, previousEnd: previousEnd, previousFailure: failure)
+            if reviewTransition.delay != nil { model.approvalFeedback.clearNotice() }
+        }
+        .task(id: delay) {
+            guard let delay else { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard !Task.isCancelled else { return }
+            reviewTransition.finishDelay(delay)
+        }
         .onChange(of: model.notificationOpenCount) {
-            settings = false; showingHistory = false; selectedEnrollment = nil
+            settings = false; showingHistory = false; clearSelection()
         }
         .onChange(of: model.secretRejectionNotice) { _, notice in
             guard let notice else { return }
@@ -228,13 +231,90 @@ struct MainView: View {
             }
         }
     }
-    @ViewBuilder private func certificateReview(_ request: CertificateApprovalRequest) -> some View {
-        switch request {
-        case .ssh(let ssh): ReviewView(model: model, request: ssh)
-        case .sudo(let sudo): SudoReviewView(model: model, request: sudo)
+    private enum QueueReview {
+        case enrollment(RequesterEnrollment)
+        case certificate(CertificateApprovalRequest)
+        case secret(SecretRequest)
+        case aws(AWSRequest)
+
+        var identity: ApprovalReviewTransition.Review {
+            switch self {
+            case .enrollment(let item): .init(id: .enrollment(item.id, fingerprint: item.fingerprint), expiresAt: item.expiresAt)
+            case .certificate(let item): .init(id: .certificate(item.requestId), expiresAt: item.expiresAt)
+            case .secret(let item): .init(id: .secret(item.id), expiresAt: item.expiresAt)
+            case .aws(let item): .init(id: .aws(item.requestId), expiresAt: item.expiresAt)
+            }
         }
     }
 
+    private var pendingReviewCount: Int {
+        model.enrollments.count + model.pending.count + model.pendingSecrets.count + model.pendingAWS.count
+    }
+
+    private var displayedReview: QueueReview? {
+        guard model.fatal == nil else { return nil }
+        if let selectedEnrollment, let enrollment = model.enrollments.first(where: { $0.id == selectedEnrollment }) {
+            return .enrollment(enrollment)
+        }
+        if let selected = model.selected {
+            if let request = model.pending.first(where: { $0.requestId == selected }) { return .certificate(request) }
+            if let request = model.pendingSecrets.first(where: { $0.id == selected }) { return .secret(request) }
+            if let request = model.pendingAWS.first(where: { $0.requestId == selected }) { return .aws(request) }
+        }
+        guard pendingReviewCount == 1 else { return nil }
+        return model.enrollments.first.map(QueueReview.enrollment)
+            ?? model.pending.first.map(QueueReview.certificate)
+            ?? model.pendingSecrets.first.map(QueueReview.secret)
+            ?? model.pendingAWS.first.map(QueueReview.aws)
+    }
+
+    private func end(of review: ApprovalReviewTransition.Review) -> ApprovalReviewTransition.End? {
+        switch review.id {
+        case .enrollment(let id, let fingerprint):
+            if model.enrollments.contains(where: { $0.id == id && $0.fingerprint == fingerprint && $0.expiresAt == review.expiresAt }) {
+                return nil
+            }
+            if model.requesterTrust.contains(where: {
+                $0.origin == model.configuredOrigin && $0.enrollment.id == id && $0.enrollment.fingerprint == fingerprint
+            }) {
+                return .decided
+            }
+        case .certificate(let id):
+            if model.pending.contains(where: { $0.requestId == id }) { return nil }
+            if model.stored(id) != nil, review.expiresAt > model.now { return .decided }
+        case .secret(let id):
+            if model.pendingSecrets.contains(where: { $0.id == id }) { return nil }
+            if model.secretRecord(id)?.decision != nil, review.expiresAt > model.now { return .decided }
+        case .aws(let id):
+            if model.pendingAWS.contains(where: { $0.requestId == id }) { return nil }
+            if model.awsReleaseRecord(id)?.decision != nil, review.expiresAt > model.now { return .decided }
+        }
+        return review.expiresAt <= model.now ? .expired : .unavailable
+    }
+
+    private func clearSelection() {
+        selectedEnrollment = nil
+        model.selected = nil
+        reviewTransition.clearNotice()
+    }
+
+    private func reviewControls(for review: ApprovalReviewTransition.Review) -> ApprovalReviewControls {
+        ApprovalReviewControls(locked: !reviewTransition.permitsDecision(for: review)) {
+            guard displayedReview?.identity == review, reviewTransition.permitsDecision(for: review) else { return false }
+            reviewTransition.clearNotice()
+            return true
+        }
+    }
+
+    @ViewBuilder private func reviewContent(_ review: QueueReview) -> some View {
+        switch review {
+        case .enrollment(let enrollment): EnrollmentView(model: model, enrollment: enrollment)
+        case .certificate(.ssh(let request)): ReviewView(model: model, request: request)
+        case .certificate(.sudo(let request)): SudoReviewView(model: model, request: request)
+        case .secret(let request): SecretReviewView(model: model, request: request)
+        case .aws(let request): AWSReleaseReviewView(model: model, request: request)
+        }
+    }
     private func presentRejectionIfReady() {
         guard !model.busy, !showingRejectionNotice, let notice = queuedRejectionNotice else { return }
         queuedRejectionNotice = nil
@@ -277,9 +357,9 @@ struct EnrollmentView: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
-                Button("Register requester") { Task { await model.decideEnrollment(enrollment, approve: true) } }
+                ApprovalActionButton("Register requester") { Task { await model.decideEnrollment(enrollment, approve: true) } }
                     .buttonStyle(.borderedProminent).disabled(model.busy)
-                Button("Deny registration", role: .destructive) { Task { await model.decideEnrollment(enrollment, approve: false) } }
+                ApprovalActionButton("Deny registration", role: .destructive) { Task { await model.decideEnrollment(enrollment, approve: false) } }
                     .disabled(model.busy)
             }.frame(maxWidth: .infinity).padding().background(.bar)
         }
@@ -407,7 +487,7 @@ struct ReviewView: View {
         .approvalBar(status: status) {
             if let record {
                 if record.needsDelivery {
-                    Button(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
+                    ApprovalActionButton(record.isDurable ? "Retry delivery" : "Retry saving and delivery") { Task { await model.retryCertificate(request.requestId) } }
                         .buttonStyle(.borderedProminent).disabled(model.busy)
                 }
             } else {

@@ -6,7 +6,7 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"github.com/joshpearce/roger/internal/wire"
+	"github.com/pearcenc/roger/internal/wire"
 )
 
 func TestAWSRoundTripAndContextBinding(t *testing.T) {
