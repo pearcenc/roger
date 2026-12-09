@@ -69,11 +69,9 @@ ROGER_CI_COVERAGE=1 scripts/ci-go.sh     # Linux matches the hosted gate
 ROGER_CI_COVERAGE=1 scripts/ci-swift.sh   # macOS with Xcode
 ```
 
-[CodeQL](../../.github/workflows/codeql.yml) has separate jobs for Go, C/C++,
-Python, GitHub Actions and Swift. The Swift job traces the same unsigned
-arm64 iPhoneOS build as hosted CI, using a hosted Intel Mac. Its job summary
-reports the number of app source files in the Swift database and the job
-fails if `Sources/Roger/RogerApp.swift` is missing.
+[CodeQL](../../.github/workflows/codeql.yml) scans Go, C/C++, Python and GitHub
+Actions. Swift CodeQL scanning is paused. The regular macOS CI job runs Swift
+tests and builds the unsigned iPhone app.
 
 To activate result uploads after this workflow reaches `main`, disable CodeQL
 default setup in the repository's Advanced Security settings, set the Actions

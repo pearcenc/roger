@@ -46,6 +46,8 @@ remain optional.
 
 ## Paused
 
+- [Restore Swift CodeQL analysis (#0076)](0076-story-low-paused-restore-swift-codeql.md)
+
 [AWS Roles Anywhere (#0012)](0012-feature-med-paused-aws-roles-anywhere.md)
 and all its follow-ups are paused until the operator resumes the feature. This
 covers [enrollment and anchor reconciliation (#0019)](0019-story-med-paused-aws-enrollment-and-anchor-reconciliation.md),
