@@ -1,4 +1,4 @@
-# 0076 — Restore Swift CodeQL analysis
+# 0078 — Restore Swift CodeQL analysis
 
 **Found:** [Timed-out CodeQL run on main](https://github.com/pearcenc/roger/actions/runs/48287510262/job/148246033856)\
 **Affects:** Swift code scanning
