@@ -27,7 +27,7 @@ observation, and labeling a version never marks an unrun check as passed.
 
 ## Implement and validate
 
-Roger is a personal-use project through at least 1.0. SSH is the first go-live
+Roger is designed for a single operator through at least 1.0. SSH is the first go-live
 workflow. Before 1.0, breaking changes to commands,
 protocols, configuration and persisted state are allowed. For incompatible
 state changes, discard the incompatible development data and document an

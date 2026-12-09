@@ -1,24 +1,39 @@
 # Security
 
 Roger gates an agent's SSH access, sudo authentication, 1Password values and
-(experimentally) AWS sessions behind approval on one iPhone. It is a
-personal-use project before 1.0.
+(experimentally) AWS sessions behind approval on one iPhone. Roger is
+early-stage, self-hosted software for a single operator. **Use it at your own risk.**
+
+## Design limitations
+
+- **SSH.** An approved session can make changes that preserve access after
+  the certificate expires, within the target account's permissions. An
+  established session can also outlive the certificate.
+- **sudo.** An approved sudo window allows any command that sudoers permits.
+  A broad policy can let an agent make changes that preserve privileged access
+  after the window closes.
+- **1Password.** The requester can retain and reuse a released credential
+  until it expires or is revoked. Roger leaves post-use rotation and revocation
+  to the operator and the service that issued the credential.
+  [Secret release design](docs/design/secret-release.md#6-request-and-review)
 
 ## Threat model
 
-Read the [threat model](docs/threat-model.md) before you deploy Roger. It
-describes the trust boundaries, what Roger protects, what it leaves to the
-operator, and the limits of the assessment. The
-[data-flow diagram](docs/threat-model-dfd.svg) shows the components.
+Read the [threat model](docs/threat-model.md) before you deploy Roger. It maps
+how requests and credentials move between the requester, broker, iPhone, and
+external services. For each threat, it describes the potential impact, the
+controls in place, and any remaining recommendations or uncertainties. The
+[data-flow diagram](docs/threat-model-dfd.svg) shows where these components
+cross trust boundaries.
 
-The points most often missed:
+The assessment is based on architecture and static code review. Your deployment
+determines who can reach the broker, what SSH accounts and sudo policies permit,
+and which vaults and roles are available. See the
+[assessment limits](docs/threat-model.md#8-limits-of-this-assessment).
 
-- Approval grants access; it does not limit what the access is used for. An
-  approved SSH session or sudo window can do whatever the account or sudoers
-  policy allows.
 - Roger does not restrict who can connect to the broker. Limit the broker's
   HTTPS origin to your phone and requester machines before you pair.
-- Released secrets and AWS credentials belong to the requester once delivered.
+- Released AWS credentials belong to the requester once delivered.
 
 ## Supported versions
 
