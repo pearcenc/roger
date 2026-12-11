@@ -69,6 +69,9 @@ builds. macOS SwiftPM, Security test keys, loopback tests and vulnerability
 lookups need their normal execution permissions. Do not weaken security behavior
 or assertions to work around an execution sandbox.
 
+Use GitHub-hosted runners for every Roger Actions job, including manual
+validation and package builds. Keep Roger out of self-hosted runner groups.
+
 Use synthetic data. Never commit or print private keys, tokens, provider values,
 local broker configs, device archives or credential-bearing logs. Keep private
 manual-test artifacts under ignored `e2e/` or `build/`. Retain maintained tests
